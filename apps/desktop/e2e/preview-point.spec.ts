@@ -1,6 +1,7 @@
-import { appendFile } from "node:fs/promises";
+import { appendFile, readdir } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test, type ElectronHarness } from "./support/electron-app";
 import { fixtureAgentOutput } from "./support/fixture-agents";
@@ -93,6 +94,71 @@ test("Preview's toolbar goes back and forward inside the frame, loads a typed ad
     expect(desktopWidth).toBeGreaterThan(390);
     await preview.getByRole("button", { name: "Desktop" }).click();
     await expect(page.locator('iframe[title^="Preview of"]')).toHaveCSS("width", `${desktopWidth}px`);
+
+    harness.expectPreviewPageMessages(origin);
+  } finally {
+    await harness.closeActiveTerminals();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("Point picks an element in Preview and Send types the note, element, page and screenshot into the focused agent", async ({ harness }) => {
+  const { app, paths } = harness;
+  const { server, origin } = await startFixtureServer();
+  try {
+    const { agent, preview, frame } = await openPreviewBesideAgent(harness, `${origin}/one`);
+    const point = preview.getByRole("button", { name: "Point" });
+    await expect(frame.getByText("one card")).toBeVisible();
+
+    // The picker outlines what the pointer is over; Escape in the page stops it.
+    await point.click();
+    await expect(point).toHaveAttribute("aria-pressed", "true");
+    await frame.locator("#card").hover();
+    await expect(frame.getByText("div.workout-card · 200 × 60")).toBeVisible();
+    await frame.locator("#card").press("Escape");
+    await expect(point).toHaveAttribute("aria-pressed", "false");
+    await expect(frame.getByText("div.workout-card · 200 × 60")).toHaveCount(0);
+
+    // The click that picks is the page's no more: a picked link does not navigate.
+    await point.click();
+    await frame.getByRole("link", { name: "Go to /two" }).click();
+    const note = preview.getByRole("form", { name: "Note to Claude" });
+    await expect(note).toBeVisible();
+    await note.getByRole("button", { name: "Cancel" }).click();
+    await expect(note).toHaveCount(0);
+    await expect(frame.getByText("one card")).toBeVisible();
+
+    await point.click();
+    await frame.locator("#card").click();
+    await expect(note).toContainText("To Claude · with element and screenshot");
+    await note.getByRole("textbox", { name: "Note for the agent" }).fill("The date should sit on the right.");
+    await note.getByRole("textbox", { name: "Note for the agent" }).press("Enter");
+    await expect(note).toHaveCount(0);
+
+    // The fixture agent runs no hooks, so the note is pasted for the user to send, and the terminal has the keyboard.
+    const xterm = agent.getByTestId("xterm-host");
+    await expect(xterm).toContainText("The date should sit on the right.");
+    await expect(xterm).toContainText('Element: div#card.workout-card "one card"');
+    await expect(xterm).toContainText(`Page: ${origin}/one`);
+    await expect(xterm).toContainText("Screenshot:");
+    await expect(agent.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+
+    const captures = path.join(paths.userData, "point-captures");
+    // One capture for the link picked and cancelled, then the card's.
+    const files = (await readdir(captures)).sort((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10));
+    expect(files).toEqual([expect.stringMatching(/^\d+\.png$/), expect.stringMatching(/^\d+\.png$/)]);
+    const capture = files[1]!;
+    // The element's own colour, from the middle of the screenshot.
+    const pixel = await app.evaluate(({ nativeImage }, file) => {
+      const image = nativeImage.createFromPath(file);
+      const { width, height } = image.getSize();
+      const bitmap = image.toBitmap();
+      const at = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4;
+      return { width, height, bgr: [bitmap[at], bitmap[at + 1], bitmap[at + 2]] };
+    }, path.join(captures, capture));
+    expect(pixel.width / pixel.height).toBeCloseTo(200 / 60, 1);
+    // Colour management may move a channel by a step.
+    [0x57, 0x77, 0xd9].forEach((channel, index) => expect(Math.abs(pixel.bgr[index]! - channel)).toBeLessThanOrEqual(2));
 
     harness.expectPreviewPageMessages(origin);
   } finally {

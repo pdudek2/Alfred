@@ -27,6 +27,8 @@ function panelProps(overrides: Partial<WorkspacePreviewPanelProps> = {}): Worksp
     onOpenExternal: vi.fn(),
     onRefresh: vi.fn(),
     onSelectUrl: vi.fn(),
+    pointTarget: null,
+    onPointSent: vi.fn(),
     ...overrides,
   };
 }
@@ -34,6 +36,7 @@ function panelProps(overrides: Partial<WorkspacePreviewPanelProps> = {}): Worksp
 describe("WorkspacePreviewPanel", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete window.alfredDesktop;
   });
 
   it("shows an offline state when a detected preview URL no longer responds", async () => {
@@ -154,6 +157,62 @@ describe("WorkspacePreviewPanel", () => {
     expect(screen.getByTitle("Preview of http://localhost:4310/")).toHaveAttribute("src", "http://localhost:4310/docs");
     expect(address).toHaveValue("localhost:4310/docs");
     expect(screen.getByText("from API docs")).toBeInTheDocument();
+  });
+
+  it("offers Point only with an agent on the deck", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
+    const { rerender } = render(<WorkspacePreviewPanel {...panelProps()} />);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Project preview" })).toHaveAttribute("aria-busy", "false"));
+
+    expect(screen.getByRole("button", { name: "Point" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Point" })).toHaveAttribute("title", "Start an agent on the deck to point it at the page");
+
+    rerender(<WorkspacePreviewPanel {...panelProps({ pointTarget: { sessionId: "runtime-1", label: "Claude", kind: "claude" } })} />);
+    expect(screen.getByRole("button", { name: "Point" })).toBeEnabled();
+  });
+
+  it("asks main for a pick in the frame, takes a note for the focused agent and sends it, Escape stepping back first", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
+    const pick = { id: "pick-1", selector: "div.workout-card", text: "Push day", url: "http://127.0.0.1:5173/", screenshot: "/tmp/1.png", width: 200, height: 60 };
+    let resolvePoint: (value: typeof pick | null) => void = () => undefined;
+    const preview = {
+      navigate: vi.fn(),
+      point: vi.fn(() => new Promise<typeof pick | null>((resolve) => { resolvePoint = resolve; })),
+      cancelPoint: vi.fn(() => resolvePoint(null)),
+      sendPoint: vi.fn(async () => ({ submitted: true })),
+      onEvent: vi.fn(() => () => undefined),
+    };
+    window.alfredDesktop = { preview } as unknown as NonNullable<Window["alfredDesktop"]>;
+    const onPointSent = vi.fn();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<WorkspacePreviewPanel {...panelProps({ onClose, onPointSent, pointTarget: { sessionId: "runtime-1", label: "Claude", kind: "claude" } })} />);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Project preview" })).toHaveAttribute("aria-busy", "false"));
+    const point = screen.getByRole("button", { name: "Point" });
+
+    await user.click(point);
+    expect(point).toHaveAttribute("aria-pressed", "true");
+    expect(preview.point).toHaveBeenCalledWith({ name: expect.stringMatching(/^alfred-preview-/), box: { x: 0, y: 0, width: 0, height: 0 } });
+    fireEvent.keyDown(point, { key: "Escape" });
+    expect(preview.cancelPoint).toHaveBeenCalledOnce();
+    await waitFor(() => expect(point).toHaveAttribute("aria-pressed", "false"));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(point);
+    resolvePoint(pick);
+    const note = await screen.findByRole("form", { name: "Note to Claude" });
+    expect(note).toHaveTextContent("To Claude · with element and screenshot");
+    expect(point).toHaveAttribute("aria-pressed", "false");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Note for the agent" }), { key: "Escape" });
+    expect(note).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(point);
+    resolvePoint(pick);
+    await user.type(await screen.findByRole("textbox", { name: "Note for the agent" }), "The date should sit on the right.{Enter}");
+    expect(preview.sendPoint).toHaveBeenCalledWith({ pickId: "pick-1", note: "The date should sit on the right.", sessionId: "runtime-1" });
+    await waitFor(() => expect(onPointSent).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("form", { name: "Note to Claude" })).not.toBeInTheDocument();
   });
 
   it("hands Escape to the owner so the terminal can come back", async () => {

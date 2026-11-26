@@ -1824,10 +1824,7 @@ function typeIntoAgent(session: TerminalSession, message: string): void {
       "Alfred cannot tell when this worker waits for a message, because it does not run Alfred's hooks. The user can trust them in its terminal (/hooks in Codex).",
     );
   }
-  // The message is typed into another agent's terminal: no control sequence may end the paste early or press keys.
-  // eslint-disable-next-line no-control-regex
-  const text = message.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
-  session.pty.write(`\x1b[200~${text}\x1b[201~`);
+  session.pty.write(bracketedPaste(message));
   pasteSubmitsPending += 1;
   setTimeout(() => {
     pasteSubmitsPending -= 1;
@@ -1841,6 +1838,29 @@ function typeIntoAgent(session: TerminalSession, message: string): void {
     sendSignalUpdate(session, { promptSubmitted: true });
   }
   notifyWorkers();
+}
+
+// The message is typed into another agent's terminal: no control sequence may end the paste early or press keys.
+function bracketedPaste(message: string): string {
+  // eslint-disable-next-line no-control-regex
+  const text = message.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+  return `\x1b[200~${text}\x1b[201~`;
+}
+
+/**
+ * Types a note pointed at in Preview into one of the window's terminals and sends it. Without hooks, or over a draft
+ * the user is typing, it is only pasted: Enter there could answer a menu or send their half-written message.
+ */
+export function typePreviewNote(sender: Electron.WebContents, sessionId: string, message: string): { submitted: boolean } {
+  const session = getOwnedSession(sender, sessionId);
+  if (!session) throw new Error("That terminal has ended.");
+  if (session.hooksLive && !session.typingDraft) {
+    typeIntoAgent(session, message);
+    return { submitted: true };
+  }
+  session.pty.write(bracketedPaste(message));
+  session.typingDraft = true;
+  return { submitted: false };
 }
 
 /** The conversation an agent's hook names, when it is not the one this session already resumes. */

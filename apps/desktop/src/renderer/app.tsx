@@ -2469,8 +2469,15 @@ export function App() {
       onPick={(path) => handleOpenPage(pageSession.id, pageSession.changedFiles, path)}
     />
   ) : null;
+  const pointSession = activeSelectedSession && activeDeckAgents.includes(activeSelectedSession) ? activeSelectedSession : null;
   const previewPanel = activePreviewDockOpen ? (
     <WorkspacePreviewPanel
+      pointTarget={pointSession?.runtimeId ? {
+        sessionId: pointSession.runtimeId,
+        label: tileKindMeta(sessionTileKind(pointSession)).label,
+        kind: sessionTileKind(pointSession),
+      } : null}
+      onPointSent={() => setTerminalFocusRequestKey((key) => key + 1)}
       candidates={activePreviewCandidates}
       refreshKey={activePreviewRefreshKey}
       selectedUrl={activeSelectedPreviewUrl}

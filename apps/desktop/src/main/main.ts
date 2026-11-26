@@ -22,6 +22,7 @@ import {
   restartBlockers,
   registerTerminalIpc,
   savesTerminalData,
+  typePreviewNote,
   waitForTerminalExits,
 } from "./terminal-manager.js";
 import { createAgentEventLog } from "./agent-events.js";
@@ -246,7 +247,7 @@ if (!hasSingleInstanceLock) {
     configureTerminalPersistence(persistedDesktopStateStore);
     const agentEventsDir = path.join(app.getPath("userData"), "agent-events");
     registerAnalyticsIpc({ dir: agentEventsDir, isRecording: savesTerminalData });
-    registerPreviewIpc();
+    registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), typeNote: typePreviewNote });
     const agentEvents = await createAgentEventLog({
       dir: agentEventsDir,
       isRecording: savesTerminalData,

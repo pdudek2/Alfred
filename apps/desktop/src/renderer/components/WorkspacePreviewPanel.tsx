@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Monitor, RotateCw, Smartphone, SquareTerminal } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Monitor, MousePointer2, RotateCw, Smartphone, SquareTerminal } from "lucide-react";
 import type { PreviewUrlCandidate } from "../preview-state";
 import { getDesktopPreviewApi } from "../desktop-api";
-import { normalizeLocalPreviewUrl, PREVIEW_FRAME_PREFIX, type PreviewFrameState } from "../../shared/preview-ipc";
+import type { TileKind } from "../tile-kind";
+import { TileKindIcon } from "../tile-kind-icon";
+import { normalizeLocalPreviewUrl, PREVIEW_FRAME_PREFIX, type PreviewFrameState, type PreviewPick } from "../../shared/preview-ipc";
 import "./workspace-preview.css";
 
 type PreviewReachability = "checking" | "online" | "offline";
+
+/** The deck's focused agent, which a note from Point goes to. */
+export type PreviewPointTarget = { sessionId: string; label: string; kind: TileKind };
 
 export type WorkspacePreviewPanelProps = {
   candidates: PreviewUrlCandidate[];
@@ -15,6 +20,8 @@ export type WorkspacePreviewPanelProps = {
   onOpenExternal: (url: string) => Promise<void> | void;
   onRefresh: () => void;
   onSelectUrl: (url: string) => void;
+  pointTarget: PreviewPointTarget | null;
+  onPointSent: () => void;
 };
 
 /** The v5 Browser board's panel: Back, Forward, Reload, an address you can type, Desktop or Phone, then the local app. */
@@ -26,6 +33,8 @@ export function WorkspacePreviewPanel({
   onOpenExternal,
   onRefresh,
   onSelectUrl,
+  pointTarget,
+  onPointSent,
 }: WorkspacePreviewPanelProps) {
   const selected = candidates.find((candidate) => candidate.url === selectedUrl) ?? candidates[0] ?? null;
   const [reachability, setReachability] = useState<PreviewReachability>("checking");
@@ -37,10 +46,17 @@ export function WorkspacePreviewPanel({
   const [loaded, setLoaded] = useState<{ base: string; url: string } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
+  const [pointing, setPointing] = useState(false);
+  const [pick, setPick] = useState<PreviewPick | null>(null);
+  const [note, setNote] = useState("");
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const mountUrl = selected && loaded?.base === selected.url ? loaded.url : selected?.url;
   const liveUrl = frameState?.url ?? mountUrl;
   const source = candidates.find((candidate) => sameOrigin(candidate.url, liveUrl)) ?? null;
+
+  // A Point left running when the panel closes would keep swallowing the page's clicks.
+  useEffect(() => () => getDesktopPreviewApi()?.cancelPoint(), []);
 
   useEffect(() => getDesktopPreviewApi()?.onEvent((event) => {
     if (event.state.name === frameName) setFrameState(event.state);
@@ -99,11 +115,47 @@ export function WorkspacePreviewPanel({
     return true;
   };
 
+  const togglePoint = () => {
+    const api = getDesktopPreviewApi();
+    const frame = frameRef.current;
+    if (pointing) {
+      api?.cancelPoint();
+      return;
+    }
+    if (!api || !frame) return;
+    const { x, y, width, height } = frame.getBoundingClientRect();
+    setPick(null);
+    setPointing(true);
+    void api.point({ name: frameName, box: { x, y, width, height } })
+      .catch(() => null)
+      .then((picked) => {
+        setPointing(false);
+        if (!picked) return;
+        setPick(picked);
+        setNote("");
+        setSendError(null);
+      });
+  };
+
+  const sendNote = () => {
+    if (!pick || !pointTarget) return;
+    void getDesktopPreviewApi()?.sendPoint({ pickId: pick.id, note, sessionId: pointTarget.sessionId }).then(
+      () => {
+        setPick(null);
+        onPointSent();
+      },
+      () => setSendError(`${pointTarget.label} did not get the note; point at the element again.`),
+    );
+  };
+
+  // Escape closes the note first, then stops Point, and only then closes Preview.
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
-    onClose();
+    if (pick) setPick(null);
+    else if (pointing) getDesktopPreviewApi()?.cancelPoint();
+    else onClose();
   };
 
   const address = draft ?? (liveUrl ? previewLocationLabel(liveUrl) : "");
@@ -185,6 +237,19 @@ export function WorkspacePreviewPanel({
             <Smartphone aria-hidden="true" size={14} />
           </button>
         </div>
+        <button
+          type="button"
+          className="workspace-preview-point"
+          aria-pressed={pointing}
+          disabled={!pointTarget || !mountUrl || reachability === "offline"}
+          title={pointTarget
+            ? `Point at an element to tell ${pointTarget.label} about it`
+            : "Start an agent on the deck to point it at the page"}
+          onClick={togglePoint}
+        >
+          <MousePointer2 aria-hidden="true" size={13} />
+          Point
+        </button>
         {liveUrl && (
           <button
             type="button"
@@ -208,7 +273,43 @@ export function WorkspacePreviewPanel({
             title={`Preview of ${selected?.url ?? mountUrl}`}
             referrerPolicy="no-referrer"
             sandbox="allow-forms allow-same-origin allow-scripts"
+            onLoad={() => {
+              if (pointing) getDesktopPreviewApi()?.cancelPoint();
+            }}
           />
+        )}
+        {pick && pointTarget && (
+          <form
+            className="workspace-preview-note"
+            aria-label={`Note to ${pointTarget.label}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              sendNote();
+            }}
+          >
+            <p className="workspace-preview-note-to">
+              <TileKindIcon kind={pointTarget.kind} size={13} />
+              <span>To <strong>{pointTarget.label}</strong> · with element and screenshot</span>
+            </p>
+            <textarea
+              aria-label="Note for the agent"
+              autoFocus
+              placeholder={`What should change in ${pick.selector}?`}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  sendNote();
+                }
+              }}
+            />
+            {sendError && <p className="workspace-preview-note-error" role="alert">{sendError}</p>}
+            <div className="workspace-preview-note-actions">
+              <button type="button" onClick={() => setPick(null)}>Cancel</button>
+              <button type="submit" className="primary">Send ↵</button>
+            </div>
+          </form>
         )}
         {mountUrl && reachability === "offline" && (
           <div className="workspace-preview-fallback" role="status">

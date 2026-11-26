@@ -94,6 +94,9 @@ const analyticsChannels = {
 
 const previewChannels = {
   navigate: "alfred:preview:navigate",
+  point: "alfred:preview:point",
+  cancelPoint: "alfred:preview:cancel-point",
+  sendPoint: "alfred:preview:send-point",
   event: "alfred:preview:event",
 } as const satisfies PreviewChannels;
 
@@ -220,6 +223,11 @@ const analytics: AnalyticsApi = {
 
 const preview: PreviewApi = {
   navigate: (request) => ipcRenderer.invoke(previewChannels.navigate, request) as ReturnType<PreviewApi["navigate"]>,
+  point: (request) => ipcRenderer.invoke(previewChannels.point, request) as ReturnType<PreviewApi["point"]>,
+  cancelPoint: () => {
+    ipcRenderer.send(previewChannels.cancelPoint);
+  },
+  sendPoint: (request) => ipcRenderer.invoke(previewChannels.sendPoint, request) as ReturnType<PreviewApi["sendPoint"]>,
   onEvent: sharedSubscription<PreviewEvent>(previewChannels.event),
 };
 

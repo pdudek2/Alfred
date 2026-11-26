@@ -210,3 +210,129 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   overflow: hidden;
 }
+
+/* Point and its note wear the colour of the outline the picker draws in the page (v5 Browser board). */
+.workspace-preview-panel {
+  --point: #D97757;
+}
+
+.workspace-preview-point {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 12px/16px var(--sans);
+  cursor: pointer;
+}
+
+.workspace-preview-point:hover:not(:disabled) {
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+.workspace-preview-point[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--point) 55%, transparent);
+  background: color-mix(in oklab, var(--point) 12%, transparent);
+  color: #F2B69D;
+}
+
+.workspace-preview-point:disabled {
+  color: var(--text-faint);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.workspace-preview-point:focus-visible,
+.workspace-preview-note button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+
+.workspace-preview-note {
+  position: absolute;
+  top: 28px;
+  right: 28px;
+  z-index: 1;
+  width: min(270px, calc(100% - 56px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #18181B;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.workspace-preview-note-to {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+}
+
+.workspace-preview-note-to strong {
+  color: #E8A48A;
+  font-weight: 400;
+}
+
+.workspace-preview-note textarea {
+  height: 56px;
+  resize: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: 400 13px/18px var(--sans);
+}
+
+.workspace-preview-note textarea:focus-visible {
+  outline: 1px solid var(--border-focus);
+}
+
+.workspace-preview-note-error {
+  margin: 0;
+  color: var(--signal-danger);
+  font: 400 12px/16px var(--sans);
+}
+
+.workspace-preview-note-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workspace-preview-note-actions button {
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+  cursor: pointer;
+}
+
+.workspace-preview-note-actions button:hover {
+  color: var(--text-primary);
+}
+
+.workspace-preview-note-actions .primary {
+  padding: 0 12px;
+  background: var(--text-primary);
+  color: #0B0B0C;
+  font-weight: 500;
+}
+
+.workspace-preview-note-actions .primary:hover {
+  background: #FFFFFF;
+  color: #0B0B0C;
+}

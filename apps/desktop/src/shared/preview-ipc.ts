@@ -9,8 +9,28 @@ export type PreviewEvent = { type: "state"; state: PreviewFrameState };
 
 export type PreviewNavigateRequest = { name: string; action: "back" | "forward" };
 
+/** The Preview frame and where it sits in the window, so main can clamp a screenshot to it. */
+export type PreviewPointRequest = { name: string; box: PreviewBox };
+
+/** The element picked in Preview, checked by main; its screenshot is saved and main keeps it under `id` for Send. */
+export type PreviewPick = {
+  id: string;
+  selector: string;
+  text: string;
+  source?: string;
+  url: string;
+  screenshot: string;
+  width: number;
+  height: number;
+};
+
+export type PreviewSendPointRequest = { pickId: string; note: string; sessionId: string };
+
 export const previewChannels = {
   navigate: "alfred:preview:navigate",
+  point: "alfred:preview:point",
+  cancelPoint: "alfred:preview:cancel-point",
+  sendPoint: "alfred:preview:send-point",
   event: "alfred:preview:event",
 } as const;
 
@@ -18,6 +38,11 @@ export type PreviewChannels = typeof previewChannels;
 
 export type PreviewApi = {
   navigate(request: PreviewNavigateRequest): Promise<void>;
+  /** Resolves with the pick, or null when Point was cancelled (Escape in the page, cancelPoint) or failed. */
+  point(request: PreviewPointRequest): Promise<PreviewPick | null>;
+  cancelPoint(): void;
+  /** submitted is false when the note was only pasted, for the user to send. */
+  sendPoint(request: PreviewSendPointRequest): Promise<{ submitted: boolean }>;
   onEvent(callback: (event: PreviewEvent) => void): () => void;
 };
 
