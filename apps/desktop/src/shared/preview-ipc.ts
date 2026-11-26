@@ -5,7 +5,10 @@ export type PreviewBox = { x: number; y: number; width: number; height: number }
 
 export type PreviewFrameState = { name: string; url: string; canGoBack: boolean; canGoForward: boolean };
 
-export type PreviewEvent = { type: "state"; state: PreviewFrameState };
+/** A console message from the Preview frame, or one of its requests that failed (an error or a status of 400 or more). */
+export type PreviewLog = { name: string; kind: "console" | "network"; level: "info" | "warning" | "error"; text: string; at: number };
+
+export type PreviewEvent = { type: "state"; state: PreviewFrameState } | { type: "log"; log: PreviewLog };
 
 export type PreviewNavigateRequest = { name: string; action: "back" | "forward" };
 

@@ -336,3 +336,79 @@
   background: #FFFFFF;
   color: #0B0B0C;
 }
+
+.workspace-preview-console {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--surface-panel);
+}
+
+.workspace-preview-console-head {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 0 12px;
+}
+
+.workspace-preview-console-head .text-tabs {
+  margin-right: auto;
+}
+
+.workspace-preview-console-head .text-tabs [role="tab"] {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.workspace-preview-console-head .workspace-preview-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.workspace-preview-console-count {
+  color: var(--signal-agent);
+  font: 400 12px/16px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-preview-console-count.has-errors {
+  color: var(--signal-danger);
+}
+
+.workspace-preview-console-lines {
+  height: 160px;
+  margin: 0;
+  padding: 0 12px 10px;
+  overflow: auto;
+  list-style: none;
+  color: var(--text-muted);
+  font: 400 12px/18px var(--sans);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.workspace-preview-console-lines li {
+  display: flex;
+  gap: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.workspace-preview-console-lines time {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.workspace-preview-console-lines .level-warning span {
+  color: var(--signal-agent);
+}
+
+.workspace-preview-console-lines .level-error span {
+  color: var(--signal-danger);
+}
+
+.workspace-preview-console-empty {
+  color: var(--text-faint);
+}

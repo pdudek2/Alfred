@@ -9,6 +9,7 @@ import {
   previewChannels,
   type PreviewBox,
   type PreviewEvent,
+  type PreviewLog,
   type PreviewNavigateRequest,
   type PreviewPick,
   type PreviewPointRequest,
@@ -16,6 +17,7 @@ import {
 } from "../shared/preview-ipc.js";
 
 const KEPT_CAPTURES = 50;
+const LOG_MAX_CHARS = 2_000;
 const NOTE_MAX_CHARS = 4_000;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
@@ -163,6 +165,17 @@ function pickerScript(token: string): string {
   })`;
 }
 
+/** The Preview frame a frame belongs to: itself, or the Preview frame it is nested in. */
+function previewRoot(frame: WebFrameMain | null | undefined, contents: WebContents): WebFrameMain | undefined {
+  try {
+    let top = frame;
+    while (top?.parent && top.parent !== contents.mainFrame) top = top.parent;
+    return top && isPreviewFrame(top, contents) ? top : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function previewFrame(contents: WebContents, name: unknown): WebFrameMain | undefined {
   if (typeof name !== "string" || !name.startsWith(PREVIEW_FRAME_PREFIX)) return undefined;
   return contents.mainFrame.framesInSubtree.find((frame) => isPreviewFrame(frame, contents, name));
@@ -241,9 +254,28 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
   });
 }
 
-/** Tells the renderer where its Preview frame is and whether it can go back or forward. */
+/** Tells the renderer where its Preview frame is, whether it can go back or forward, and what its page logs. */
 export function watchPreviewFrames(window: BrowserWindow): void {
   const contents = window.webContents;
+  const log = (frame: WebFrameMain | null | undefined, entry: Omit<PreviewLog, "name" | "at">): void => {
+    const root = previewRoot(frame, contents);
+    if (root) sendPreviewEvent(contents, { type: "log", log: { ...entry, name: root.name, text: entry.text.slice(0, LOG_MAX_CHARS), at: Date.now() } });
+  };
+  contents.on("console-message", (event) => {
+    log(event.frame, { kind: "console", level: event.level === "debug" ? "info" : event.level, text: event.message });
+  });
+  const requests = contents.session.webRequest;
+  requests.onCompleted({ urls: ["<all_urls>"] }, (details) => {
+    if (details.webContentsId === contents.id && details.statusCode >= 400) {
+      log(details.frame, { kind: "network", level: "error", text: `${details.statusCode} ${details.method} ${details.url}` });
+    }
+  });
+  requests.onErrorOccurred({ urls: ["<all_urls>"] }, (details) => {
+    // A request cut short by a navigation or a removed frame did not fail.
+    if (details.webContentsId === contents.id && details.error !== "net::ERR_ABORTED") {
+      log(details.frame, { kind: "network", level: "error", text: `${details.error} ${details.method} ${details.url}` });
+    }
+  });
   const report = (isMainFrame: boolean, processId: number, routingId: number): void => {
     if (isMainFrame) return;
     const frame = webFrameMain.fromId(processId, routingId);

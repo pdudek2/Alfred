@@ -59,6 +59,17 @@ test("Preview's toolbar goes back and forward inside the frame, loads a typed ad
     await expect(preview.locator(".workspace-preview-source")).toHaveText("from Claude");
     await expect(back).toBeDisabled();
 
+    // The page's console sits folded under it, counting its warnings and the failed request for the missing image.
+    const pageConsole = preview.getByRole("region", { name: "Page console" });
+    await expect(pageConsole.locator(".workspace-preview-console-count")).toHaveText("1 error · 1 warning");
+    await expect(pageConsole.getByRole("tabpanel")).toHaveCount(0);
+    await pageConsole.getByRole("tab", { name: "Console" }).click();
+    await expect(pageConsole.getByRole("tabpanel")).toContainText("warn from /one");
+    await pageConsole.getByRole("tab", { name: "Network" }).click();
+    await expect(pageConsole.getByRole("tabpanel")).toHaveText(new RegExp(`404 GET ${origin}/missing\\.png$`));
+    await pageConsole.getByRole("button", { name: "Hide page console" }).click();
+    await expect(pageConsole.getByRole("tabpanel")).toHaveCount(0);
+
     await frame.getByRole("link", { name: "Go to /two" }).click();
     await expect(frame.getByText("two card")).toBeVisible();
     await expect(address).toHaveValue(`${origin.slice(7)}/two`);
@@ -94,6 +105,14 @@ test("Preview's toolbar goes back and forward inside the frame, loads a typed ad
     expect(desktopWidth).toBeGreaterThan(390);
     await preview.getByRole("button", { name: "Desktop" }).click();
     await expect(page.locator('iframe[title^="Preview of"]')).toHaveCSS("width", `${desktopWidth}px`);
+
+    // Every page visited has logged by now; Reload clears the console and keeps the page you are on.
+    await expect(pageConsole.locator(".workspace-preview-console-count")).not.toHaveText("1 error · 1 warning");
+    await preview.getByRole("button", { name: "Reload" }).click();
+    await expect(frame.getByText("two card")).toBeVisible();
+    await expect(pageConsole.locator(".workspace-preview-console-count")).toHaveText("1 error · 1 warning");
+    await pageConsole.getByRole("tab", { name: "Console" }).click();
+    await expect(pageConsole.getByRole("listitem").filter({ hasText: "warn from" })).toHaveText([/warn from \/two$/]);
 
     harness.expectPreviewPageMessages(origin);
   } finally {

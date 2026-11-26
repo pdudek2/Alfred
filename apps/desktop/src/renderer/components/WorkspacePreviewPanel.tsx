@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Monitor, MousePointer2, RotateCw, Smartphone, SquareTerminal } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Monitor, MousePointer2, RotateCw, Smartphone, SquareTerminal } from "lucide-react";
 import type { PreviewUrlCandidate } from "../preview-state";
 import { getDesktopPreviewApi } from "../desktop-api";
+import { moveTabFocus } from "../tab-keys";
 import type { TileKind } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
-import { normalizeLocalPreviewUrl, PREVIEW_FRAME_PREFIX, type PreviewFrameState, type PreviewPick } from "../../shared/preview-ipc";
+import {
+  normalizeLocalPreviewUrl,
+  PREVIEW_FRAME_PREFIX,
+  type PreviewFrameState,
+  type PreviewLog,
+  type PreviewPick,
+} from "../../shared/preview-ipc";
 import "./workspace-preview.css";
 
 type PreviewReachability = "checking" | "online" | "offline";
+type PreviewLogs = Record<PreviewLog["kind"], PreviewLog[]>;
+
+const KEPT_LOGS = 200;
+const NO_LOGS: PreviewLogs = { console: [], network: [] };
 
 /** The deck's focused agent, which a note from Point goes to. */
 export type PreviewPointTarget = { sessionId: string; label: string; kind: TileKind };
@@ -50,6 +61,7 @@ export function WorkspacePreviewPanel({
   const [pick, setPick] = useState<PreviewPick | null>(null);
   const [note, setNote] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
+  const [logs, setLogs] = useState<PreviewLogs>(NO_LOGS);
 
   const mountUrl = selected && loaded?.base === selected.url ? loaded.url : selected?.url;
   const liveUrl = frameState?.url ?? mountUrl;
@@ -59,7 +71,11 @@ export function WorkspacePreviewPanel({
   useEffect(() => () => getDesktopPreviewApi()?.cancelPoint(), []);
 
   useEffect(() => getDesktopPreviewApi()?.onEvent((event) => {
-    if (event.state.name === frameName) setFrameState(event.state);
+    if (event.type === "state" && event.state.name === frameName) setFrameState(event.state);
+    if (event.type === "log" && event.log.name === frameName) {
+      const { log } = event;
+      setLogs((current) => ({ ...current, [log.kind]: [...current[log.kind], log].slice(-KEPT_LOGS) }));
+    }
   }), [frameName]);
 
   useEffect(() => {
@@ -96,6 +112,7 @@ export function WorkspacePreviewPanel({
   const reload = () => {
     if (selected && liveUrl) setLoaded({ base: selected.url, url: liveUrl });
     setFrameState(null);
+    setLogs(NO_LOGS);
     onRefresh();
   };
 
@@ -325,6 +342,67 @@ export function WorkspacePreviewPanel({
           </div>
         )}
       </div>
+      {mountUrl && <PreviewConsole frameName={frameName} logs={logs} />}
+    </section>
+  );
+}
+
+/** The page's console and its failed requests, under the page; folded to its header until asked for. */
+function PreviewConsole({ frameName, logs }: { frameName: string; logs: PreviewLogs }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<PreviewLog["kind"]>("console");
+  // A failed request counts as an error, as in a browser's console; Chromium does not report it to the console here.
+  const errors = logs.console.filter((log) => log.level === "error").length + logs.network.length;
+  const warnings = logs.console.filter((log) => log.level === "warning").length;
+  const count = [
+    errors ? `${errors} ${errors === 1 ? "error" : "errors"}` : "",
+    warnings ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "",
+  ].filter(Boolean).join(" · ");
+  const shown = logs[tab];
+  const tabProps = (kind: PreviewLog["kind"]) => ({
+    type: "button" as const,
+    role: "tab",
+    id: `${frameName}-${kind}-tab`,
+    "aria-selected": tab === kind,
+    "aria-controls": open && tab === kind ? `${frameName}-logs` : undefined,
+    tabIndex: tab === kind ? 0 : -1,
+    onClick: () => {
+      setTab(kind);
+      setOpen(true);
+    },
+  });
+
+  return (
+    <section className={`workspace-preview-console${open ? " open" : ""}`} aria-label="Page console">
+      <div className="workspace-preview-console-head">
+        <div className="text-tabs" role="tablist" aria-label="Page logs" onKeyDown={moveTabFocus}>
+          <button {...tabProps("console")}>Console</button>
+          <button {...tabProps("network")}>Network</button>
+        </div>
+        {count && <span className={`workspace-preview-console-count${errors ? " has-errors" : ""}`}>{count}</span>}
+        <button
+          type="button"
+          className="workspace-preview-icon"
+          aria-label={open ? "Hide page console" : "Show page console"}
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronUp aria-hidden="true" size={14} />}
+        </button>
+      </div>
+      {open && (
+        <ol className="workspace-preview-console-lines" id={`${frameName}-logs`} role="tabpanel" aria-labelledby={`${frameName}-${tab}-tab`}>
+          {shown.length === 0 && (
+            <li className="workspace-preview-console-empty">{tab === "console" ? "No console messages" : "No failed requests"}</li>
+          )}
+          {shown.map((log, index) => (
+            <li key={`${log.at}-${index}`} className={`level-${log.level}`}>
+              <time dateTime={new Date(log.at).toISOString()}>{new Date(log.at).toLocaleTimeString("en-GB", { hour12: false })}</time>
+              <span>{log.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
