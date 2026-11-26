@@ -140,6 +140,11 @@ vi.mock("./analytics-ipc.js", () => ({
   registerAnalyticsIpc: vi.fn(),
 }));
 
+vi.mock("./preview-ipc.js", () => ({
+  registerPreviewIpc: vi.fn(),
+  watchPreviewFrames: vi.fn(),
+}));
+
 vi.mock("./staged-plan-store.js", () => ({
   configureStagedPlanPersistence: mocks.configureStagedPlanPersistence,
   isStagedSessionLaunchAllowed: mocks.isStagedSessionLaunchAllowed,

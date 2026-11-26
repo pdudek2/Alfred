@@ -5,6 +5,7 @@ import type { AlfredApi } from "../shared/alfred-ipc.js";
 import type { LayoutApi } from "../shared/layout-ipc.js";
 import type { SessionsApi, SessionsChannels } from "../shared/sessions-ipc.js";
 import type { AnalyticsApi, AnalyticsChannels } from "../shared/analytics-ipc.js";
+import type { PreviewApi, PreviewChannels, PreviewEvent } from "../shared/preview-ipc.js";
 import type { DesktopStateApi, DesktopSaveStatus, DesktopUpdate } from "../shared/desktop-state-ipc.js";
 import type { WorkspaceApi } from "../shared/workspace-ipc.js";
 
@@ -90,6 +91,11 @@ const sessionsChannels = {
 const analyticsChannels = {
   summary: "alfred:analytics:summary",
 } as const satisfies AnalyticsChannels;
+
+const previewChannels = {
+  navigate: "alfred:preview:navigate",
+  event: "alfred:preview:event",
+} as const satisfies PreviewChannels;
 
 const desktopStateChannels = {
   getPrivacySettings: "alfred:desktop-state:get-privacy-settings",
@@ -212,6 +218,11 @@ const analytics: AnalyticsApi = {
   summary: (request) => ipcRenderer.invoke(analyticsChannels.summary, request) as ReturnType<AnalyticsApi["summary"]>,
 };
 
+const preview: PreviewApi = {
+  navigate: (request) => ipcRenderer.invoke(previewChannels.navigate, request) as ReturnType<PreviewApi["navigate"]>,
+  onEvent: sharedSubscription<PreviewEvent>(previewChannels.event),
+};
+
 const desktopState: DesktopStateApi = {
   getPrivacySettings: () =>
     ipcRenderer.invoke(desktopStateChannels.getPrivacySettings) as ReturnType<DesktopStateApi["getPrivacySettings"]>,
@@ -257,6 +268,7 @@ contextBridge.exposeInMainWorld("alfredDesktop", {
   workspace,
   sessions,
   analytics,
+  preview,
   // A dropped File carries no path in the page since Electron 32; only the preload can read it.
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   version: "desktop-launcher-v0",

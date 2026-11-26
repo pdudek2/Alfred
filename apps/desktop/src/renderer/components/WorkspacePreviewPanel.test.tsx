@@ -88,7 +88,7 @@ describe("WorkspacePreviewPanel", () => {
     expect(props.onRefresh).toHaveBeenCalledOnce();
   });
 
-  it("draws the canvas address row: Reload, the address with its source, and Open in browser", async () => {
+  it("draws the board's toolbar: Back, Forward, Reload, the address with its source, Desktop or Phone, Open in browser", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
     const onOpenExternal = vi.fn();
     const onRefresh = vi.fn();
@@ -105,8 +105,12 @@ describe("WorkspacePreviewPanel", () => {
       />,
     );
 
-    expect(screen.getByText("127.0.0.1:5173/forecast")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue("127.0.0.1:5173/forecast");
     expect(screen.getByText("from Responsive forecast")).toBeInTheDocument();
+    // Main has not reported the frame's history yet.
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Desktop" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTitle("Preview of http://127.0.0.1:5173/forecast"))
       .toHaveAttribute("sandbox", "allow-forms allow-same-origin allow-scripts");
 
@@ -115,27 +119,41 @@ describe("WorkspacePreviewPanel", () => {
     await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(onRefresh).toHaveBeenCalledOnce();
 
-    // The Terminal tab closes Preview; the panel carries no close button or status word of its own.
+    // The top bar's Preview toggle and Escape close Preview; the panel carries no close button or status word.
     expect(screen.queryByRole("button", { name: "Close Preview" })).not.toBeInTheDocument();
     expect(screen.queryByText("Live")).not.toBeInTheDocument();
   });
 
-  it("offers a choice in the address row when more than one local app is running", async () => {
+  it("offers every local app in the address and loads a typed one, refusing anything but a local address", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
     const onSelectUrl = vi.fn();
     const user = userEvent.setup();
 
-    render(
-      <WorkspacePreviewPanel
-        {...panelProps({
-          candidates: [candidate("http://127.0.0.1:5173/"), candidate("http://localhost:4310/", "API docs")],
-          onSelectUrl,
-        })}
-      />,
-    );
+    const props = panelProps({
+      candidates: [candidate("http://127.0.0.1:5173/"), candidate("http://localhost:4310/", "API docs")],
+      onSelectUrl,
+    });
+    const { container, rerender } = render(<WorkspacePreviewPanel {...props} />);
+    const panel = screen.getByRole("region", { name: "Project preview" });
+    await waitFor(() => expect(panel).toHaveAttribute("aria-busy", "false"));
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Detected preview URL" }), "http://localhost:4310/");
+    expect([...container.querySelectorAll("datalist option")].map((option) => option.getAttribute("value")))
+      .toEqual(["127.0.0.1:5173", "localhost:4310"]);
+    const address = screen.getByRole("combobox", { name: "Address" });
+    await user.clear(address);
+    await user.type(address, "example.com/page{Enter}");
+    expect(address).toHaveAttribute("aria-invalid", "true");
+    expect(onSelectUrl).not.toHaveBeenCalled();
+
+    await user.clear(address);
+    await user.type(address, "localhost:4310/docs{Enter}");
+    // Another app's address picks that app, and the frame opens the page typed.
     expect(onSelectUrl).toHaveBeenCalledWith("http://localhost:4310/");
+    rerender(<WorkspacePreviewPanel {...props} selectedUrl="http://localhost:4310/" />);
+    await waitFor(() => expect(panel).toHaveAttribute("aria-busy", "false"));
+    expect(screen.getByTitle("Preview of http://localhost:4310/")).toHaveAttribute("src", "http://localhost:4310/docs");
+    expect(address).toHaveValue("localhost:4310/docs");
+    expect(screen.getByText("from API docs")).toBeInTheDocument();
   });
 
   it("hands Escape to the owner so the terminal can come back", async () => {

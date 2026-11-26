@@ -51,6 +51,8 @@ export type ElectronHarness = {
   expectRendererError(fragment: string): void;
   /** Requests Alfred cancels on purpose, to URLs that start with the given prefix. */
   expectBlockedRequests(urlPrefix: string): void;
+  /** Warnings and errors a page shown in Preview logs itself, from URLs that start with the given prefix. */
+  expectPreviewPageMessages(urlPrefix: string): void;
   closeActiveTerminals(): Promise<void>;
   close(): Promise<void>;
   /** Quits the app as a person would, so it saves its state, and opens it again on the same user data. */
@@ -216,6 +218,12 @@ export const test = base.extend<Fixtures>({
       for (const message of matching) expectedMessages.add(message);
     };
 
+    const expectPreviewPageMessages = (urlPrefix: string): void => {
+      const matching = messages.filter((message) => message.source === "renderer" && message.url?.startsWith(urlPrefix));
+      expect(matching.length).toBeGreaterThan(0);
+      for (const message of matching) expectedMessages.add(message);
+    };
+
     const expectMainError = (fragment: string): void => {
       const matching = messages.filter((message) =>
         message.source === "main-stderr" && message.level === "error" && message.text.includes(fragment)
@@ -310,7 +318,7 @@ export const test = base.extend<Fixtures>({
     };
 
     try {
-      await use({ app, page, paths, marker, assertNoRuntimeErrors, expectConnectionRefused, expectMainError, expectRendererError, expectBlockedRequests, closeActiveTerminals, close, restart, restartFromApp });
+      await use({ app, page, paths, marker, assertNoRuntimeErrors, expectConnectionRefused, expectMainError, expectRendererError, expectBlockedRequests, expectPreviewPageMessages, closeActiveTerminals, close, restart, restartFromApp });
       assertNoRuntimeErrors();
     } finally {
       if (testInfo.status !== testInfo.expectedStatus && !page.isClosed()) {

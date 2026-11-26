@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   extractLocalPreviewUrls,
   mergePreviewUrlCandidates,
-  normalizeLocalPreviewUrl,
   previewUrlCandidatesFromText,
   recordPreviewUrlsFromText,
   removePreviewSessionCandidates,
   type PreviewUrlCandidate,
 } from "./preview-state";
+import { normalizeLocalPreviewUrl } from "../shared/preview-ipc";
 
 describe("preview-state", () => {
   it("extracts local http preview URLs and trims terminal punctuation", () => {

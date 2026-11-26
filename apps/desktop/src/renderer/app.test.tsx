@@ -4147,7 +4147,7 @@ describe("App integration", () => {
 
     await user.click(previewToggle);
     const preview = await screen.findByLabelText("Project preview");
-    expect(within(preview).getByText("localhost:5173")).toBeInTheDocument();
+    expect(within(preview).getByRole("combobox", { name: "Address" })).toHaveValue("localhost:5173");
     expect(within(preview).queryByText("example.com")).not.toBeInTheDocument();
     expect(await within(preview).findByText("Preview is offline")).toBeInTheDocument();
     expect(within(preview).queryByTitle("Preview of http://localhost:5173/")).not.toBeInTheDocument();
@@ -4308,7 +4308,7 @@ describe("App integration", () => {
 
     await user.click(await screen.findByRole("button", { name: "Preview" }));
     const preview = await screen.findByLabelText("Project preview");
-    expect(within(preview).getByText("127.0.0.1:3000/app")).toBeInTheDocument();
+    expect(within(preview).getByRole("combobox", { name: "Address" })).toHaveValue("127.0.0.1:3000/app");
     expect(within(preview).getByText("Preview is offline")).toBeInTheDocument();
     expect(within(preview).queryByTitle("Preview of http://127.0.0.1:3000/app")).not.toBeInTheDocument();
   });

@@ -25,6 +25,7 @@ import {
   waitForTerminalExits,
 } from "./terminal-manager.js";
 import { createAgentEventLog } from "./agent-events.js";
+import { registerPreviewIpc, watchPreviewFrames } from "./preview-ipc.js";
 import { registerAnalyticsIpc } from "./analytics-ipc.js";
 import { createAgentSignalBridge } from "./agent-signals.js";
 import { registerAlfredIpc } from "./alfred-orchestrator.js";
@@ -143,6 +144,7 @@ async function createWindow(persistedDesktopStateStore: PersistedDesktopStateSto
     });
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  watchPreviewFrames(window);
   activeWindowStatePersistence = attachWindowStatePersistence(window, persistedDesktopStateStore);
 
   window.once("ready-to-show", () => {
@@ -244,6 +246,7 @@ if (!hasSingleInstanceLock) {
     configureTerminalPersistence(persistedDesktopStateStore);
     const agentEventsDir = path.join(app.getPath("userData"), "agent-events");
     registerAnalyticsIpc({ dir: agentEventsDir, isRecording: savesTerminalData });
+    registerPreviewIpc();
     const agentEvents = await createAgentEventLog({
       dir: agentEventsDir,
       isRecording: savesTerminalData,
