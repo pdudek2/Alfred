@@ -150,6 +150,10 @@ test("Point picks an element in Preview and Send types the note, element, page a
     await point.click();
     await frame.locator("#card").click();
     await expect(note).toContainText("To Claude · with element and screenshot");
+    // Everything the page puts into the message is on the card before Send.
+    await expect(note.getByLabel("Sent with the note")).toContainText('Element: div#card.workout-card "one card"');
+    await expect(note.getByLabel("Sent with the note")).toContainText(`Page: "${origin}/one"`);
+    await expect(note.getByLabel("Sent with the note")).toContainText(/Screenshot: \S+\/point-captures\/\d+\.png$/);
     await note.getByRole("textbox", { name: "Note for the agent" }).fill("The date should sit on the right.");
     await note.getByRole("textbox", { name: "Note for the agent" }).press("Enter");
     await expect(note).toHaveCount(0);
@@ -158,7 +162,7 @@ test("Point picks an element in Preview and Send types the note, element, page a
     const xterm = agent.getByTestId("xterm-host");
     await expect(xterm).toContainText("The date should sit on the right.");
     await expect(xterm).toContainText('Element: div#card.workout-card "one card"');
-    await expect(xterm).toContainText(`Page: ${origin}/one`);
+    await expect(xterm).toContainText(`Page: "${origin}/one"`);
     await expect(xterm).toContainText("Screenshot:");
     await expect(agent.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
 

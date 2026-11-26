@@ -22,6 +22,8 @@ const NOTE_MAX_CHARS = 4_000;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const CSS_IDENTIFIER = /^-?[A-Za-z_][\w-]{0,39}$/;
+// A source file is a plain path: no spaces, quotes or other words a page could slip into the agent's message.
+const SOURCE_FILE = /^[\w./@-]{1,200}$/;
 
 type CheckedPick = { selector: string; text: string; source?: string; rect: PreviewBox };
 
@@ -61,7 +63,7 @@ export function checkPick(raw: unknown): CheckedPick | null {
     ? text.slice(0, 2_000).replace(CONTROL_CHARACTERS, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim()
     : "";
   const { file, line } = (source && typeof source === "object" ? source : {}) as { file?: unknown; line?: unknown };
-  const sourceFile = typeof file === "string" ? file.slice(0, 300).replace(CONTROL_CHARACTERS, "").trim().slice(0, 200) : "";
+  const sourceFile = typeof file === "string" && SOURCE_FILE.test(file) ? file : "";
   const sourceLine = typeof line === "number" && Number.isInteger(line) && line > 0 && line < 10_000_000 ? line : null;
   return {
     selector,
@@ -91,10 +93,21 @@ export function clampToFrame(rect: PreviewBox, frame: PreviewBox, window: { widt
   return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
 }
 
-export function formatPointMessage(point: { note: string; selector: string; text: string; source?: string; url: string; screenshot: string }): string {
-  const element = `Element: ${point.selector}${point.text ? ` "${point.text}"` : ""}${point.source ? ` · ${point.source}` : ""}`;
+type PointLines = { selector: string; text: string; source?: string; url: string; screenshot: string };
+
+/** What a note carries about the pick, shown on the note card as typed; the page's own words stay quoted. */
+export function pointLines(point: PointLines): string {
+  const element = `Element: ${point.selector}${point.text ? ` ${quoted(point.text)}` : ""}${point.source ? ` · ${point.source}` : ""}`;
+  return [element, `Page: ${quoted(point.url)}`, `Screenshot: ${point.screenshot}`].join("\n");
+}
+
+export function formatPointMessage(point: PointLines & { note: string }): string {
   const note = point.note.trim();
-  return [...(note ? [note, ""] : []), element, `Page: ${point.url}`, `Screenshot: ${point.screenshot}`].join("\n");
+  return [...(note ? [note, ""] : []), pointLines(point)].join("\n");
+}
+
+function quoted(value: string): string {
+  return `"${value.replace(/[\\"]/g, (character) => `\\${character}`)}"`;
 }
 
 /** Keeps the newest captures, named by the time they were taken. */
@@ -236,6 +249,7 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
       ...(kept.source ? { source: kept.source } : {}),
       url: kept.url,
       screenshot,
+      lines: pointLines(kept),
       width: rect.width,
       height: rect.height,
     };

@@ -321,6 +321,7 @@ export function WorkspacePreviewPanel({
                 }
               }}
             />
+            <pre className="workspace-preview-note-lines" aria-label="Sent with the note">{pick.lines}</pre>
             {sendError && <p className="workspace-preview-note-error" role="alert">{sendError}</p>}
             <div className="workspace-preview-note-actions">
               <button type="button" onClick={() => setPick(null)}>Cancel</button>

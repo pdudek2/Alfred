@@ -298,6 +298,18 @@
   outline: 1px solid var(--border-focus);
 }
 
+/* Everything the page contributes to the message, as it will be typed, so nothing reaches the agent unseen. */
+.workspace-preview-note-lines {
+  max-height: 96px;
+  margin: 0;
+  overflow: auto;
+  color: var(--text-muted);
+  font: 400 11px/16px var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .workspace-preview-note-error {
   margin: 0;
   color: var(--signal-danger);

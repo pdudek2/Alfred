@@ -23,6 +23,8 @@ export type PreviewPick = {
   source?: string;
   url: string;
   screenshot: string;
+  /** The Element, Page and Screenshot lines Send types after the note, exactly. */
+  lines: string;
   width: number;
   height: number;
 };

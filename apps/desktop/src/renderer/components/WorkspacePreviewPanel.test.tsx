@@ -173,7 +173,8 @@ describe("WorkspacePreviewPanel", () => {
 
   it("asks main for a pick in the frame, takes a note for the focused agent and sends it, Escape stepping back first", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
-    const pick = { id: "pick-1", selector: "div.workout-card", text: "Push day", url: "http://127.0.0.1:5173/", screenshot: "/tmp/1.png", width: 200, height: 60 };
+    const pick = { id: "pick-1", selector: "div.workout-card", text: "Push day", url: "http://127.0.0.1:5173/", screenshot: "/tmp/1.png", width: 200, height: 60,
+      lines: 'Element: div.workout-card "Push day"\nPage: "http://127.0.0.1:5173/"\nScreenshot: /tmp/1.png' };
     let resolvePoint: (value: typeof pick | null) => void = () => undefined;
     const preview = {
       navigate: vi.fn(),
@@ -202,6 +203,8 @@ describe("WorkspacePreviewPanel", () => {
     resolvePoint(pick);
     const note = await screen.findByRole("form", { name: "Note to Claude" });
     expect(note).toHaveTextContent("To Claude · with element and screenshot");
+    // What the page contributes is on the card, as it will be typed.
+    expect(screen.getByLabelText("Sent with the note").textContent).toBe(pick.lines);
     expect(point).toHaveAttribute("aria-pressed", "false");
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Note for the agent" }), { key: "Escape" });
     expect(note).not.toBeInTheDocument();
