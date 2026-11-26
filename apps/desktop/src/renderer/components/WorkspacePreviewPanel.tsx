@@ -70,6 +70,24 @@ export function WorkspacePreviewPanel({
   // A Point left running when the panel closes would keep swallowing the page's clicks.
   useEffect(() => () => getDesktopPreviewApi()?.cancelPoint(), []);
 
+  // Main clamps the screenshot to the frame's box as measured when Point began; a frame that moves ends Point.
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!pointing || !frame) return;
+    const cancel = () => getDesktopPreviewApi()?.cancelPoint();
+    let measured = false;
+    const observer = new ResizeObserver(() => {
+      if (measured) cancel();
+      measured = true;
+    });
+    observer.observe(frame);
+    window.addEventListener("resize", cancel);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", cancel);
+    };
+  }, [pointing]);
+
   useEffect(() => getDesktopPreviewApi()?.onEvent((event) => {
     if (event.type === "state" && event.state.name === frameName) setFrameState(event.state);
     if (event.type === "log" && event.log.name === frameName) {

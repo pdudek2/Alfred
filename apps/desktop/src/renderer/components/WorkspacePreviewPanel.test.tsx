@@ -184,6 +184,16 @@ describe("WorkspacePreviewPanel", () => {
       onEvent: vi.fn(() => () => undefined),
     };
     window.alfredDesktop = { preview } as unknown as NonNullable<Window["alfredDesktop"]>;
+    let resized: () => void = () => undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {
+        resized();
+      }
+      disconnect() {}
+    });
     const onPointSent = vi.fn();
     const onClose = vi.fn();
     const user = userEvent.setup();
@@ -198,6 +208,12 @@ describe("WorkspacePreviewPanel", () => {
     expect(preview.cancelPoint).toHaveBeenCalledOnce();
     await waitFor(() => expect(point).toHaveAttribute("aria-pressed", "false"));
     expect(onClose).not.toHaveBeenCalled();
+
+    // Main clamps the screenshot to the box measured at the start, so a frame that changes size ends Point.
+    await user.click(point);
+    resized();
+    expect(preview.cancelPoint).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(point).toHaveAttribute("aria-pressed", "false"));
 
     await user.click(point);
     resolvePoint(pick);

@@ -170,18 +170,21 @@ test("Point picks an element in Preview and Send types the note, element, page a
     // One capture for the link picked and cancelled, then the card's.
     const files = (await readdir(captures)).sort((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10));
     expect(files).toEqual([expect.stringMatching(/^\d+\.png$/), expect.stringMatching(/^\d+\.png$/)]);
-    const capture = files[1]!;
-    // The element's own colour, from the middle of the screenshot.
-    const pixel = await app.evaluate(({ nativeImage }, file) => {
+    const readPixel = (file: string, where: "middle" | "corner") => app.evaluate(({ nativeImage }, [file, where]) => {
       const image = nativeImage.createFromPath(file);
       const { width, height } = image.getSize();
       const bitmap = image.toBitmap();
-      const at = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4;
-      return { width, height, bgr: [bitmap[at], bitmap[at + 1], bitmap[at + 2]] };
-    }, path.join(captures, capture));
-    expect(pixel.width / pixel.height).toBeCloseTo(200 / 60, 1);
-    // Colour management may move a channel by a step.
-    [0x57, 0x77, 0xd9].forEach((channel, index) => expect(Math.abs(pixel.bgr[index]! - channel)).toBeLessThanOrEqual(2));
+      const at = where === "middle" ? (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4 : 0;
+      return { width, height, bgr: [bitmap[at]!, bitmap[at + 1]!, bitmap[at + 2]!] };
+    }, [path.join(captures, file), where] as const);
+    const near = (bgr: number[], expected: number[]) => bgr.every((channel, index) => Math.abs(channel - expected[index]!) <= 2);
+    // The element's own colour, from the middle of the screenshot; colour management may move a channel by a step.
+    const card = await readPixel(files[1]!, "middle");
+    expect(card.width / card.height).toBeCloseTo(200 / 60, 1);
+    expect(near(card.bgr, [0x57, 0x77, 0xd9])).toBe(true);
+    // The link sits on white: the picker's outline is gone before the screenshot is taken.
+    const link = await readPixel(files[0]!, "corner");
+    expect(near(link.bgr, [0x57, 0x77, 0xd9])).toBe(false);
 
     harness.expectPreviewPageMessages(origin);
   } finally {

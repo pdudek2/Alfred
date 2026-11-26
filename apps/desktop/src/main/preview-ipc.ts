@@ -18,6 +18,7 @@ import {
 
 const KEPT_CAPTURES = 50;
 const LOG_MAX_CHARS = 2_000;
+const PAGE_URL_MAX_CHARS = 500;
 const NOTE_MAX_CHARS = 4_000;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
@@ -240,7 +241,7 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
     const screenshot = path.join(options.captureDir, `${Date.now()}.png`);
     await writeFile(screenshot, image.toPNG());
     await pruneCaptures(options.captureDir).catch(() => undefined);
-    const kept = { ...pick, id: randomUUID(), url: frame.url, screenshot };
+    const kept = { ...pick, id: randomUUID(), url: frame.url.slice(0, PAGE_URL_MAX_CHARS), screenshot };
     picks.set(contents.id, kept);
     return {
       id: kept.id,
