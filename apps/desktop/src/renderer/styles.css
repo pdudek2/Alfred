@@ -1047,8 +1047,7 @@ html[data-alfred-window-material="native"] .project-navigator {
 html[data-alfred-window-material="native"] .project-navigator-surfaces button[aria-current="page"],
 html[data-alfred-window-material="native"] .project-navigator-settings[aria-current="page"],
 html[data-alfred-window-material="native"] .project-row.is-active,
-html[data-alfred-window-material="native"] .workbench-view-tabs,
-html[data-alfred-window-material="native"] .workbench-view-tabs button[aria-selected="true"],
+html[data-alfred-window-material="native"] .workbench-actions .workbench-preview-toggle[aria-pressed="true"],
 html[data-alfred-window-material="native"] .workbench-actions .workbench-control {
   background: var(--native-control);
 }
@@ -1187,31 +1186,9 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   opacity: 0.7;
 }
 
-.workbench-view-tabs {
-  flex: none;
-  display: flex;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--surface-control);
-  -webkit-app-region: no-drag;
-}
-
-.workbench-view-tabs button {
-  height: 24px;
-  border-radius: 7px;
-  padding: 0 10px;
-  color: var(--text-muted);
-}
-
-.workbench-view-tabs button[aria-selected="true"] {
+.workbench-actions .workbench-preview-toggle[aria-pressed="true"] {
   background: var(--surface-control-hover);
   color: var(--text-primary);
-  font-weight: 500;
-}
-
-.workbench-view-tabs button:disabled {
-  color: var(--text-faint);
-  cursor: default;
 }
 
 /* Text tabs from the v4 canvas (side column, History): plain labels, the selected one brighter and medium. */
@@ -1742,7 +1719,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   min-height: 0;
   overflow: hidden;
   background: var(--surface-terminal);
-  /* Two rows: the terminal's cell, which Preview can cover, and the strip when a session cannot simply run. */
+  /* Two rows: the terminal's cell and the strip when a session cannot simply run. */
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;

@@ -91,56 +91,25 @@ describe("WorkbenchHeader", () => {
     expect(screen.queryByText("Oracle memory schema v2")).not.toBeInTheDocument();
   });
 
-  it("switches between Terminal and Preview from the session view tabs", async () => {
+  it("toggles Preview from one pressed button, with no Terminal tab", async () => {
     const user = userEvent.setup();
     const { rerender } = renderHeader();
-    const tabs = screen.getByRole("tablist", { name: "Session view" });
-    const terminal = within(tabs).getByRole("tab", { name: "Terminal" });
-    const preview = within(tabs).getByRole("tab", { name: "Preview" });
-    expect(terminal).toHaveAttribute("aria-selected", "true");
-    expect(preview).toHaveAttribute("aria-selected", "false");
+    const preview = screen.getByRole("button", { name: "Preview" });
+    expect(preview).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("tab", { name: "Terminal" })).not.toBeInTheDocument();
 
-    await user.click(terminal);
-    expect(baseProps.onTogglePreview).not.toHaveBeenCalled();
     await user.click(preview);
     expect(baseProps.onTogglePreview).toHaveBeenCalledOnce();
 
     rerender(<WorkbenchHeader {...baseProps} now={Date.now()} previewOpen />);
-    expect(screen.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "true");
-    await user.click(screen.getByRole("tab", { name: "Preview" }));
-    expect(baseProps.onTogglePreview).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole("tab", { name: "Terminal" }));
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(baseProps.onTogglePreview).toHaveBeenCalledTimes(2);
   });
 
-  it("moves between Terminal and Preview with the arrow keys and selects with Enter", async () => {
-    const user = userEvent.setup();
-    renderHeader();
-    const terminal = screen.getByRole("tab", { name: "Terminal" });
-    const preview = screen.getByRole("tab", { name: "Preview" });
-    // The row is one Tab stop: the selected tab.
-    expect([terminal.tabIndex, preview.tabIndex]).toEqual([0, -1]);
-
-    await user.tab();
-    expect(terminal).toHaveFocus();
-    await user.keyboard("{ArrowRight}");
-    expect(preview).toHaveFocus();
-    await user.keyboard("{ArrowRight}");
-    expect(terminal).toHaveFocus();
-    expect(baseProps.onTogglePreview).not.toHaveBeenCalled();
-    await user.keyboard("{ArrowLeft}{Enter}");
-    expect(baseProps.onTogglePreview).toHaveBeenCalledOnce();
-  });
-
-  it("disables Preview until a local dev server is running", async () => {
-    const user = userEvent.setup();
+  it("offers Preview only once a local dev server is running", () => {
     renderHeader({ previewAvailable: false });
-    const preview = screen.getByRole("tab", { name: "Preview" });
-    expect(preview).toBeDisabled();
-    expect(preview).toHaveAttribute("title", "Start a local dev server to enable Preview");
-    await user.tab();
-    await user.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Terminal" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
   });
 
   it("exposes search and leaves New session to the deck and Details to the side column", () => {

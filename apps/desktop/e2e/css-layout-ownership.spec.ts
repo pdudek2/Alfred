@@ -48,8 +48,6 @@ const extendedVisualProbes: CssOwnerProbe[] = [
 ];
 
 const terminalProbes: CssOwnerProbe[] = [
-  { name: "preview-layer", selector: ".terminal-tile-preview", required: false,
-    properties: ["display", "grid-row-start", "grid-column-start", "min-width", "background-color"] },
   { name: "workbench-surface", selector: "[data-testid='workbench-surface']", required: true,
     properties: ["display", "min-width", "min-height", "overflow", "background-color"] },
   { name: "terminal-stage", selector: "[data-testid='desk-runtime-surface']", required: true,

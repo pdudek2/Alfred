@@ -129,7 +129,7 @@ test("shows Preview and an opened file above the drawer in a project with no age
     await page.keyboard.press("Enter");
 
     const drawerHead = page.getByRole("group", { name: "Shell drawer" });
-    await page.getByRole("tab", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
     const preview = page.locator(".terminal-deck-pane").getByLabel("Project preview");
     await expect(preview).toBeVisible();
     await expect(page.frameLocator(`iframe[title="Preview of ${url}"]`).getByText("Drawer preview ready")).toBeVisible();
@@ -142,7 +142,7 @@ test("shows Preview and an opened file above the drawer in a project with no age
     await commandClick(row, page);
     const file = page.locator(".terminal-deck-pane").getByRole("region", { name: "File drawer-shot.png" });
     await expect(file).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "false");
+    await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expectAbove(file, drawerHead);
     await expect(page.getByRole("complementary", { name: "Details" })).toHaveCount(0);
   } finally {

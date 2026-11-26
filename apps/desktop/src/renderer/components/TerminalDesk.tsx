@@ -52,7 +52,7 @@ import { ghosttyVesperTerminalProfile } from "../terminal-visual-profile";
 import { ChromeMenu, type ChromeMenuItem } from "./ChromeMenu";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 import { externalTerminalLabel } from "./WorkspaceActionsMenu";
-import { moveTabFocus, SESSION_VIEW_IDS } from "../tab-keys";
+import { moveTabFocus } from "../tab-keys";
 import { DEFAULT_DRAWER_HEIGHT, MAX_DRAWER_HEIGHT, MIN_DRAWER_HEIGHT } from "../../shared/layout-ipc";
 import { isDeepSeekLaunch } from "../../shared/agent-command";
 import { ATTACHABLE_IMAGE_PATH } from "../../shared/workspace-ipc";
@@ -156,7 +156,7 @@ type TerminalDeskProps = {
   onPinSession: (sessionId: string | null) => void;
   onSelectSession: (sessionId: string) => void;
   planLine?: ReactNode;
-  /** The project preview, when the Preview tab is selected. It takes the terminal's place in the focused box. */
+  /** The project preview while it is open and no agent is on the deck: it takes the deck's place above the drawer. */
   previewPane?: ReactNode;
   /** The top bar's place beside the breadcrumb, where the focused session shows who runs it and its menu. */
   sessionMetaSlot?: HTMLElement | null;
@@ -279,9 +279,7 @@ export function TerminalDesk({
           <div className={`terminal-grid ${pinnedSession ? "has-pin" : ""} ${pinnedSession && pinBeside ? "pin-beside" : ""} ${drawerOpen ? "has-drawer" : ""}`} data-testid="terminal-grid" ref={gridRef}>
           {/* With no agent, Preview or an open file takes the deck's place above the drawer. */}
           {sessionsLoaded && liveSessions.length === 0 && (previewPane ? (
-            <div className="terminal-deck-pane" id={SESSION_VIEW_IDS.previewPanel} role="tabpanel" aria-labelledby={SESSION_VIEW_IDS.previewTab}>
-              {previewPane}
-            </div>
+            <div className="terminal-deck-pane">{previewPane}</div>
           ) : filePane ? (
             <div className="terminal-deck-pane">{filePane}</div>
           ) : (
@@ -372,7 +370,6 @@ export function TerminalDesk({
                 pinned={pinned}
                 inDrawer={inDrawer}
                 drawerFocusRequestKey={inDrawer ? drawerFocusRequestKey : 0}
-                preview={workspaceHidden || layoutHidden || pinned || inDrawer ? null : previewPane}
                 sessionMetaSlot={sessionMetaSlot}
                 source={session.source}
                 agentKind={session.agentKind}
@@ -693,7 +690,6 @@ function ManualTerminalTile({
   title,
   layoutHidden = false,
   workspaceHidden,
-  preview,
   sessionMetaSlot,
   command,
   args,
@@ -761,7 +757,6 @@ function ManualTerminalTile({
   title: string;
   layoutHidden?: boolean;
   workspaceHidden: boolean;
-  preview?: ReactNode;
   sessionMetaSlot: HTMLElement | null;
   command?: string | undefined;
   args?: string[] | undefined;
@@ -807,13 +802,13 @@ function ManualTerminalTile({
   const kindMeta = tileKindMeta(kind);
   const restoredTranscript = runtimeStatus === "restored" && !runtimeId;
   const tileStatus = restoredTranscript ? "restored" : status;
-  // The focused, unpinned tile holds the Terminal tab's panel, and Preview takes its place there.
+  // The focused, unpinned tile puts its details in the top bar.
   const focusBox = !workspaceHidden && !layoutHidden && !pinned && !inDrawer;
   // A file dragged over a connected terminal: its path is pasted at the prompt on drop, as Ghostty does.
   const [fileDragOver, setFileDragOver] = useState(false);
   const fileDragDepthRef = useRef(0);
   const acceptsFileDrag = (event: ReactDragEvent) =>
-    tileStatus === "ready" && !preview && event.dataTransfer.types.includes("Files");
+    tileStatus === "ready" && event.dataTransfer.types.includes("Files");
   const endFileDrag = () => {
     fileDragDepthRef.current = 0;
     setFileDragOver(false);
@@ -1666,12 +1661,6 @@ function ManualTerminalTile({
         </div>,
         sessionMetaSlot,
       )}
-      {/* Preview covers the terminal's cell. The terminal stays mounted and keeps its size underneath. */}
-      {preview && (
-        <div className="terminal-tile-preview" id={SESSION_VIEW_IDS.previewPanel} role="tabpanel" aria-labelledby={SESSION_VIEW_IDS.previewTab}>
-          {preview}
-        </div>
-      )}
       {fileDragOver && (
         <div className="terminal-drop-overlay" aria-hidden="true">
           <strong>{kind === "claude" || kind === "codex" || kind === "deepseek" ? `Drop to attach to ${kindMeta.label}` : "Drop to paste the file path"}</strong>
@@ -1683,10 +1672,7 @@ function ManualTerminalTile({
         className="xterm-host"
         data-testid={workspaceHidden ? "background-xterm-host" : inDrawer ? "drawer-xterm-host" : "xterm-host"}
         data-session-id={sessionKey}
-        {...(focusBox ? { id: SESSION_VIEW_IDS.terminalPanel, role: "tabpanel", "aria-labelledby": SESSION_VIEW_IDS.terminalTab } : {})}
         {...(inDrawer ? { id: SHELL_DRAWER_PANEL_ID, role: "tabpanel", "aria-labelledby": `shell-tab-${sessionKey}` } : {})}
-        aria-hidden={preview ? "true" : undefined}
-        inert={preview ? true : undefined}
         ref={containerRef}
       />
     </article>

@@ -233,9 +233,8 @@ describe("renderer CSS contracts", () => {
   it("gives Preview one component stylesheet owner and no dock", async () => {
     expect(styles).not.toMatch(/\.workspace-preview-/);
     expect(previewStyles).toContain(".workspace-preview-panel");
-    // Preview shares the terminal's grid cell in the focused box instead of docking beside it.
-    expect(previewStyles).toMatch(/\.terminal-tile-preview \{\s+grid-area: 1 \/ 1;/);
-    expect(styles).toMatch(/\.terminal-tile > \.xterm-host \{\s+grid-area: 1 \/ 1;/);
+    // Preview sits in the page column beside the terminal, never over the terminal's cell.
+    expect(productStyles).not.toMatch(/terminal-tile-preview/);
     expect(productStyles).not.toMatch(/workspace-preview-(dock|split|divider|width-hud)/);
     await expect(parseWithLightningCss(previewStyles, previewStylesPath)).resolves.toBeUndefined();
   });

@@ -335,7 +335,10 @@ export function App() {
     : null;
   const activePage = activeFile ?? activePagePage;
   const pageInColumn = activePage !== null && activeInspectedSession !== null;
-  const detailsVisible = !pageInColumn && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
+  // Preview opens in the same column, in front of a page; with no session to sit beside, it takes the deck's place.
+  const previewInColumn = activePreviewDockOpen && activeInspectedSession !== null;
+  const columnOpen = pageInColumn || previewInColumn;
+  const detailsVisible = !columnOpen && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
   // An empty deck shows the composer expanded but unfocused, unless Preview or a file fills it; elsewhere it opens only
   // on ⌘N or a click.
   const composerExpanded = workspacesReady && (newSessionOpen
@@ -483,19 +486,6 @@ export function App() {
     };
   }, []);
 
-  // Asking for a session means asking for its terminal, so Preview steps aside.
-  const showTerminalInWorkspace = useCallback((workspaceId: string) => {
-    if (!previewDockOpenByWorkspace[workspaceId]) return;
-    setPreviewDockOpenByWorkspace((current) => ({
-      ...current,
-      [workspaceId]: false,
-    }));
-    void getDesktopLayoutApi()?.setWorkspaceViewState({
-      workspaceId,
-      viewState: { previewDockOpen: false },
-    });
-  }, [previewDockOpenByWorkspace]);
-
   // A shell shows in the drawer, on its tab and with the keyboard; the deck's focus and Preview stay as they are.
   const revealShell = useCallback((workspaceId: string, sessionId: string) => {
     setNeedsYouOpen(false);
@@ -519,7 +509,6 @@ export function App() {
     }
     setNeedsYouOpen(false);
     setActiveSurface("work");
-    showTerminalInWorkspace(addedSession.workspaceId);
     setActiveWorkspaceId(addedSession.workspaceId);
     setSelectedSessionIdsByWorkspace((current) => ({
       ...current,
@@ -529,7 +518,7 @@ export function App() {
       workspaceId: addedSession.workspaceId,
       viewState: { selectedSessionId: addedSession.id },
     });
-  }, [revealShell, showTerminalInWorkspace, workspacesReady]);
+  }, [revealShell, workspacesReady]);
 
   const handleAddAgentSession = useCallback((kind: Extract<AgentKind, "claude" | "codex"> | "deepseek", workspace: Workspace = activeWorkspace, prompt = "", parentSessionId?: string, worktree = false) => {
     if (workspace.rootStatus === "missing") return;
@@ -726,6 +715,12 @@ export function App() {
     });
   }, [activeSelectedSessionId, activeWorkspace.id]);
 
+  // Preview shares its place with pages and files: the one opened last comes first.
+  const closePreviewIn = useCallback((workspaceId: string) => {
+    setPreviewDockOpenByWorkspace((current) => (current[workspaceId] ? { ...current, [workspaceId]: false } : current));
+    void getDesktopLayoutApi()?.setWorkspaceViewState({ workspaceId, viewState: { previewDockOpen: false } });
+  }, []);
+
   // Closing the page panel brings Details back, where its Pages rows open it again.
   const handleClosePagePanel = useCallback((sessionId: string, focusDetails: boolean) => {
     setPagePanelChoices((current) => ({ ...current, [sessionId]: { closed: true } }));
@@ -737,19 +732,17 @@ export function App() {
 
   const handleOpenPage = useCallback((sessionId: string, files: TerminalFileChange[] | undefined, path: string) => {
     setPagePanelChoices((current) => ({ ...current, [sessionId]: pickedPage(files, path, current[sessionId]) }));
-  }, []);
+    const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
+    if (session) closePreviewIn(session.workspaceId);
+  }, [closePreviewIn]);
 
   // An image or PDF a terminal links to opens beside it; the session's changed files say which page edit it outlasts.
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
     const sessions = terminalSessionsRef.current;
     const session = sessions.find((item) => item.id === sessionId);
     setPagePanelChoices((current) => ({ ...current, [sessionId]: openedFile(session?.changedFiles, current[sessionId], file) }));
-    // With no agent, Preview and the file share the deck's place: the file just opened comes first.
-    if (session && deckAgentSessions(sessions, session.workspaceId).length === 0) {
-      setPreviewDockOpenByWorkspace((current) => (current[session.workspaceId] ? { ...current, [session.workspaceId]: false } : current));
-      void getDesktopLayoutApi()?.setWorkspaceViewState({ workspaceId: session.workspaceId, viewState: { previewDockOpen: false } });
-    }
-  }, []);
+    if (session) closePreviewIn(session.workspaceId);
+  }, [closePreviewIn]);
 
   const [terminalPasteRequest, setTerminalPasteRequest] = useState<TerminalPasteRequest | null>(null);
   const handlePastePath = useCallback((sessionId: string, path: string) => {
@@ -776,8 +769,15 @@ export function App() {
   }, []);
 
   const handleToggleContextDrawer = useCallback(() => {
+    if (previewInColumn) closePreviewIn(activeWorkspace.id);
     if (activePage && activeInspectedSession) {
       handleClosePagePanel(activeInspectedSession.id, true);
+      return;
+    }
+    if (previewInColumn) {
+      contextReturnFocusRef.current = null;
+      contextFocusRequestKeyRef.current += 1;
+      setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
       return;
     }
     const nextOpen = !activeContextDrawerOpen;
@@ -793,16 +793,17 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, handleClosePagePanel]);
+  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleClosePagePanel, previewInColumn]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     if (activeInspectedSession) setPagePanelChoices((current) => ({ ...current, [activeInspectedSession.id]: { closed: true } }));
+    closePreviewIn(activeWorkspace.id);
     setActiveSurface("work");
     contextReturnFocusRef.current = commandPaletteTriggerRef.current;
     setNeedsYouOpen(false);
     contextFocusRequestKeyRef.current += 1;
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeInspectedSession, activeWorkspace.id]);
+  }, [activeInspectedSession, activeWorkspace.id, closePreviewIn]);
 
   useEffect(() => {
     const narrowWindow = window.matchMedia(NARROW_WINDOW_QUERY);
@@ -981,7 +982,7 @@ export function App() {
       [activeWorkspace.id]: false,
     }));
     persistActiveWorkspaceViewState({ previewDockOpen: false });
-    // Back on the Terminal tab the keyboard belongs to the shell again.
+    // With Preview closed the keyboard belongs to the terminal again.
     setTerminalFocusRequestKey((key) => key + 1);
   }, [activeWorkspace.id, persistActiveWorkspaceViewState]);
 
@@ -1048,7 +1049,6 @@ export function App() {
       return;
     }
     setActiveSurface("work");
-    showTerminalInWorkspace(activeWorkspace.id);
     if (!takeFocusFromPromotedShell(activeWorkspace.id, sessionId)) return;
     setSelectedSessionIdsByWorkspace((current) => {
       if (current[activeWorkspace.id] === sessionId) return current;
@@ -1063,7 +1063,7 @@ export function App() {
         viewState: { selectedSessionId: sessionId },
       });
     }
-  }, [activeWorkspace.id, revealShell, selectedSessionIdsByWorkspace, showTerminalInWorkspace, takeFocusFromPromotedShell]);
+  }, [activeWorkspace.id, revealShell, selectedSessionIdsByWorkspace, takeFocusFromPromotedShell]);
   // The deck links to History for this project and for what Alfred ran here: ended sessions can be
   // resumed too, not only asleep ones.
   const openProjectHistory = useCallback((selectedSessionKey: string | null = null) => {
@@ -1159,7 +1159,6 @@ export function App() {
     const viewStateChanged = selectedSessionIdsByWorkspace[workspaceId] !== sessionId;
 
     setActiveSurface("work");
-    showTerminalInWorkspace(workspaceId);
     if (activeWorkspaceId !== workspaceId) {
       setActiveWorkspaceId(workspaceId);
     }
@@ -1179,7 +1178,6 @@ export function App() {
     refreshLiveSessions,
     revealShell,
     selectedSessionIdsByWorkspace,
-    showTerminalInWorkspace,
     takeFocusFromPromotedShell,
   ]);
 
@@ -1963,8 +1961,9 @@ export function App() {
   }, []);
 
   const handleReviewBlockedSession = useCallback((workspaceId: string, sessionId: string) => {
-    // Details is where the review happens, so a page panel open on that session gives way.
+    // Details is where the review happens, so a page panel or Preview open beside that session gives way.
     setPagePanelChoices((current) => ({ ...current, [sessionId]: { closed: true } }));
+    closePreviewIn(workspaceId);
     contextReturnFocusRef.current = null;
     contextFocusRequestKeyRef.current += 1;
     const layoutApi = getDesktopLayoutApi();
@@ -1978,7 +1977,7 @@ export function App() {
       handleFocusSessionInWorkspace(workspaceId, sessionId);
     }
     setDetailsColumn((current) => withDetailsOpen(current, workspaceId, true));
-  }, [handleFocusSessionInWorkspace]);
+  }, [closePreviewIn, handleFocusSessionInWorkspace]);
 
   const handleRunNeedsYouAction = useCallback((item: AttentionProjection) => {
     setNeedsYouOpen(false);
@@ -2470,6 +2469,17 @@ export function App() {
       onPick={(path) => handleOpenPage(pageSession.id, pageSession.changedFiles, path)}
     />
   ) : null;
+  const previewPanel = activePreviewDockOpen ? (
+    <WorkspacePreviewPanel
+      candidates={activePreviewCandidates}
+      refreshKey={activePreviewRefreshKey}
+      selectedUrl={activeSelectedPreviewUrl}
+      onClose={handleClosePreviewDock}
+      onOpenExternal={handleOpenPreviewExternal}
+      onRefresh={handleRefreshPreview}
+      onSelectUrl={handleSelectPreviewUrl}
+    />
+  ) : null;
 
   return (
     <main
@@ -2679,7 +2689,7 @@ export function App() {
             `surface-${activeSurface}`,
             activePreviewDockOpen ? "preview-visible" : "",
             detailsVisible ? "context-visible" : "",
-            pageInColumn ? "page-visible" : "",
+            columnOpen ? "page-visible" : "",
           ].filter(Boolean).join(" ")}
           data-testid="workbench-shell"
         >
@@ -2696,17 +2706,7 @@ export function App() {
                   sessionMetaSlot={sessionMetaSlot}
                   armedRecoverySessionIds={armedRecoverySessionIds}
                   now={now}
-                  previewPane={activePreviewDockOpen ? (
-                    <WorkspacePreviewPanel
-                      candidates={activePreviewCandidates}
-                      refreshKey={activePreviewRefreshKey}
-                      selectedUrl={activeSelectedPreviewUrl}
-                      onClose={handleClosePreviewDock}
-                      onOpenExternal={handleOpenPreviewExternal}
-                      onRefresh={handleRefreshPreview}
-                      onSelectUrl={handleSelectPreviewUrl}
-                    />
-                  ) : null}
+                  previewPane={previewInColumn ? null : previewPanel}
                   drawerOpen={activeDrawerOpen}
                   drawerSessionId={activeDrawerShell?.id ?? null}
                   drawerHeight={drawerHeight}
@@ -2856,7 +2856,7 @@ export function App() {
               } : {}),
             }}
           />
-          {pageInColumn && (
+          {columnOpen && (
             <div className="page-column">
               <ColumnResizeHandle
                 label="Resize page"
@@ -2869,7 +2869,7 @@ export function App() {
                 room={pageColumnRoom}
                 onChange={handlePageWidthChange}
               />
-              {pagePanel}
+              {previewInColumn ? previewPanel : pagePanel}
             </div>
           )}
         </div>
