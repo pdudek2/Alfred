@@ -407,6 +407,14 @@
   overflow: hidden;
 }
 
+.code-view-folders {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
 .code-view-folder {
   display: inline-flex;
   align-items: center;
@@ -418,6 +426,7 @@
 }
 
 .code-view-readonly {
+  flex: none;
   margin-left: auto;
   padding-left: 12px;
   color: var(--text-faint);
@@ -431,4 +440,9 @@
 
 .code-view-editor[hidden] {
   display: none;
+}
+
+.code-view-editor .cm-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-control-hover) transparent;
 }

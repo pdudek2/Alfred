@@ -55,18 +55,22 @@ export function CodeView({ file, folder, version }: { file: PanelFile; folder: s
 
   const error = loaded?.key === key && "error" in loaded ? loaded.error : null;
   const absolute = file.path.startsWith("/") ? file.path : `${file.cwd}/${file.path}`;
-  const relative = absolute.startsWith(`${folder}/`) ? absolute.slice(folder.length + 1) : absolute;
+  // macOS names temp folders both /var/… and /private/var/…; either reads as inside the session's folder.
+  const [inside, root] = [absolute, folder].map((item) => item.replace(/^\/private\//, "/"));
+  const relative = inside!.startsWith(`${root}/`) ? inside!.slice(root!.length + 1) : absolute;
   const folders = relative.split("/").slice(0, -1).filter(Boolean);
 
   return (
     <div className="code-view">
       <div className="code-view-path" title={absolute}>
-        {folders.map((name, index) => (
-          <span key={`${index}-${name}`} className="code-view-folder">
-            {index > 0 && <ChevronRight aria-hidden="true" size={11} />}
-            {name}
-          </span>
-        ))}
+        <span className="code-view-folders">
+          {folders.map((name, index) => (
+            <span key={`${index}-${name}`} className="code-view-folder">
+              {index > 0 && <ChevronRight aria-hidden="true" size={11} />}
+              {name}
+            </span>
+          ))}
+        </span>
         <span className="code-view-readonly">Read only</span>
       </div>
       {error && <p className="page-panel-missing" role="status"><strong>{fileName(file.path)}</strong> {error}</p>}
