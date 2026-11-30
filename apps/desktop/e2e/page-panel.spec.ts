@@ -235,9 +235,15 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await expect(draft).toHaveValue(/draft/);
   await page.keyboard.press("Escape");
 
-  // Close brings Details back with the pages; a new page does not reopen the panel; a row does.
-  await panel("focus.html").getByRole("button", { name: "Close page" }).click();
+  // Closing a tab shows the next one; the header's Files button hides the tabs and brings Details back with the
+  // pages; a new page does not reopen them; a row does.
+  await panel("focus.html").getByRole("tab", { name: "focus.html" }).press("Delete");
+  await expect(panel("chart ł.html")).toBeVisible();
+  const filesButton = page.getByRole("button", { name: "Files", exact: true });
+  await expect(filesButton).toHaveAttribute("aria-pressed", "true");
+  await filesButton.click();
   await expect(anyPanel).toHaveCount(0);
+  await expect(filesButton).toHaveAttribute("aria-pressed", "false");
   await expect(details).toHaveClass(/open/);
   const rows = details.getByRole("region", { name: "Pages" });
   await expect(rows.getByRole("button")).toHaveText(["focus.html", "chart ł.html"]);
@@ -285,8 +291,35 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await page.keyboard.type("alive");
   await expect(tile).toContainText("alive");
   // Playwright's debugger waits on the stuck frame when it closes the app; Alfred alone quits past it.
-  await panel("loop.html").getByRole("button", { name: "Close page" }).click();
-  await expect(anyPanel).toHaveCount(0);
+  await panel("loop.html").getByRole("tab", { name: "loop.html" }).press("Delete");
+  await expect(panel("loop.html")).toHaveCount(0);
+
+  // A changed file opens read-only from Details; a page the agent edits meanwhile does not take its place.
+  const source = path.join(project, "src", "app.ts");
+  await mkdir(path.dirname(source), { recursive: true });
+  await writeFile(source, "export const answer = 41;\n");
+  await filesButton.click();
+  await details.getByRole("region", { name: "Changed files" }).getByRole("button", { name: "app.ts" }).click();
+  const code = page.getByRole("region", { name: "Code app.ts", exact: true });
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 41;");
+  await expect(code.getByRole("tab", { name: "app.ts" })).toHaveAttribute("aria-selected", "true");
+  await writeFile(focus, focusPage("rgb(160, 0, 160)"));
+  await record({ filePath: focus, structuredPatch: [{ lines: ["-blue", "+purple"] }] });
+  await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: focus }, transcript_path: transcript });
+  await expect(code.getByRole("tab", { name: "focus.html" })).toBeVisible();
+  await expect(code.getByRole("tab", { name: "app.ts" })).toHaveAttribute("aria-selected", "true");
+  // The agent edits the file being read: it shows the new text in place.
+  await writeFile(source, "export const answer = 42;\n");
+  await record({ filePath: source, structuredPatch: [{ lines: ["-41", "+42"] }] });
+  await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: source }, transcript_path: transcript });
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
+  // Read-only, but it takes the keyboard for ⌘F.
+  await code.locator(".cm-content").click();
+  await page.keyboard.type("x");
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(code.getByRole("textbox", { name: "Find" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(code.locator(".cm-content")).toHaveText("export const answer = 42;");
 
   expect(hits).toEqual([]);
   expect(dialogs).toBe(0);

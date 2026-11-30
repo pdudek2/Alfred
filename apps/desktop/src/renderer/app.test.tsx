@@ -476,6 +476,7 @@ function installDesktopBridge(
       quickLookImage,
       openAgentPage: vi.fn().mockResolvedValue({ ok: false, error: "Page does not exist." }),
       readFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
+      readTextFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       imageSiblings: vi.fn().mockResolvedValue({ ok: true, images: [] }),
       revealPath,
       setWorkspaceState,

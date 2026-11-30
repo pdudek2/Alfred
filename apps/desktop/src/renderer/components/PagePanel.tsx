@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardPaste, Code, ExternalLink, FileText, Image as ImageIcon, RotateCw, X } from "lucide-react";
+import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, RotateCw, X } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
-import { fileName, type PanelFile } from "../page-panel-state";
+import { fileName, tabKey, type PanelTab } from "../page-panel-state";
 import { PAGE_CSP, PDF_PATH } from "../../shared/workspace-ipc";
+import { CodeView } from "./CodeView";
 import { FileView } from "./FileView";
 import "./page-panel.css";
 
@@ -13,24 +14,42 @@ export type PagePanelProps = {
   agentLabel: string;
   folder: string;
   now: number;
-  /** The page shown, unless an image or PDF is (`file`). */
-  page: TerminalFileChange | null;
-  pages: TerminalFileChange[];
-  file: PanelFile | null;
-  files: PanelFile[];
-  onClose: () => void;
+  tabs: PanelTab[];
+  active: PanelTab;
+  changedFiles: TerminalFileChange[] | undefined;
+  onSelect: (tab: PanelTab) => void;
+  onCloseTab: (tab: PanelTab) => void;
   onFocusTerminal: () => void;
-  onPick: (path: string) => void;
-  onPickFile: (file: PanelFile) => void;
   onPastePath: (path: string) => void;
 };
 
+// File types named by a coloured letter, as in the tree; pages, images and PDFs get a drawn mark.
+const TYPE_MARKS: Record<string, [string, string]> = {
+  ts: ["TS", "#5B9BF5"], tsx: ["TS", "#5B9BF5"], mts: ["TS", "#5B9BF5"], cts: ["TS", "#5B9BF5"],
+  js: ["JS", "#5B9BF5"], jsx: ["JS", "#5B9BF5"], mjs: ["JS", "#5B9BF5"], cjs: ["JS", "#5B9BF5"],
+  css: ["#", "#B48CF2"], scss: ["#", "#B48CF2"],
+  json: ["{}", "#9AA0A6"], md: ["MD", "#9AA0A6"],
+};
+
+function TabMark({ tab }: { tab: PanelTab }) {
+  if (tab.view === "file") return PDF_PATH.test(tab.path) ? <FileText aria-hidden="true" size={13} /> : <ImageIcon aria-hidden="true" size={13} />;
+  const mark = TYPE_MARKS[tab.path.split(".").at(-1)?.toLowerCase() ?? ""];
+  if (tab.view === "page" || !mark) return <span className="page-panel-mark" aria-hidden="true">{tab.view === "page" ? "<>" : ""}</span>;
+  return <span className="page-panel-mark" aria-hidden="true" style={{ color: mark[1] }}>{mark[0]}</span>;
+}
+
+function resolved(tab: PanelTab): string {
+  return tab.path.startsWith("/") ? tab.path : `${tab.cwd}/${tab.path}`;
+}
+
 /**
- * A page the session's agent wrote, live beside its terminal (board A); its scripts run in a sandboxed frame. Images
- * and PDFs a terminal linked to open here too.
+ * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
+ * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
-export function PagePanel({ agentLabel, file, files, folder, now, page, pages, onClose, onFocusTerminal, onPick, onPickFile, onPastePath }: PagePanelProps) {
+export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
   const [content, setContent] = useState<PageContent | null>(null);
+  const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => resolved({ ...tab, path: item.path }) === resolved(tab));
+  const page = active.view === "page" ? change(active) ?? null : null;
 
   // An edit changes the counts, so the page is opened again at a new URL; the old one stays until the new one arrives.
   const pagePath = page?.path;
@@ -48,72 +67,79 @@ export function PagePanel({ agentLabel, file, files, folder, now, page, pages, o
     };
   }, [folder, pagePath, version]);
 
-  const shown = !file && content?.path === pagePath ? content : null;
-  const tabs = [...pages].sort((a, b) => fileName(a.path).localeCompare(fileName(b.path)));
-  const shownPath = file?.path ?? page?.path ?? "";
-  const shownCwd = file?.cwd ?? folder;
+  const shown = page && content?.path === pagePath ? content : null;
+  const activeKey = tabKey(active);
+  const codeChange = active.view === "code" ? change(active) : undefined;
 
   return (
-    <section className="page-panel" aria-label={`${file ? "File" : "Page"} ${fileName(shownPath)}`}>
+    <section className="page-panel" aria-label={`${active.view === "page" ? "Page" : active.view === "code" ? "Code" : "File"} ${fileName(active.path)}`}>
       <header className="page-panel-top">
         <div className="page-panel-tabs" role="tablist" aria-label="Pages and files">
-          {tabs.map((tab) => (
-            <button
-              key={tab.path}
-              type="button"
-              role="tab"
-              aria-selected={!file && tab.path === page?.path}
-              className="page-panel-tab"
-              title={tab.path}
-              onClick={() => onPick(tab.path)}
-            >
-              <Code aria-hidden="true" size={13} />
-              {fileName(tab.path)}
-            </button>
-          ))}
-          {files.map((tab) => (
-            <button
-              key={`${tab.cwd}\n${tab.path}`}
-              type="button"
-              role="tab"
-              aria-selected={tab.path === file?.path}
-              className="page-panel-tab"
-              title={tab.path}
-              onClick={() => onPickFile(tab)}
-            >
-              {PDF_PATH.test(tab.path) ? <FileText aria-hidden="true" size={13} /> : <ImageIcon aria-hidden="true" size={13} />}
-              {fileName(tab.path)}
-            </button>
-          ))}
+          {tabs.map((tab) => {
+            const selected = tabKey(tab) === activeKey;
+            return (
+              <div key={tabKey(tab)} className="page-panel-tab-slot" role="presentation" data-selected={selected}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-keyshortcuts="Delete"
+                  className="page-panel-tab"
+                  title={tab.path}
+                  onClick={() => onSelect(tab)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Delete" || event.key === "Backspace") onCloseTab(tab);
+                  }}
+                >
+                  <TabMark tab={tab} />
+                  {fileName(tab.path)}
+                </button>
+                {/* The tab closes from the keyboard with Delete; this mark is for the pointer. */}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="page-panel-tab-close"
+                  title={`Close ${fileName(tab.path)}`}
+                  onClick={() => onCloseTab(tab)}
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
         </div>
         {shown?.url != null && <span className="page-panel-age">{updatedLabel(shown.modifiedAt, now)}</span>}
-        {file && (
+        {active.view !== "page" && (
           <button
             type="button"
             className="page-panel-icon"
             aria-label="Paste path into the terminal"
             title="Paste path into the terminal"
-            onClick={() => onPastePath(file.path)}
+            onClick={() => onPastePath(active.path)}
           >
             <ClipboardPaste aria-hidden="true" size={13} />
           </button>
         )}
-        <button
-          type="button"
-          className="page-panel-icon"
-          aria-label={file ? "Open in Quick Look" : "Open in browser"}
-          title={file ? "Open in Quick Look" : "Open in browser"}
-          onClick={() => void getDesktopWorkspaceApi()?.quickLookImage({ path: shownPath, cwd: shownCwd })}
-        >
-          <ExternalLink aria-hidden="true" size={13} />
-        </button>
-        <button type="button" className="page-panel-icon" aria-label="Close page" title="Close page" onClick={onClose}>
-          <X aria-hidden="true" size={13} />
-        </button>
+        {active.view !== "code" && (
+          <button
+            type="button"
+            className="page-panel-icon"
+            aria-label={active.view === "file" ? "Open in Quick Look" : "Open in browser"}
+            title={active.view === "file" ? "Open in Quick Look" : "Open in browser"}
+            onClick={() => void getDesktopWorkspaceApi()?.quickLookImage({ path: active.path, cwd: active.cwd })}
+          >
+            <ExternalLink aria-hidden="true" size={13} />
+          </button>
+        )}
       </header>
-      {file
-        ? <div className="page-panel-body"><FileView file={file} /></div>
-        : page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}
+      {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}
+      {active.view === "code" && (
+        <div className="page-panel-body">
+          <CodeView file={active} folder={folder} version={codeChange ? `${codeChange.additions}\n${codeChange.deletions}` : ""} />
+        </div>
+      )}
+      {page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}
     </section>
   );
 }

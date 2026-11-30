@@ -1,4 +1,4 @@
-import { AppWindow, ChevronRight, Search } from "lucide-react";
+import { AppWindow, ChevronRight, Files, Search } from "lucide-react";
 import type { Ref } from "react";
 import type { HistorySelection } from "../history-presentation";
 import type { SessionTile } from "../session-state";
@@ -21,6 +21,9 @@ export type WorkbenchHeaderProps = {
   now: number;
   previewAvailable: boolean;
   previewOpen: boolean;
+  /** The focused session has tabs beside its terminal (pages, files, code). */
+  filesAvailable: boolean;
+  filesOpen: boolean;
   projectDetail: string;
   projectLabel: string;
   selectedSession: SessionTile | null;
@@ -30,6 +33,7 @@ export type WorkbenchHeaderProps = {
   onOpenCommandPalette: () => void;
   onToggleNeedsYou: () => void;
   onTogglePreview: () => void;
+  onToggleFiles: () => void;
 };
 
 export function WorkbenchHeader({
@@ -42,6 +46,8 @@ export function WorkbenchHeader({
   now,
   previewAvailable,
   previewOpen,
+  filesAvailable,
+  filesOpen,
   projectDetail,
   projectLabel,
   selectedSession,
@@ -50,6 +56,7 @@ export function WorkbenchHeader({
   onOpenCommandPalette,
   onToggleNeedsYou,
   onTogglePreview,
+  onToggleFiles,
 }: WorkbenchHeaderProps) {
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
@@ -85,18 +92,32 @@ export function WorkbenchHeader({
       </nav>
       {onDeck && <div className="workbench-session-meta" ref={sessionMetaRef} />}
       <div className="workbench-actions">
-        {onDeck && previewAvailable && (
+        {onDeck && (previewAvailable || filesAvailable) && (
           <>
-            <button
-              type="button"
-              className="workbench-preview-toggle"
-              aria-pressed={previewOpen}
-              title={previewOpen ? "Hide Preview" : "Show Preview"}
-              onClick={onTogglePreview}
-            >
-              <AppWindow aria-hidden="true" size={13} />
-              <span>Preview</span>
-            </button>
+            {filesAvailable && (
+              <button
+                type="button"
+                className="workbench-preview-toggle"
+                aria-pressed={filesOpen}
+                title={filesOpen ? "Hide files" : "Show files"}
+                onClick={onToggleFiles}
+              >
+                <Files aria-hidden="true" size={13} />
+                <span>Files</span>
+              </button>
+            )}
+            {previewAvailable && (
+              <button
+                type="button"
+                className="workbench-preview-toggle"
+                aria-pressed={previewOpen}
+                title={previewOpen ? "Hide Preview" : "Show Preview"}
+                onClick={onTogglePreview}
+              >
+                <AppWindow aria-hidden="true" size={13} />
+                <span>Preview</span>
+              </button>
+            )}
             <span className="workbench-divider" aria-hidden="true" />
           </>
         )}

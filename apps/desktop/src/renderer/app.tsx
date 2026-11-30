@@ -13,7 +13,7 @@ import {
 import { CommandPalette } from "./components/CommandPalette";
 import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
-import { agentPages, openedFile, pagePanelFile, pagePanelPage, pickedPage, type PagePanelChoice, type PanelFile } from "./page-panel-state";
+import { closeTab, hidePanel, openTab, pagePanelView, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -110,7 +110,6 @@ import type {
   TerminalCreateResult,
   TerminalDataEvent,
   TerminalExitEvent,
-  TerminalFileChange,
   TerminalForgetResult,
   TerminalSessionSnapshot,
 } from "../shared/terminal-ipc";
@@ -225,7 +224,7 @@ export function App() {
   const [detailsColumn, setDetailsColumn] = useState(
     () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
   );
-  const [pagePanelChoices, setPagePanelChoices] = useState<Record<string, PagePanelChoice>>({});
+  const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] = useState<Record<string, string>>({});
   const commandPaletteTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -329,11 +328,10 @@ export function App() {
   // A page the inspected session's agent wrote takes Details' column while it is open. With no agent, a file opened
   // from the drawer's shell takes the deck's place above the drawer instead.
   const pageSession = activeSurface === "work" ? activeInspectedSession ?? activeDrawerShell : null;
-  const activeFile = pageSession ? pagePanelFile(pageSession.changedFiles, pagePanelChoices[pageSession.id]) : null;
-  const activePagePage = pageSession && !activeFile
-    ? pagePanelPage(pageSession.changedFiles, pagePanelChoices[pageSession.id])
-    : null;
-  const activePage = activeFile ?? activePagePage;
+  const pageView = pageSession
+    ? pagePanelView(pageSession.changedFiles, sessionFolder(pageSession), pagePanelStates[pageSession.id])
+    : { tabs: [], active: null };
+  const activePage = pageView.active;
   const pageInColumn = activePage !== null && activeInspectedSession !== null;
   // Preview opens in the same column, in front of a page; with no session to sit beside, it takes the deck's place.
   const previewInColumn = activePreviewDockOpen && activeInspectedSession !== null;
@@ -721,28 +719,44 @@ export function App() {
     void getDesktopLayoutApi()?.setWorkspaceViewState({ workspaceId, viewState: { previewDockOpen: false } });
   }, []);
 
-  // Closing the page panel brings Details back, where its Pages rows open it again.
-  const handleClosePagePanel = useCallback((sessionId: string, focusDetails: boolean) => {
-    setPagePanelChoices((current) => ({ ...current, [sessionId]: { closed: true } }));
+  // Hiding the panel keeps its tabs and brings Details back; the header's Files button shows it again.
+  const handleHidePagePanel = useCallback((sessionId: string, focusDetails: boolean) => {
+    setPagePanelStates((current) => ({ ...current, [sessionId]: hidePanel(current[sessionId]) }));
     contextReturnFocusRef.current = null;
     if (focusDetails) contextFocusRequestKeyRef.current += 1;
     else setTerminalFocusRequestKey((key) => key + 1);
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
   }, [activeWorkspace.id]);
 
-  const handleOpenPage = useCallback((sessionId: string, files: TerminalFileChange[] | undefined, path: string) => {
-    setPagePanelChoices((current) => ({ ...current, [sessionId]: pickedPage(files, path, current[sessionId]) }));
+  // A page, an image or PDF a terminal links to, or code from Details opens as a tab beside the terminal.
+  const handleOpenTab = useCallback((sessionId: string, tab: PanelTab) => {
     const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
+    setPagePanelStates((current) => ({ ...current, [sessionId]: openTab(current[sessionId], session?.changedFiles, tab) }));
     if (session) closePreviewIn(session.workspaceId);
   }, [closePreviewIn]);
 
-  // An image or PDF a terminal links to opens beside it; the session's changed files say which page edit it outlasts.
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
-    const sessions = terminalSessionsRef.current;
-    const session = sessions.find((item) => item.id === sessionId);
-    setPagePanelChoices((current) => ({ ...current, [sessionId]: openedFile(session?.changedFiles, current[sessionId], file) }));
-    if (session) closePreviewIn(session.workspaceId);
-  }, [closePreviewIn]);
+    handleOpenTab(sessionId, { ...file, view: "file" });
+  }, [handleOpenTab]);
+
+  const handleCloseTab = useCallback((sessionId: string, tab: PanelTab) => {
+    const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
+    const folder = session ? sessionFolder(session) : tab.cwd;
+    const next = closeTab(pagePanelStates[sessionId], session?.changedFiles, folder, tab);
+    setPagePanelStates((current) => ({ ...current, [sessionId]: next }));
+    if (next.hidden) handleHidePagePanel(sessionId, false);
+  }, [handleHidePagePanel, pagePanelStates]);
+
+  // The header's Files button: shows the tabs in front of Preview, or hides them when they show.
+  const handleToggleFiles = useCallback(() => {
+    if (!pageSession) return;
+    if (activePage && !previewInColumn) {
+      handleHidePagePanel(pageSession.id, false);
+      return;
+    }
+    closePreviewIn(activeWorkspace.id);
+    setPagePanelStates((current) => ({ ...current, [pageSession.id]: showPanel(current[pageSession.id]) }));
+  }, [activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, pageSession, previewInColumn]);
 
   const [terminalPasteRequest, setTerminalPasteRequest] = useState<TerminalPasteRequest | null>(null);
   const handlePastePath = useCallback((sessionId: string, path: string) => {
@@ -771,7 +785,7 @@ export function App() {
   const handleToggleContextDrawer = useCallback(() => {
     if (previewInColumn) closePreviewIn(activeWorkspace.id);
     if (activePage && activeInspectedSession) {
-      handleClosePagePanel(activeInspectedSession.id, true);
+      handleHidePagePanel(activeInspectedSession.id, true);
       return;
     }
     if (previewInColumn) {
@@ -793,10 +807,10 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleClosePagePanel, previewInColumn]);
+  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
-    if (activeInspectedSession) setPagePanelChoices((current) => ({ ...current, [activeInspectedSession.id]: { closed: true } }));
+    if (activeInspectedSession) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
     closePreviewIn(activeWorkspace.id);
     setActiveSurface("work");
     contextReturnFocusRef.current = commandPaletteTriggerRef.current;
@@ -1962,7 +1976,7 @@ export function App() {
 
   const handleReviewBlockedSession = useCallback((workspaceId: string, sessionId: string) => {
     // Details is where the review happens, so a page panel or Preview open beside that session gives way.
-    setPagePanelChoices((current) => ({ ...current, [sessionId]: { closed: true } }));
+    setPagePanelStates((current) => ({ ...current, [sessionId]: hidePanel(current[sessionId]) }));
     closePreviewIn(workspaceId);
     contextReturnFocusRef.current = null;
     contextFocusRequestKeyRef.current += 1;
@@ -2455,18 +2469,16 @@ export function App() {
       agentLabel={tileKindMeta(sessionTileKind(pageSession)).label}
       folder={sessionFolder(pageSession)}
       now={now}
-      page={activePagePage}
-      pages={agentPages(pageSession.changedFiles)}
-      file={activeFile}
-      files={pagePanelChoices[pageSession.id]?.files ?? []}
-      onPickFile={(file) => handleOpenFile(pageSession.id, file)}
-      onPastePath={(path) => handlePastePath(pageSession.id, path)}
-      onClose={() => {
-        handleClosePagePanel(pageSession.id, false);
+      tabs={pageView.tabs}
+      active={activePage}
+      changedFiles={pageSession.changedFiles}
+      onSelect={(tab) => handleOpenTab(pageSession.id, tab)}
+      onCloseTab={(tab) => {
+        handleCloseTab(pageSession.id, tab);
         if (!pageInColumn) focusPageTerminal();
       }}
+      onPastePath={(path) => handlePastePath(pageSession.id, path)}
       onFocusTerminal={focusPageTerminal}
-      onPick={(path) => handleOpenPage(pageSession.id, pageSession.changedFiles, path)}
     />
   ) : null;
   const pointSession = activeSelectedSession && activeDeckAgents.includes(activeSelectedSession) ? activeSelectedSession : null;
@@ -2597,6 +2609,9 @@ export function App() {
             now={now}
             previewAvailable={previewVisible}
             previewOpen={activePreviewDockOpen}
+            filesAvailable={activeInspectedSession !== null && pageView.tabs.length > 0}
+            filesOpen={pageInColumn && !previewInColumn}
+            onToggleFiles={handleToggleFiles}
             projectDetail={workspaceDetail(activeWorkspace)}
             projectLabel={activeWorkspace.label}
             selectedSession={activeSelectedSession}
@@ -2859,7 +2874,8 @@ export function App() {
               onUpdateStagedSession: handleUpdateStagedSession,
               onFocusTerminal: () => setTerminalFocusRequestKey((key) => key + 1),
               ...(activeInspectedSession ? {
-                onOpenPage: (path: string) => handleOpenPage(activeInspectedSession.id, activeInspectedSession.changedFiles, path),
+                onOpenPage: (path: string) => handleOpenTab(activeInspectedSession.id, { view: "page", path, cwd: sessionFolder(activeInspectedSession) }),
+                onOpenCode: (path: string) => handleOpenTab(activeInspectedSession.id, { view: "code", path, cwd: sessionFolder(activeInspectedSession) }),
               } : {}),
             }}
           />

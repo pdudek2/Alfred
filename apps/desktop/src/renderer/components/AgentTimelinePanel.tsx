@@ -19,6 +19,8 @@ export type AgentTimelinePanelProps = {
   onFocusTerminal?: () => void;
   /** Opens one of the session's pages beside its terminal. */
   onOpenPage?: (path: string) => void;
+  /** Opens a changed file read-only beside the terminal. */
+  onOpenCode?: (path: string) => void;
   session: SessionTile | null;
   /** The app's one session clock, shared with every other surface. */
   now: number;
@@ -32,6 +34,7 @@ export function AgentTimelinePanel({
   onUpdateStagedSession,
   onFocusTerminal,
   onOpenPage,
+  onOpenCode,
   session,
   now,
   projectName,
@@ -297,9 +300,20 @@ export function AgentTimelinePanel({
             <ul className="agent-activity-list">
               {session.changedFiles.map((file) => (
                 <li key={file.path}>
-                  <span className="details-activity-text" title={file.path}>
-                    <span className="details-activity-sentence">{file.path.split("/").at(-1)}</span>
-                  </span>
+                  {onOpenCode ? (
+                    <button
+                      className="details-activity-text"
+                      type="button"
+                      title={file.path.startsWith(`${sessionFolder(session)}/`) ? file.path.slice(sessionFolder(session).length + 1) : file.path}
+                      onClick={() => onOpenCode(file.path)}
+                    >
+                      <span className="details-activity-sentence">{file.path.split("/").at(-1)}</span>
+                    </button>
+                  ) : (
+                    <span className="details-activity-text" title={file.path}>
+                      <span className="details-activity-sentence">{file.path.split("/").at(-1)}</span>
+                    </span>
+                  )}
                   <span className="details-file-counts">
                     <span className="details-additions">+{file.additions}</span>
                     <span className="details-deletions">−{file.deletions}</span>
