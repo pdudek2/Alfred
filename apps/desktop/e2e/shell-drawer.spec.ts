@@ -91,6 +91,7 @@ test("starts a New session terminal in the drawer and leaves the agent focused o
   await expect(breadcrumb).toContainText("Claude");
 
   // Typing in the drawer leaves the deck's focus, the breadcrumb and Details on the agent.
+  await expect(shell.locator(".xterm-rows > div").filter({ hasText: /%\s*$/ }).first()).toBeVisible();
   await shell.locator(".xterm-host").click();
   await page.keyboard.type("echo drawer-input");
   await page.keyboard.press("Enter");
