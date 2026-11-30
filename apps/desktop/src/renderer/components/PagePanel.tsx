@@ -3,26 +3,11 @@ import { ClipboardPaste, Code, ExternalLink, FileText, Image as ImageIcon, Rotat
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { fileName, type PanelFile } from "../page-panel-state";
-import { PDF_PATH } from "../../shared/workspace-ipc";
+import { PAGE_CSP, PDF_PATH } from "../../shared/workspace-ipc";
 import { FileView } from "./FileView";
 import "./page-panel.css";
 
-// Libraries come from a CDN over https; nothing over http, from localhost, from Alfred or from files next to the page.
-export const PAGE_CSP = [
-  "default-src 'none'",
-  "script-src https: data: blob: 'unsafe-inline' 'unsafe-eval'",
-  "style-src https: data: 'unsafe-inline'",
-  "img-src https: data: blob:",
-  "font-src https: data:",
-  "connect-src https:",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-src 'none'",
-].join("; ");
-
-const SVG_PAGE = "<!doctype html><style>html,body{margin:0;height:100%}body{display:grid;place-items:center}svg{max-width:100%;max-height:100%}</style>";
-
-type PageContent = { path: string; text: string; modifiedAt: number } | { path: string; text: null };
+type PageContent = { path: string; url: string; modifiedAt: number } | { path: string; url: null };
 
 export type PagePanelProps = {
   agentLabel: string;
@@ -47,16 +32,16 @@ export type PagePanelProps = {
 export function PagePanel({ agentLabel, file, files, folder, now, page, pages, onClose, onFocusTerminal, onPick, onPickFile, onPastePath }: PagePanelProps) {
   const [content, setContent] = useState<PageContent | null>(null);
 
-  // An edit changes the counts, so the page is read again; the old text stays until the new one arrives.
+  // An edit changes the counts, so the page is opened again at a new URL; the old one stays until the new one arrives.
   const pagePath = page?.path;
   const version = page ? `${page.additions}\n${page.deletions}` : "";
   useEffect(() => {
     if (!pagePath) return;
     let current = true;
-    void getDesktopWorkspaceApi()?.readAgentPage({ path: pagePath, cwd: folder })
+    void getDesktopWorkspaceApi()?.openAgentPage({ path: pagePath, cwd: folder })
       .catch(() => ({ ok: false as const }))
       .then((result) => {
-        if (current) setContent(result.ok ? { path: pagePath, text: result.text, modifiedAt: result.modifiedAt } : { path: pagePath, text: null });
+        if (current) setContent(result.ok ? { path: pagePath, url: result.url, modifiedAt: result.modifiedAt } : { path: pagePath, url: null });
       });
     return () => {
       current = false;
@@ -101,7 +86,7 @@ export function PagePanel({ agentLabel, file, files, folder, now, page, pages, o
             </button>
           ))}
         </div>
-        {shown?.text != null && <span className="page-panel-age">{updatedLabel(shown.modifiedAt, now)}</span>}
+        {shown?.url != null && <span className="page-panel-age">{updatedLabel(shown.modifiedAt, now)}</span>}
         {file && (
           <button
             type="button"
@@ -146,15 +131,8 @@ function PageBody({ agentLabel, folder, page, shown, onFocusTerminal }: {
   return (
     <>
       <div className="page-panel-body">
-        {/* A frame first shown with an empty srcdoc and then filled stays blank on screen, so it waits for the page. */}
-        {shown?.text != null && (
-          <PageFrame
-            name={name}
-            srcDoc={/\.svg$/i.test(page.path) ? SVG_PAGE + shown.text : shown.text}
-            onFocusTerminal={onFocusTerminal}
-          />
-        )}
-        {shown?.text === null && (
+        {shown?.url != null && <PageFrame key={shown.url} name={name} src={shown.url} onFocusTerminal={onFocusTerminal} />}
+        {shown?.url === null && (
           <p className="page-panel-missing" role="status"><strong>{name}</strong> This page is no longer there</p>
         )}
       </div>
@@ -167,7 +145,7 @@ function PageBody({ agentLabel, folder, page, shown, onFocusTerminal }: {
   );
 }
 
-function PageFrame({ name, srcDoc, onFocusTerminal }: { name: string; srcDoc: string; onFocusTerminal: () => void }) {
+function PageFrame({ name, src, onFocusTerminal }: { name: string; src: string; onFocusTerminal: () => void }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   // A page may focus itself on every load. Unless the user pointed at it or tabbed into it, the terminal keeps the keys.
   const focusTerminal = useRef(onFocusTerminal);
@@ -219,7 +197,7 @@ function PageFrame({ name, srcDoc, onFocusTerminal }: { name: string; srcDoc: st
       // Chromium's embedded CSP: the page runs under it whatever it declares. React's types do not list it.
       {...{ csp: PAGE_CSP }}
       referrerPolicy="no-referrer"
-      srcDoc={srcDoc}
+      src={src}
     />
   );
 }

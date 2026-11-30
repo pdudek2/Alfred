@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createAgentPages } from "./agent-pages.js";
 import {
   configureTrustedIpc,
   blocksPrivateRequest,
@@ -96,16 +101,27 @@ describe("trusted IPC boundary", () => {
     expect(isTrustedDocumentOrigin("http://127.0.0.1:4311/", "http://127.0.0.1:4310/")).toBe(false);
   });
 
-  it("keeps a page frame on its own srcdoc and leaves frames inside Preview alone", () => {
-    const page = { frameOrigin: "null", parentIsMainFrame: true };
+  it("keeps a page frame on the page URLs Alfred opened and leaves frames inside Preview alone", async () => {
+    const folder = await realpath(await mkdtemp(path.join(tmpdir(), "alfred-page-nav-")));
+    await writeFile(path.join(folder, "my chart ł.html"), "<p>chart</p>");
+    const pages = createAgentPages({ home: tmpdir() });
+    const opened = await pages.open({ path: path.join(folder, "my chart ł.html"), cwd: folder });
+    if (!opened.ok) throw new Error(opened.error);
+    const minted = new URL(opened.url);
+    const page = { frameOrigin: "null", parentIsMainFrame: true, isPageUrl: pages.isPageUrl };
+    expect(isPageFrameEscape({ ...page, url: opened.url })).toBe(false);
+    expect(isPageFrameEscape({ ...page, url: `alfred-page://${randomUUID()}${minted.pathname}` })).toBe(true);
+    expect(isPageFrameEscape({ ...page, url: `alfred-page://${minted.host}/img/a.png` })).toBe(true);
+    expect(isPageFrameEscape({ ...page, url: `file://${folder}/my chart ł.html` })).toBe(true);
     expect(isPageFrameEscape({ ...page, url: "http://127.0.0.1:4310/x" })).toBe(true);
     expect(isPageFrameEscape({ ...page, url: "https://example.com/" })).toBe(true);
-    expect(isPageFrameEscape({ ...page, url: "about:srcdoc" })).toBe(false);
+    expect(isPageFrameEscape({ ...page, url: "about:srcdoc" })).toBe(true);
     expect(isPageFrameEscape({ ...page, url: "about:blank" })).toBe(false);
-    expect(isPageFrameEscape({ frameOrigin: "null", parentIsMainFrame: false, url: "http://127.0.0.1:5173/" })).toBe(false);
-    expect(isPageFrameEscape({ frameOrigin: "http://localhost:5173", parentIsMainFrame: true, url: "http://localhost:5173/a" })).toBe(false);
+    expect(isPageFrameEscape({ ...page, parentIsMainFrame: false, url: "http://127.0.0.1:5173/" })).toBe(false);
+    expect(isPageFrameEscape({ ...page, frameOrigin: "http://localhost:5173", url: "http://localhost:5173/a" })).toBe(false);
+    await rm(folder, { recursive: true, force: true });
     // A PDF's frame holds a blob of Alfred's own origin: it may show another PDF, never a link's target.
-    const pdf = { frameOrigin: "file://", frameUrl: "blob:file:///a1b2", parentIsMainFrame: true };
+    const pdf = { frameOrigin: "file://", frameUrl: "blob:file:///a1b2", parentIsMainFrame: true, isPageUrl: () => false };
     expect(isPageFrameEscape({ ...pdf, url: "https://example.com/" })).toBe(true);
     expect(isPageFrameEscape({ ...pdf, url: "file:///etc/hosts" })).toBe(true);
     expect(isPageFrameEscape({ ...pdf, url: "blob:file:///c3d4" })).toBe(false);
