@@ -1,0 +1,77 @@
+import { Compartment, EditorState } from "@codemirror/state";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { tags } from "@lezer/highlight";
+import { ghosttyVesperTerminalProfile as profile } from "../terminal-visual-profile";
+
+export type CodeEditor = { setText(text: string): void; destroy(): void };
+
+// The terminal's Vesper colours, so code beside it reads as the same screen.
+const vesper = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operator, tags.punctuation, tags.bracket, tags.modifier, tags.tagName, tags.angleBracket], color: "#A0A0A0" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp, tags.attributeValue], color: "#99FFE4" },
+  { tag: [tags.typeName, tags.className, tags.number, tags.bool, tags.atom, tags.function(tags.variableName), tags.function(tags.propertyName), tags.definition(tags.function(tags.variableName))], color: "#FFC799" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: "#8B8B8B" },
+  { tag: tags.heading, color: "#FFC799", fontWeight: "600" },
+  { tag: tags.link, color: "#99FFE4", textDecoration: "underline" },
+]);
+
+const theme = EditorView.theme({
+  "&": { height: "100%", backgroundColor: "#101010", color: "#FFFFFF", fontSize: `${profile.fontSize}px` },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { fontFamily: profile.fontFamily, lineHeight: "18px", paddingBottom: "24px" },
+  ".cm-content": { caretColor: "#FFFFFF", padding: "6px 0" },
+  ".cm-gutters": { backgroundColor: "#101010", color: "#7E7E86", border: "none", paddingLeft: "8px" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 18px 0 8px", fontVariantNumeric: "tabular-nums" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "rgba(255, 255, 255, 0.16)" },
+  ".cm-searchMatch": { backgroundColor: "rgba(255, 199, 153, 0.22)" },
+  ".cm-searchMatch-selected": { backgroundColor: "rgba(255, 199, 153, 0.45)" },
+  ".cm-selectionMatch": { backgroundColor: "rgba(255, 255, 255, 0.08)" },
+  ".cm-panels": { backgroundColor: "#0E0E10", color: "#F0F0F2", fontFamily: "inherit" },
+  ".cm-panels.cm-panels-top": { borderBottom: "1px solid rgba(255, 255, 255, 0.06)" },
+  ".cm-search": { fontSize: "12px", padding: "6px 10px" },
+  ".cm-search input, .cm-search button": { fontSize: "12px" },
+  ".cm-textfield": { backgroundColor: "#151518", border: "1px solid rgba(255, 255, 255, 0.10)", borderRadius: "6px", color: "#F0F0F2" },
+  ".cm-button": { backgroundImage: "none", backgroundColor: "#1C1C20", border: "0", borderRadius: "6px", color: "#C9C9CF" },
+}, { dark: true });
+
+/** A read-only view of one file; its language loads by file name. */
+export function createCodeEditor(parent: HTMLElement, filePath: string, text: string): CodeEditor {
+  const language = new Compartment();
+  const view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: text,
+      extensions: [
+        // Read-only but focusable, so ⌘F and selection work.
+        EditorState.readOnly.of(true),
+        lineNumbers(),
+        search({ top: true }),
+        highlightSelectionMatches(),
+        keymap.of(searchKeymap),
+        syntaxHighlighting(vesper),
+        language.of([]),
+        theme,
+      ],
+    }),
+  });
+  let destroyed = false;
+  void LanguageDescription.matchFilename(languages, filePath)?.load().then((support) => {
+    if (!destroyed) view.dispatch({ effects: language.reconfigure(support) });
+  });
+  return {
+    setText(next) {
+      if (next === view.state.doc.toString()) return;
+      const { scrollTop, scrollLeft } = view.scrollDOM;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+      view.scrollDOM.scrollTop = scrollTop;
+      view.scrollDOM.scrollLeft = scrollLeft;
+    },
+    destroy() {
+      destroyed = true;
+      view.destroy();
+    },
+  };
+}
