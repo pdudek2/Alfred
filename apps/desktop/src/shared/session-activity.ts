@@ -105,6 +105,12 @@ export function classifyTerminalOutputChunk(
   };
 }
 
+/** Whether a shell already drew this line and moved below it, as zsh does when it redraws the line on a resize. */
+export function shellShowedLine(output: string, line: string): boolean {
+  const lines = stripTerminalControlSequences(output.slice(-MAX_ACTIVITY_CARRY)).split(/[\r\n]/).map((text) => withBackspacesApplied(text).trim());
+  return lines.at(-1) === "" && (lines.filter(Boolean).at(-1)?.endsWith(line) ?? false);
+}
+
 function boundedControlCarry(remainder: string): string {
   return remainder.length > MAX_CONTROL_CARRY ? `${remainder.slice(0, 2)}${remainder.slice(-1)}` : remainder;
 }

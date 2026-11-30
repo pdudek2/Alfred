@@ -4189,6 +4189,15 @@ describe("terminal-manager IPC", () => {
         activities: [expect.objectContaining({ kind: "command", detail: "ls" })],
       });
 
+      // zsh redraws the line on a resize while you type; shown before Enter, it is not echoed again after it.
+      emit(terminalChannels.write, { id: created.id, data: "printf 'Built\\n'" });
+      pty.onDataHandler?.("printf 'Built\\n'\u001b[A\r\rprompt % printf 'Built\\n'\r\r\n\u001b[K\u001b[A\u001b[16C");
+      emit(terminalChannels.write, { id: created.id, data: "\r" });
+      pty.onDataHandler?.("\u001b[?2004l\r\r\nBuilt\r\n");
+      expect(lastDataEvent()).toMatchObject({
+        activities: [expect.objectContaining({ kind: "output", detail: "Built" })],
+      });
+
       pty.process = "sleep";
       emit(terminalChannels.write, { id: created.id, data: "sleep 5\r" });
       await new Promise((resolve) => setTimeout(resolve, 250));
