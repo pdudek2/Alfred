@@ -374,3 +374,12 @@ function assertTerminalGeometry(geometry: Awaited<ReturnType<typeof readTerminal
 function shellTab(page: Page, sessionId: string): Locator {
   return page.getByRole("tablist", { name: "Shells" }).locator(`[role="tab"][data-session-id="${sessionId}"]`);
 }
+
+test("Shift+Enter gives an agent a new line, as Alt+Enter does", async ({ harness }) => {
+  const tile = await startAgent(harness.page, "codex-1");
+  const input = tile.getByRole("textbox", { name: "Terminal input" });
+  await input.press("a");
+  await input.press("Shift+Enter");
+  // The fixture agent is `tail -f`; the terminal's line discipline echoes the ESC it got as ^[.
+  await expect(tile.getByTestId("xterm-host")).toContainText("a^[");
+});
