@@ -23,13 +23,18 @@ const CHROMIUM_SHARED_IMAGE_OUTPUT = new RegExp(
   String.raw`^(?:${CHROMIUM_SHARED_IMAGE_LINE})(?:\r?\n${CHROMIUM_SHARED_IMAGE_LINE})*\r?\n?$`,
 );
 
+// A page in the page panel whose own CSP stops a frame inside it; Alfred's window has no CSP of its own.
+const PAGE_FRAME_CSP_OUTPUT =
+  /^\(node:\d+\) electron: Failed to load URL: \S+ with error: ERR_BLOCKED_BY_CSP\r?\n(?:\(Use `Electron --trace-warnings \.\.\.` to show where the warning was created\)\r?\n)?$/;
+
 export function isAllowedElectronWarning(text: string): boolean {
   return normalizeElectronConsoleText(text) === ELECTRON_CSP_WARNING;
 }
 
 export function isAllowedElectronMainOutput(source: string, text: string): boolean {
   return source === "main-stderr" &&
-    (PLAYWRIGHT_INSPECTOR_SHUTDOWN.test(text) || MACOS_BACKUPD_XPC_OUTPUT.test(text) || CHROMIUM_SHARED_IMAGE_OUTPUT.test(text));
+    (PLAYWRIGHT_INSPECTOR_SHUTDOWN.test(text) || MACOS_BACKUPD_XPC_OUTPUT.test(text) || CHROMIUM_SHARED_IMAGE_OUTPUT.test(text)
+      || PAGE_FRAME_CSP_OUTPUT.test(text));
 }
 
 export function isPgrepNoChildren(error: unknown): boolean {

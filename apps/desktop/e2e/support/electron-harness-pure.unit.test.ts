@@ -59,6 +59,15 @@ For help, see: https://nodejs.org/learn/getting-started/debugging
     expect(isAllowedElectronMainOutput("main-stderr", `${help}unexpected output`)).toBe(false);
   });
 
+  it("allows a page frame's CSP refusing a load, and nothing appended to it", () => {
+    const refused = "(node:92788) electron: Failed to load URL: http://127.0.0.1:57978/frame with error: ERR_BLOCKED_BY_CSP\n";
+    const hint = "(Use `Electron --trace-warnings ...` to show where the warning was created)\n";
+    expect(isAllowedElectronMainOutput("main-stderr", refused)).toBe(true);
+    expect(isAllowedElectronMainOutput("main-stderr", `${refused}${hint}`)).toBe(true);
+    expect(isAllowedElectronMainOutput("main-stderr", refused.replace("ERR_BLOCKED_BY_CSP", "ERR_FAILED"))).toBe(false);
+    expect(isAllowedElectronMainOutput("main-stderr", `${refused}unexpected output`)).toBe(false);
+  });
+
   it("allows one or more canonical macOS backupd XPC lines from Electron main stderr", () => {
     const firstXpcLine =
       "2026-07-11 00:09:16.142 Electron Helper[3532:12612] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid";
