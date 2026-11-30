@@ -77,6 +77,13 @@ describe("agent pages", () => {
     }
     expect((await pages.serve(`alfred-page://00000000-0000-4000-8000-000000000000/img/a.png`)).status).toBe(404);
     expect((await pages.serve(`alfred-page://00000000-0000-4000-8000-000000000000/review%20page.html`)).status).toBe(404);
+    // An SVG page is shown centred in an HTML page.
+    await put("Home/project/out/diagram.svg", "<svg></svg>");
+    const svg = await pages.open({ path: "out/diagram.svg", cwd });
+    if (!svg.ok) throw new Error(svg.error);
+    const drawn = await pages.serve(svg.url);
+    expect(drawn.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await drawn.text()).toMatch(/^<!doctype html><style>.*<\/style><svg><\/svg>$/);
     // Each open is its own frame's URL.
     const again = await pages.open({ path: page, cwd });
     expect(again.ok && again.url).not.toBe(opened.url);
