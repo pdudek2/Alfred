@@ -15,6 +15,7 @@ import {
   classifyTerminalOutputChunk,
   pendingRuntimeBlocker,
   runtimeBlockerReason,
+  shellShowedLine,
   type SessionActivityEvent,
   type TerminalOutputActivityChunkResult,
   type TerminalOutputActivityStreamState,
@@ -783,7 +784,9 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
     session.commandInput = input.buffer;
     if (input.submitted) {
       session.submittedAgentKind = input.agentKind;
-      if (input.line && shellAtPrompt(session)) session.activityStream = { ...session.activityStream, echo: input.line };
+      if (input.line && shellAtPrompt(session) && !shellShowedLine(session.buffer, input.line)) {
+        session.activityStream = { ...session.activityStream, echo: input.line };
+      }
     }
     session.pty.write(request.data);
     // Moving the mouse over or clicking into a waiting Codex terminal sends mouse and focus reports; only your own
