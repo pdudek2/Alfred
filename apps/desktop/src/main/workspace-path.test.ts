@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PAGE_PATH } from "../shared/workspace-ipc.js";
-import { isAllowedWorkspacePath, resolveLinkedImage, resolveWorkspacePathForReveal } from "./workspace-path.js";
+import { isAllowedWorkspacePath, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal } from "./workspace-path.js";
 
 let temporaryDirectory = "";
 
@@ -208,5 +208,31 @@ describe("workspace-path", () => {
       error: "Image does not exist.",
     });
     await expect(resolveLinkedImage(null)).resolves.toEqual({ ok: false, error: "Invalid image path." });
+  });
+  it("reads text files for the code view only inside registered roots, under the cap and not binary", async () => {
+    const root = path.join(temporaryDirectory, "project");
+    const outside = path.join(temporaryDirectory, "outside");
+    await fs.mkdir(path.join(root, "src"), { recursive: true });
+    await fs.mkdir(outside);
+    const source = path.join(root, "src", "app.ts");
+    await fs.writeFile(source, "export const app = 1;\n");
+    await fs.writeFile(path.join(outside, "secret.ts"), "secret");
+    await fs.symlink(outside, path.join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
+    await fs.writeFile(path.join(root, "big.ts"), "x".repeat(31));
+    await fs.writeFile(path.join(root, "logo.bin"), Buffer.from([0x89, 0x50, 0x00, 0x47]));
+    const read = (request: unknown) => readWorkspaceTextFile(request, { allowedRoots: [root], maxBytes: 30 });
+
+    await expect(read({ path: source })).resolves.toMatchObject({ ok: true, text: "export const app = 1;\n" });
+    // An agent names files relative to the session's folder.
+    await expect(read({ path: "src/app.ts", cwd: root })).resolves.toMatchObject({ ok: true, text: "export const app = 1;\n" });
+    await expect(read({ path: "src/app.ts" })).resolves.toEqual({ ok: false, error: "Invalid file path." });
+    await expect(read({ path: path.join(outside, "secret.ts") })).resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(read({ path: "linked/secret.ts", cwd: root })).resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(read({ path: path.join(root, "big.ts") })).resolves.toEqual({ ok: false, error: "File is too large to show." });
+    await expect(read({ path: path.join(root, "logo.bin") })).resolves.toEqual({ ok: false, error: "Binary file." });
+    await expect(read({ path: path.join(root, "src") })).resolves.toEqual({ ok: false, error: "Not a file." });
+    await expect(read({ path: path.join(root, "gone.ts") })).resolves.toEqual({ ok: false, error: "File does not exist." });
+    await expect(readWorkspaceTextFile({ path: source }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(read(null)).resolves.toEqual({ ok: false, error: "Invalid file path." });
   });
 });

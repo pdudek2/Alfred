@@ -55,6 +55,9 @@ export type WorkspaceOpenAgentPageResult = { ok: true; url: string; modifiedAt: 
 
 export type WorkspaceReadFileResult = { ok: true; bytes: Uint8Array<ArrayBuffer>; modifiedAt: number } | { ok: false; error: string };
 
+/** A text file inside a registered project or one of its worktrees, read for the code view. */
+export type WorkspaceReadTextFileResult = { ok: true; text: string; modifiedAt: number } | { ok: false; error: string };
+
 /** The images in an image's folder, by absolute path, to compare it with. */
 export type WorkspaceImageSiblingsResult = { ok: true; images: string[] } | { ok: false; error: string };
 
@@ -109,6 +112,7 @@ export type WorkspaceApi = {
   quickLookImage(request: WorkspaceImageRequest): Promise<WorkspaceQuickLookImageResult>;
   openAgentPage(request: WorkspaceImageRequest): Promise<WorkspaceOpenAgentPageResult>;
   readFile(request: WorkspaceImageRequest): Promise<WorkspaceReadFileResult>;
+  readTextFile(request: WorkspaceImageRequest): Promise<WorkspaceReadTextFileResult>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
   revealPath(request: WorkspaceRevealPathRequest): Promise<WorkspaceRevealPathResult>;
   setWorkspaceState(request: WorkspaceStateSetRequest): Promise<WorkspaceStateSnapshot>;
@@ -125,6 +129,7 @@ export const workspaceChannels = {
   quickLookImage: "alfred:workspace:quick-look-image",
   openAgentPage: "alfred:workspace:open-agent-page",
   readFile: "alfred:workspace:read-file",
+  readTextFile: "alfred:workspace:read-text-file",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",

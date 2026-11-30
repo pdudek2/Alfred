@@ -5,6 +5,7 @@ import {
   ATTACHABLE_IMAGE_PATH,
   PDF_PATH,
   PAGE_PATH,
+  type WorkspaceReadTextFileResult,
   type WorkspaceRevealPathRequest,
   type WorkspaceRevealPathResult,
 } from "../shared/workspace-ipc.js";
@@ -75,6 +76,47 @@ export async function resolveLinkedImage(
   }
 
   return { ok: true, resolvedPath };
+}
+
+// ponytail: the code view reads a file whole; raise the cap if real source files hit it.
+export const TEXT_FILE_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * A text file for the code view. Only files inside a registered project or its worktrees, after symlinks resolve, and
+ * only regular files under the cap; a NUL byte near the start marks a binary file, which the view cannot show.
+ */
+export async function readWorkspaceTextFile(
+  request: unknown,
+  { allowedRoots, maxBytes = TEXT_FILE_MAX_BYTES }: { allowedRoots: string[]; maxBytes?: number },
+): Promise<WorkspaceReadTextFileResult> {
+  const { path: rawPath, cwd } = typeof request === "object" && request !== null ? request as Record<string, unknown> : {};
+  const base = typeof cwd === "string" && path.isAbsolute(cwd) ? cwd : undefined;
+  if (typeof rawPath !== "string" || !rawPath.trim() || (!path.isAbsolute(rawPath) && !rawPath.startsWith("~/") && !base)) {
+    return { ok: false, error: "Invalid file path." };
+  }
+  let canonicalPath: string;
+  try {
+    canonicalPath = await fs.realpath(resolveWorkspacePath(rawPath, base));
+  } catch {
+    return { ok: false, error: "File does not exist." };
+  }
+  if (!await isAllowedWorkspacePath(canonicalPath, allowedRoots)) {
+    return { ok: false, error: "File is outside registered projects." };
+  }
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(canonicalPath, "r");
+    const stat = await handle.stat();
+    if (!stat.isFile()) return { ok: false, error: "Not a file." };
+    if (stat.size > maxBytes) return { ok: false, error: "File is too large to show." };
+    const bytes = await handle.readFile();
+    if (bytes.subarray(0, 8192).includes(0)) return { ok: false, error: "Binary file." };
+    return { ok: true, text: bytes.toString("utf8"), modifiedAt: stat.mtimeMs };
+  } catch {
+    return { ok: false, error: "File does not exist." };
+  } finally {
+    await handle?.close();
+  }
 }
 
 function normalizeRevealPathRequest(
