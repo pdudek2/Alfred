@@ -1166,6 +1166,14 @@ function ManualTerminalTile({
         void fetchImages().then(answer, () => callback(undefined));
       },
     });
+    // xterm.js sends Shift+Enter as a plain Enter; Claude Code and Codex take Alt+Enter (ESC CR) as a new line.
+    terminal.attachCustomKeyEventHandler((event) => {
+      const { agentKind: kind, detectedAgentKind } = runtimeMetadataRef.current;
+      const agent = (detectedAgentKind ?? kind) === "claude" || (detectedAgentKind ?? kind) === "codex";
+      if (event.key !== "Enter" || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !agent) return true;
+      if (event.type === "keydown") terminal.input("\x1b\r", true);
+      return false;
+    });
     terminal.attachCustomWheelEventHandler((event) => {
       // A program on the alternate screen, such as Codex, vim or less, or one that tracks the mouse scrolls itself:
       // xterm passes it the wheel as mouse reports or arrow keys, and keeps the event from the deck column.
