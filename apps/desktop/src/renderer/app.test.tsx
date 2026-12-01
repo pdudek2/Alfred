@@ -477,6 +477,8 @@ function installDesktopBridge(
       openAgentPage: vi.fn().mockResolvedValue({ ok: false, error: "Page does not exist." }),
       readFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       readTextFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
+      listDir: vi.fn().mockResolvedValue({ ok: true, entries: [], truncated: false }),
+      fileMarks: vi.fn().mockResolvedValue({ ok: true, marks: {} }),
       imageSiblings: vi.fn().mockResolvedValue({ ok: true, images: [] }),
       revealPath,
       setWorkspaceState,
@@ -1933,7 +1935,7 @@ describe("App integration", () => {
     render(<App />);
     await screen.findByRole("article", { name: "Codex · codex-1" });
     terminalFocusSessionIds.length = 0;
-    within(screen.getByRole("complementary", { name: "Details" })).getByRole("heading", { name: "Details" }).focus();
+    within(screen.getByRole("complementary", { name: "Tools" })).getByRole("tab", { name: "Details" }).focus();
     await user.keyboard("{Meta>}i{/Meta}");
     expect(screen.getByTestId("context-column")).toHaveClass("closed");
     await waitFor(() => expect(terminalFocusSessionIds.at(-1)).toBe("codex-1"));
@@ -1949,7 +1951,7 @@ describe("App integration", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByTestId("context-column")).toHaveClass("open");
     expect(palette).toHaveFocus();
-    within(screen.getByRole("complementary", { name: "Details" })).getByRole("heading", { name: "Details" }).focus();
+    within(screen.getByRole("complementary", { name: "Tools" })).getByRole("tab", { name: "Details" }).focus();
     await user.keyboard("{Escape}");
     expect(screen.getByTestId("context-column")).toHaveClass("open");
   });
@@ -1997,7 +1999,7 @@ describe("App integration", () => {
     const previous = screen.getByRole("button", { name: "Open command palette" });
     previous.focus();
     fireEvent.keyDown(previous, { key: "i", metaKey: true });
-    const heading = screen.getByRole("heading", { name: "Details" });
+    const heading = screen.getByRole("tab", { name: "Details" });
     await waitFor(() => expect(heading).toHaveFocus());
     fireEvent.keyDown(heading, { key: "i", metaKey: true });
     expect(screen.getByTestId("context-column")).toHaveClass("closed");
@@ -2013,7 +2015,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("context-column")).toHaveClass("closed");
     fireEvent.keyDown(window, { key: "i", metaKey: true });
     expect(screen.getByTestId("context-column")).toHaveClass("open");
-    const heading = screen.getByRole("heading", { name: "Details" });
+    const heading = screen.getByRole("tab", { name: "Details" });
     await waitFor(() => expect(heading).toHaveFocus());
     terminalFocusSessionIds.length = 0;
     fireEvent.keyDown(heading, { key: "i", metaKey: true });
@@ -2204,7 +2206,7 @@ describe("App integration", () => {
 
     expect(screen.getByTestId("context-column")).toHaveClass("open");
     await waitFor(() => expect(clientWorkspace).toHaveFocus());
-    expect(screen.getByRole("heading", { name: "Details" })).not.toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Details" })).not.toHaveFocus();
 
     await user.click(alfredWorkspace);
 
@@ -4400,7 +4402,7 @@ describe("App integration", () => {
     await selectSurface(user, "Details");
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
     expect(screen.getByTestId("workbench-shell")).toHaveClass("context-visible");
-    expect(screen.getByRole("complementary", { name: "Details" })).toBeVisible();
+    expect(screen.getByRole("complementary", { name: "Tools" })).toBeVisible();
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);
 
     await user.click(screen.getByRole("button", { name: "Preview" }));
@@ -5615,7 +5617,7 @@ describe("App integration", () => {
     // A session that has done nothing yet lists no activity.
     expect(within(screen.getByLabelText("Agent activity")).queryByRole("region", { name: "Activity" })).toBeNull();
 
-    screen.getByRole("heading", { name: "Details" }).focus();
+    screen.getByRole("tab", { name: "Details" }).focus();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 
     expect(screen.getByTestId("context-column")).toHaveClass("open");
@@ -5634,7 +5636,7 @@ describe("App integration", () => {
     await submitCommandPalette(user, "details");
 
     expect(screen.getByTestId("context-column")).toHaveClass("open");
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Details" })).toHaveFocus());
 
     await user.keyboard("{Meta>}i{/Meta}");
 
@@ -9692,7 +9694,7 @@ describe("App integration", () => {
       viewState: { previewDockOpen: false },
     });
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Details" })).toHaveFocus());
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Blocked Codex");
     expect(screen.getByRole("button", { name: "Edit command" })).toBeInTheDocument();
     expect(createTerminal).not.toHaveBeenCalledWith(expect.objectContaining({ clientId: "alfred-1" }));

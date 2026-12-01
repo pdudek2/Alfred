@@ -1,0 +1,173 @@
+/* Tools: the session's files, the files its agent changed, and Details, in Details' column. */
+.tools-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  margin-bottom: 2px;
+  padding: 0 4px 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tools-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+}
+
+.tools-tabs [role="tab"] {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 13px/16px var(--sans);
+  cursor: pointer;
+}
+
+.tools-tabs [role="tab"]:hover {
+  color: var(--text-primary);
+}
+
+.tools-tabs [role="tab"][aria-selected="true"] {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.tools-tabs [role="tab"]:focus-visible,
+.tools-action:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+
+.tools-tab-count {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.tools-action {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tools-action:hover {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.tools-shortcut {
+  flex: none;
+  padding: 0 6px;
+  color: var(--text-faint);
+  font: 400 12px/16px var(--sans);
+}
+
+.tools-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tools-panel-files,
+.tools-panel-changes {
+  overflow-y: auto;
+  padding-bottom: 18px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.tools-empty {
+  margin: 0;
+  padding: 10px;
+  color: var(--text-muted);
+  font: 400 12px/17px var(--sans);
+}
+
+.file-tree {
+  padding-top: 6px;
+}
+
+.file-tree-row {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font: 400 13px/18px var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.file-tree-row > svg {
+  flex: 0 0 16px;
+  color: #6E6E78;
+}
+
+.file-tree-row .page-panel-mark {
+  flex: 0 0 16px;
+}
+
+.file-tree-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.file-tree-row[aria-selected="true"] {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.file-tree-row:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+
+.file-tree-row[data-ignored] {
+  color: var(--text-faint);
+}
+
+.file-tree-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-tree-mark {
+  flex: none;
+  font: 600 11px/16px var(--sans);
+  text-align: right;
+}
+
+.file-tree-mark[data-mark="M"] { color: #D4D4D8; }
+.file-tree-mark[data-mark="A"] { color: var(--diff-added-text); }
+.file-tree-mark[data-mark="U"] { color: var(--text-faint); }
+
+.changes-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 10px 10px 6px;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+}

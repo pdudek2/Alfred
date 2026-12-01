@@ -95,9 +95,9 @@ test("lists only blocked sessions across projects without reflowing the terminal
 
   await edit.click();
   await expect(popover).toBeHidden();
-  const context = page.getByRole("complementary", { name: "Details" });
+  const context = page.getByRole("complementary", { name: "Tools" });
   await expect(context).toBeVisible();
-  await expect(context.getByRole("heading", { name: "Details" })).toBeFocused();
+  await expect(context.getByRole("tab", { name: "Details" })).toBeFocused();
   await expectSameNode(xtermHostBefore, xtermHost, "Needs you Edit replaced the connected xterm host");
 });
 
@@ -144,7 +144,7 @@ test.describe("mixed Needs you actions", () => {
     await trigger.click();
     await popover.getByRole("button", { name: "Edit Fixture item 1 in Fixture Alpha" }).click();
     await expect(popover).toBeHidden();
-    const context = page.getByRole("complementary", { name: "Details" });
+    const context = page.getByRole("complementary", { name: "Tools" });
     await expect(context).toBeVisible();
     await expect(context).toContainText("Fixture item 1");
     await expect(page.getByRole("button", { name: "Fixture Alpha project" })).toHaveAttribute("aria-current", "location");
@@ -233,7 +233,7 @@ test.describe("mixed Needs you actions", () => {
     await expect(first).toBeFocused();
     await first.press("Space");
     await expect(popover).toBeHidden();
-    await expect(page.getByRole("complementary", { name: "Details" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Tools" })).toBeVisible();
 
   });
 });

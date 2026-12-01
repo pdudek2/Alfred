@@ -11,9 +11,9 @@ import {
   getDesktopWorkspaceApi,
 } from "./desktop-api";
 import { CommandPalette } from "./components/CommandPalette";
-import { ContextColumn } from "./components/ContextColumn";
+import { ContextColumn, type ToolsTab } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
-import { closeTab, hidePanel, openTab, pagePanelView, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
+import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -126,7 +126,7 @@ import {
   type WorkspaceLayoutsSnapshot,
   type WorkspaceViewState,
 } from "../shared/layout-ipc";
-import type { WorkspaceMissionBrief, WorkspaceSnapshot, WorkspaceStateSnapshot } from "../shared/workspace-ipc";
+import { VIEWABLE_FILE_PATH, type WorkspaceMissionBrief, type WorkspaceSnapshot, type WorkspaceStateSnapshot } from "../shared/workspace-ipc";
 import {
   SESSIONS_PAGE_SIZE,
   SUMMARY_CACHE_COUNT_LIMIT,
@@ -221,6 +221,7 @@ export function App() {
   const [selectedPreviewUrlsByWorkspace, setSelectedPreviewUrlsByWorkspace] = useState<Record<string, string>>({});
   const [previewRefreshKeysByWorkspace, setPreviewRefreshKeysByWorkspace] = useState<Record<string, number>>({});
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
+  const [toolsTabs, setToolsTabs] = useState<Record<string, ToolsTab>>({});
   const [detailsColumn, setDetailsColumn] = useState(
     () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
   );
@@ -337,6 +338,11 @@ export function App() {
   const previewInColumn = activePreviewDockOpen && activeInspectedSession !== null;
   const columnOpen = pageInColumn || previewInColumn;
   const detailsVisible = !columnOpen && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
+  const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "details";
+  // The tree highlights the tab the panel shows, or showed before Tools took its place.
+  const panelFile = activeInspectedSession
+    ? pagePanelView(activeInspectedSession.changedFiles, sessionFolder(activeInspectedSession), { ...pagePanelStates[activeInspectedSession.id], hidden: false }).active
+    : null;
   // An empty deck shows the composer expanded but unfocused, unless Preview or a file fills it; elsewhere it opens only
   // on ⌘N or a click.
   const composerExpanded = workspacesReady && (newSessionOpen
@@ -810,6 +816,7 @@ export function App() {
   }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
+    setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
     if (activeInspectedSession) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
     closePreviewIn(activeWorkspace.id);
     setActiveSurface("work");
@@ -1978,6 +1985,7 @@ export function App() {
   const handleReviewBlockedSession = useCallback((workspaceId: string, sessionId: string) => {
     // Details is where the review happens, so a page panel or Preview open beside that session gives way.
     setPagePanelStates((current) => ({ ...current, [sessionId]: hidePanel(current[sessionId]) }));
+    setToolsTabs((current) => ({ ...current, [workspaceId]: "details" }));
     closePreviewIn(workspaceId);
     contextReturnFocusRef.current = null;
     contextFocusRequestKeyRef.current += 1;
@@ -2865,6 +2873,19 @@ export function App() {
             }
             focusRequestKey={contextFocusRequestKeyRef.current}
             shortcutModifier={shortcutModifier}
+            tab={activeToolsTab}
+            onSelectTab={(tab) => setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: tab }))}
+            session={activeInspectedSession ? {
+              folder: sessionFolder(activeInspectedSession),
+              changedFiles: activeInspectedSession.changedFiles ?? [],
+              // The tree names files the way the session's folder is named, /private/var or /var.
+              activePath: panelFile ? `${sessionFolder(activeInspectedSession).startsWith("/private/") ? "/private" : ""}${filePathOf(panelFile)}` : null,
+              onOpen: (path: string) => handleOpenTab(activeInspectedSession.id, {
+                view: VIEWABLE_FILE_PATH.test(path) ? "file" : "code",
+                path,
+                cwd: sessionFolder(activeInspectedSession),
+              }),
+            } : null}
             timelineProps={{
               session: activeInspectedSession,
               now,
@@ -2876,7 +2897,6 @@ export function App() {
               onFocusTerminal: () => setTerminalFocusRequestKey((key) => key + 1),
               ...(activeInspectedSession ? {
                 onOpenPage: (path: string) => handleOpenTab(activeInspectedSession.id, { view: "page", path, cwd: sessionFolder(activeInspectedSession) }),
-                onOpenCode: (path: string) => handleOpenTab(activeInspectedSession.id, { view: "code", path, cwd: sessionFolder(activeInspectedSession) }),
               } : {}),
             }}
           />

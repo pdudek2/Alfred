@@ -452,9 +452,9 @@ test("captures deterministic CSS ownership evidence across core states and overl
   const wideContextEvidence = await capture("context-wide", [...frameProbes, ...terminalProbes, ...contextProbes]);
   expect(wideContextEvidence.documentOverflowX, "Wide Context must not create horizontal document overflow")
     .toBeLessThanOrEqual(0);
-  const wideContext = page.getByRole("complementary", { name: "Details" });
+  const wideContext = page.getByRole("complementary", { name: "Tools" });
   // The heading row is 24px high on the canvas, as the tabs it replaced were.
-  expect((await wideContext.locator(".side-column-header").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
+  expect((await wideContext.locator(".tools-head").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
   expect((await wideContext.getByRole("button", { name: /^Open in (Ghostty|external terminal) for / }).boundingBox())?.height ?? 0)
     .toBeGreaterThanOrEqual(32);
   expect(await collectControlOverflowEvidence(page, {
@@ -493,7 +493,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
   const narrowContextEvidence = await capture("context-narrow", [...frameProbes, ...terminalProbes, ...contextProbes]);
   expect(narrowContextEvidence.documentOverflowX, "Narrow Context must not create horizontal document overflow")
     .toBeLessThanOrEqual(0);
-  const narrowContext = page.getByRole("complementary", { name: "Details" });
+  const narrowContext = page.getByRole("complementary", { name: "Tools" });
   for (const tab of await narrowContext.getByRole("tab").all()) {
     expect((await tab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
   }
@@ -545,7 +545,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
   await selectSurface(page, "Work");
   await expect(page.getByTestId("desk-runtime-surface")).toBeVisible();
   // Details comes back with the deck, as it was left.
-  await expect(page.getByRole("complementary", { name: "Details" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Tools" })).toBeVisible();
 
   await selectSurface(page, "Settings");
   const narrowPrivacy = page.getByRole("region", { name: "Settings" });

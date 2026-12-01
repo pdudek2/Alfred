@@ -159,7 +159,9 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await writeFile(transcript, "");
   await record({ filePath: path.join(project, "src", "app.ts"), structuredPatch: [{ lines: ["-a", "+b"] }] });
   await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: path.join(project, "src", "app.ts") }, transcript_path: transcript });
-  await expect(details.getByRole("region", { name: "Changed files" })).toContainText("app.ts");
+  await details.getByRole("tab", { name: "Changes 1" }).click();
+  await expect(details.getByRole("region", { name: "Changed files" }).getByRole("listitem")).toHaveText([/^TSapp\.ts.*src\+1−1M$/]);
+  await details.getByRole("tab", { name: "Details" }).click();
   await expect(details.getByRole("region", { name: "Pages" })).toHaveCount(0);
   await expect(anyPanel).toHaveCount(0);
   // The user hides Details; closing the page panel later must still leave a way back to it. Off macOS, Control I in a
@@ -299,12 +301,18 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await panel("loop.html").getByRole("tab", { name: "loop.html" }).press("Delete");
   await expect(panel("loop.html")).toHaveCount(0);
 
-  // A changed file opens read-only from Details; a page the agent edits meanwhile does not take its place.
+  // A file opens read-only from the Files tree; a page the agent edits meanwhile does not take its place.
   const source = path.join(project, "src", "app.ts");
   await mkdir(path.dirname(source), { recursive: true });
   await writeFile(source, "export const answer = 41;\n");
   await filesButton.click();
-  await details.getByRole("region", { name: "Changed files" }).getByRole("button", { name: "app.ts" }).click();
+  await details.getByRole("tab", { name: "Files" }).click();
+  const tree = details.getByRole("tree", { name: "Files" });
+  // The page the panel showed last is revealed: its folder is open.
+  await expect(tree.getByRole("treeitem", { name: path.basename(project), exact: true })).toHaveAttribute("aria-expanded", "true");
+  await tree.getByRole("treeitem", { name: "src", exact: true }).click();
+  await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click();
   const code = page.getByRole("region", { name: "Code app.ts", exact: true });
   await expect(code.getByTestId("code-view")).toContainText("export const answer = 41;");
   await expect(code.getByRole("tab", { name: "app.ts" })).toHaveAttribute("aria-selected", "true");

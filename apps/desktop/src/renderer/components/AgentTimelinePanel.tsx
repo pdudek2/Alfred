@@ -7,7 +7,6 @@ import { sessionAgeLabel } from "../session-time";
 import { normalizeSessionTitle, titleFromPrompt } from "../../shared/session-title";
 import { pathMatchesWorkspace, sessionFolder, workTreeFolderLabel } from "../workspace-path-matching";
 import { DetailsPages } from "./DetailsPages";
-import { TabMark } from "./PagePanel";
 import { SessionStatusGlyph, type SessionStatusGlyphKind } from "./SessionStatusGlyph";
 import { externalTerminalLabel } from "./WorkspaceActionsMenu";
 
@@ -20,8 +19,6 @@ export type AgentTimelinePanelProps = {
   onFocusTerminal?: () => void;
   /** Opens one of the session's pages beside its terminal. */
   onOpenPage?: (path: string) => void;
-  /** Opens a changed file read-only beside the terminal. */
-  onOpenCode?: (path: string) => void;
   session: SessionTile | null;
   /** The app's one session clock, shared with every other surface. */
   now: number;
@@ -35,7 +32,6 @@ export function AgentTimelinePanel({
   onUpdateStagedSession,
   onFocusTerminal,
   onOpenPage,
-  onOpenCode,
   session,
   now,
   projectName,
@@ -295,40 +291,6 @@ export function AgentTimelinePanel({
         )}
         </section>
         {onOpenPage && <DetailsPages files={session.changedFiles} onOpenPage={onOpenPage} />}
-        {session.changedFiles && session.changedFiles.length > 0 && (
-          <section className="details-section" aria-label="Changed files">
-            <header className="details-section-heading"><h2>Changed files</h2></header>
-            <ul className="details-file-list">
-              {session.changedFiles.map((file) => {
-                // macOS names temp folders both /var/… and /private/var/….
-                const [inside, root] = [file.path, folder].map((item) => item.replace(/^\/private\//, "/"));
-                const relative = inside!.startsWith(`${root}/`) ? inside!.slice(root!.length + 1) : file.path;
-                const name = relative.split("/").at(-1);
-                const parent = relative.split("/").slice(0, -1).join("/");
-                const row = (
-                  <>
-                    <TabMark tab={{ view: "code", path: file.path, cwd: folder }} />
-                    <span className="details-file-name">{name}</span>
-                    <span className="details-file-folder">{parent}</span>
-                    <span className="details-file-counts">
-                      {file.additions > 0 && <span className="details-additions">+{file.additions}</span>}
-                      {file.deletions > 0 && <span className="details-deletions">−{file.deletions}</span>}
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={file.path}>
-                    {onOpenCode ? (
-                      <button className="details-file-row" type="button" title={relative} onClick={() => onOpenCode(file.path)}>{row}</button>
-                    ) : (
-                      <span className="details-file-row" title={relative}>{row}</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
         {(visibleTimelineEvents.length > 0 || presentedActivity.rawEvents.length > 0) && <section className="details-section" aria-label="Activity">
           <header className="details-section-heading"><h2>Activity</h2></header>
               <ol className="agent-activity-list">

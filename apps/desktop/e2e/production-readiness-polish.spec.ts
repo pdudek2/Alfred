@@ -73,7 +73,7 @@ test("keeps the production Work story trustworthy across every utility surface",
   await expect(codexTile.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
 
   await selectSurface(page, "Details");
-  const context = page.getByRole("complementary", { name: "Details" });
+  const context = page.getByRole("complementary", { name: "Tools" });
   await expect(context).toBeVisible();
   await expectSans(context);
   await captureAuditScreenshot(page, "context-wide");
