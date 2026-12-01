@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronsDownUp } from "lucide-react";
+import { ListCollapse } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
@@ -96,7 +96,7 @@ export function ContextColumn({
               title="Collapse all folders"
               onClick={() => setCollapseRequest((count) => count + 1)}
             >
-              <ChevronsDownUp aria-hidden="true" size={13} />
+              <ListCollapse aria-hidden="true" size={14} />
             </button>
           )}
           <kbd className="tools-shortcut">{shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I"}</kbd>
