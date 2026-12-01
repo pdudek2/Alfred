@@ -47,6 +47,8 @@ export function createCodeEditor(parent: HTMLElement, filePath: string, text: st
       extensions: [
         // Read-only but focusable, so ⌘F and selection work.
         EditorState.readOnly.of(true),
+        // An explicit tab stop: axe and screen readers do not count a contenteditable as one.
+        EditorView.contentAttributes.of({ "aria-label": `Code of ${filePath.split("/").at(-1)}`, "aria-readonly": "true", tabindex: "0" }),
         lineNumbers(),
         search({ top: true }),
         highlightSelectionMatches(),
