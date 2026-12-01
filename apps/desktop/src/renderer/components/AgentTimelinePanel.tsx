@@ -310,8 +310,10 @@ export function AgentTimelinePanel({
                     <TabMark tab={{ view: "code", path: file.path, cwd: folder }} />
                     <span className="details-file-name">{name}</span>
                     <span className="details-file-folder">{parent}</span>
-                    <span className="details-additions">{file.additions > 0 ? `+${file.additions}` : ""}</span>
-                    <span className="details-deletions">{file.deletions > 0 ? `−${file.deletions}` : ""}</span>
+                    <span className="details-file-counts">
+                      {file.additions > 0 && <span className="details-additions">+{file.additions}</span>}
+                      {file.deletions > 0 && <span className="details-deletions">−{file.deletions}</span>}
+                    </span>
                   </>
                 );
                 return (

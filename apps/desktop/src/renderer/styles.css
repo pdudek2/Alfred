@@ -2488,13 +2488,13 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 .details-file-counts { display: flex; flex-shrink: 0; gap: 6px; font: 400 12px/18px var(--sans); font-variant-numeric: tabular-nums; }
 /* A changed file: its type, name, muted folder, then + and − in fixed columns; the whole row opens the code. */
 .details-file-list { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0; list-style: none; }
-.details-file-row { width: 100%; min-width: 0; height: 28px; display: grid; grid-template-columns: 16px auto minmax(0, 1fr) 34px 30px; align-items: center; column-gap: 8px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: 400 13px/18px var(--sans); text-align: left; }
+.details-file-row { width: 100%; min-width: 0; height: 28px; display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: 400 13px/18px var(--sans); text-align: left; }
 button.details-file-row { cursor: pointer; }
 button.details-file-row:hover { background: rgba(255, 255, 255, 0.05); color: var(--text-primary); }
 button.details-file-row:focus-visible { outline: 2px solid var(--focus-border); outline-offset: -2px; }
 .details-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.details-file-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: 12px; }
-.details-file-row .details-additions, .details-file-row .details-deletions { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.details-file-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.details-file-row .details-file-counts { font-size: 12px; justify-content: flex-end; }
 /* One column as wide as Details, so a long step is cut instead of widening the list. */
 .context-drawer .agent-activity-list { grid-template-columns: minmax(0, 1fr); padding: 0; margin: 0; gap: 0; }
 .context-drawer .agent-activity-list li { display: flex; align-items: flex-start; gap: 9px; padding: 5px 10px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
