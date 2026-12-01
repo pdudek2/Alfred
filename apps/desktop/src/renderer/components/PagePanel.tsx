@@ -31,7 +31,8 @@ const TYPE_MARKS: Record<string, [string, string]> = {
   json: ["{}", "#9AA0A6"], md: ["MD", "#9AA0A6"],
 };
 
-function TabMark({ tab }: { tab: PanelTab }) {
+/** A file's type as the panel's tabs and Details' Changed files show it. */
+export function TabMark({ tab }: { tab: PanelTab }) {
   if (tab.view === "file") return PDF_PATH.test(tab.path) ? <FileText aria-hidden="true" size={13} /> : <ImageIcon aria-hidden="true" size={13} />;
   const mark = TYPE_MARKS[tab.path.split(".").at(-1)?.toLowerCase() ?? ""];
   if (tab.view === "page" || !mark) return <span className="page-panel-mark" aria-hidden="true">{tab.view === "page" ? "<>" : ""}</span>;
@@ -110,7 +111,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs,
           })}
         </div>
         {shown?.url != null && <span className="page-panel-age">{updatedLabel(shown.modifiedAt, now)}</span>}
-        {active.view !== "page" && (
+        {active.view === "file" && (
           <button
             type="button"
             className="page-panel-icon"
@@ -136,7 +137,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs,
       {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}
       {active.view === "code" && (
         <div className="page-panel-body">
-          <CodeView file={active} folder={folder} version={codeChange ? `${codeChange.additions}\n${codeChange.deletions}` : ""} />
+          <CodeView file={active} folder={folder} change={codeChange} onPastePath={onPastePath} />
         </div>
       )}
       {page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}

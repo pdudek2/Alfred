@@ -7,6 +7,7 @@ import { sessionAgeLabel } from "../session-time";
 import { normalizeSessionTitle, titleFromPrompt } from "../../shared/session-title";
 import { pathMatchesWorkspace, sessionFolder, workTreeFolderLabel } from "../workspace-path-matching";
 import { DetailsPages } from "./DetailsPages";
+import { TabMark } from "./PagePanel";
 import { SessionStatusGlyph, type SessionStatusGlyphKind } from "./SessionStatusGlyph";
 import { externalTerminalLabel } from "./WorkspaceActionsMenu";
 
@@ -297,29 +298,32 @@ export function AgentTimelinePanel({
         {session.changedFiles && session.changedFiles.length > 0 && (
           <section className="details-section" aria-label="Changed files">
             <header className="details-section-heading"><h2>Changed files</h2></header>
-            <ul className="agent-activity-list">
-              {session.changedFiles.map((file) => (
-                <li key={file.path}>
-                  {onOpenCode ? (
-                    <button
-                      className="details-activity-text"
-                      type="button"
-                      title={file.path.startsWith(`${sessionFolder(session)}/`) ? file.path.slice(sessionFolder(session).length + 1) : file.path}
-                      onClick={() => onOpenCode(file.path)}
-                    >
-                      <span className="details-activity-sentence">{file.path.split("/").at(-1)}</span>
-                    </button>
-                  ) : (
-                    <span className="details-activity-text" title={file.path}>
-                      <span className="details-activity-sentence">{file.path.split("/").at(-1)}</span>
-                    </span>
-                  )}
-                  <span className="details-file-counts">
-                    <span className="details-additions">+{file.additions}</span>
-                    <span className="details-deletions">−{file.deletions}</span>
-                  </span>
-                </li>
-              ))}
+            <ul className="details-file-list">
+              {session.changedFiles.map((file) => {
+                // macOS names temp folders both /var/… and /private/var/….
+                const [inside, root] = [file.path, folder].map((item) => item.replace(/^\/private\//, "/"));
+                const relative = inside!.startsWith(`${root}/`) ? inside!.slice(root!.length + 1) : file.path;
+                const name = relative.split("/").at(-1);
+                const parent = relative.split("/").slice(0, -1).join("/");
+                const row = (
+                  <>
+                    <TabMark tab={{ view: "code", path: file.path, cwd: folder }} />
+                    <span className="details-file-name">{name}</span>
+                    <span className="details-file-folder">{parent}</span>
+                    <span className="details-additions">{file.additions > 0 ? `+${file.additions}` : ""}</span>
+                    <span className="details-deletions">{file.deletions > 0 ? `−${file.deletions}` : ""}</span>
+                  </>
+                );
+                return (
+                  <li key={file.path}>
+                    {onOpenCode ? (
+                      <button className="details-file-row" type="button" title={relative} onClick={() => onOpenCode(file.path)}>{row}</button>
+                    ) : (
+                      <span className="details-file-row" title={relative}>{row}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

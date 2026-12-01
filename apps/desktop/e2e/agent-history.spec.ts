@@ -81,7 +81,8 @@ test("builds a hooked agent's history from its hooks and ignores the old screen 
   ].map((record) => `${JSON.stringify(record)}\n`).join(""));
   await hook("Stop", { last_assistant_message: "Fixed the build.", transcript_path: transcript });
   const changedFiles = page.getByRole("complementary", { name: "Details" }).getByRole("region", { name: "Changed files" });
-  await expect(changedFiles.getByRole("listitem")).toHaveText(["app.tsx+2−1", "new.ts+1−0"]);
+  // Type, name, folder, then the counts; a count of nothing is left out.
+  await expect(changedFiles.getByRole("listitem")).toHaveText(["TSapp.tsx/repo/src+2−1", "TSnew.ts/repo/src+1"]);
   await expect(changedFiles.getByTitle("/repo/src/app.tsx")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("agent-history-1440x900.png") });
 });
