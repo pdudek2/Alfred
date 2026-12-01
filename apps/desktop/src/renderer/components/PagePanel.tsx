@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, RotateCw, X } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
-import { fileName, tabKey, type PanelTab } from "../page-panel-state";
+import { fileName, filePathOf, tabKey, type PanelTab } from "../page-panel-state";
 import { PAGE_CSP, PDF_PATH } from "../../shared/workspace-ipc";
 import { CodeView } from "./CodeView";
 import { FileView } from "./FileView";
@@ -39,17 +39,13 @@ export function TabMark({ tab }: { tab: PanelTab }) {
   return <span className="page-panel-mark" aria-hidden="true" style={{ color: mark[1] }}>{mark[0]}</span>;
 }
 
-function resolved(tab: PanelTab): string {
-  return tab.path.startsWith("/") ? tab.path : `${tab.cwd}/${tab.path}`;
-}
-
 /**
  * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
 export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
   const [content, setContent] = useState<PageContent | null>(null);
-  const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => resolved({ ...tab, path: item.path }) === resolved(tab));
+  const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
   const page = active.view === "page" ? change(active) ?? null : null;
 
   // An edit changes the counts, so the page is opened again at a new URL; the old one stays until the new one arrives.

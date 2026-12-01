@@ -39,8 +39,13 @@ function pageEdit(page: TerminalFileChange): string {
 
 /** Codex may name a file relative to the session's folder; one file is one tab however it was named. */
 export function tabKey(tab: PanelTab): string {
-  const absolute = tab.path.startsWith("/") || tab.path.startsWith("~/");
-  return `${tab.view}\n${absolute ? tab.path : `${tab.cwd.replace(/\/+$/, "")}/${tab.path}`}`;
+  return `${tab.view}\n${filePathOf(tab)}`;
+}
+
+/** A tab's file as one absolute path; macOS names temp folders both /var/… and /private/var/…. */
+export function filePathOf(file: PanelFile): string {
+  const absolute = file.path.startsWith("/") || file.path.startsWith("~/");
+  return (absolute ? file.path : `${file.cwd.replace(/\/+$/, "")}/${file.path}`).replace(/^\/private\//, "/");
 }
 
 /**
