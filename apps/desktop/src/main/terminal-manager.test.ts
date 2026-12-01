@@ -3313,7 +3313,7 @@ describe("terminal-manager IPC", () => {
         // Claude Code writes the edit after the hook that reported it; no hook follows until its next tool.
         await fs.appendFile(transcriptPath, `${JSON.stringify({ toolUseResult: { type: "create", filePath: "/repo/out/chart.html", content: "<p>", structuredPatch: [] } })}\n`);
         await vi.waitFor(() => expect(sentEvents.map((event) => (event.payload as Record<string, unknown>).changedFiles))
-          .toContainEqual([{ path: "/repo/out/chart.html", additions: 1, deletions: 0 }]));
+          .toContainEqual([{ path: "/repo/out/chart.html", additions: 1, deletions: 0, added: true }]));
       });
 
       it("reads a Codex conversation's latest name from its index", async () => {
