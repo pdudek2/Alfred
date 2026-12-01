@@ -298,6 +298,33 @@ describe("workspace-path", () => {
     await expect(workspaceFileMarks({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
   });
 
+  it("runs git only at the registered root, with repository commands off", async () => {
+    const root = path.join(temporaryDirectory, "repo");
+    const nested = path.join(root, "vendor", "lib");
+    const marker = path.join(temporaryDirectory, "ran");
+    await fs.mkdir(nested, { recursive: true });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    git(root, "init", "-q");
+    await fs.writeFile(path.join(root, "a.ts"), "a\n");
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "start");
+    await fs.writeFile(path.join(root, "a.ts"), "b\n");
+    git(nested, "init", "-q");
+    // Both repositories name a command for git to run on status; neither may run.
+    const command = `touch '${marker.split(path.sep).join("/")}'`;
+    git(nested, "config", "core.fsmonitor", command);
+    git(root, "config", "core.fsmonitor", command);
+
+    await expect(workspaceFileMarks({ path: nested }, { allowedRoots: [root] })).resolves.toEqual({ ok: true, marks: {} });
+    await expect(workspaceFileMarks({ path: root }, { allowedRoots: [root] })).resolves.toEqual({
+      ok: true,
+      marks: { "a.ts": "M", "vendor/": "U" },
+    });
+    await expect(fs.access(marker)).rejects.toThrow();
+    // A registered folder that is only part of a repository has no marks.
+    await expect(workspaceFileMarks({ path: path.join(root, "vendor") }, { allowedRoots: [path.join(root, "vendor")] })).resolves.toEqual({ ok: true, marks: {} });
+  });
+
   it("parses git status records, skipping a rename's old path", () => {
     expect(parseGitStatus(" M a.ts\0A  b.ts\0R  c.ts\0old.ts\0?? d/\0!! dist/\0AM e.ts\0 D f.ts\0")).toEqual({
       "a.ts": "M",

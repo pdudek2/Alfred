@@ -166,18 +166,31 @@ export async function listWorkspaceDir(
   }
 }
 
-/** Git's marks for the files under a folder; a folder outside any repository has none. */
+// Repository config can name commands git runs (fsmonitor, hooks); none of it is trusted here.
+const HARDENED_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.bareRepository=explicit", "-c", "core.untrackedCache=false"];
+
+/**
+ * Git's marks for the files under a folder. Git runs only at the registered root holding the folder, never at a folder
+ * the renderer names, so a repository nested inside a project cannot run its config; a root that is not its own
+ * repository's top level has no marks.
+ */
 export async function workspaceFileMarks(request: unknown, { allowedRoots }: { allowedRoots: string[] }): Promise<WorkspaceFileMarksResult> {
   const allowed = await allowedFolder(request, allowedRoots);
   if (!allowed.ok) return allowed;
+  const roots = await Promise.all(allowedRoots.map((root) => canonicalWorkspacePath(root)));
+  const root = roots
+    .filter((item) => allowed.folder === item || allowed.folder.startsWith(`${item}${path.sep}`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!root) return { ok: true, marks: {} };
+  const git = (args: string[]) => execFileAsync("git", [...HARDENED_GIT, "-C", root, ...args], {
+    timeout: GIT_STATUS_TIMEOUT_MS,
+    maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: path.dirname(root) },
+  });
   try {
-    const { stdout: top } = await execFileAsync("git", ["-C", allowed.folder, "rev-parse", "--show-toplevel"], { timeout: GIT_STATUS_TIMEOUT_MS });
-    const root = await fs.realpath(top.trim());
-    const { stdout } = await execFileAsync(
-      "git",
-      ["-C", root, "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal"],
-      { timeout: GIT_STATUS_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 },
-    );
+    const { stdout: top } = await git(["rev-parse", "--show-toplevel"]);
+    if (await fs.realpath(top.trim()) !== root) return { ok: true, marks: {} };
+    const { stdout } = await git(["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal"]);
     const marks: Record<string, WorkspaceFileMark> = {};
     for (const [file, mark] of Object.entries(parseGitStatus(stdout))) {
       const relative = path.relative(allowed.folder, path.join(root, file));
