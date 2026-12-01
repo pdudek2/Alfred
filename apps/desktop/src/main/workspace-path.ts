@@ -166,7 +166,7 @@ export async function listWorkspaceDir(
   }
 }
 
-// Repository config can name commands git runs (fsmonitor, hooks); none of it is trusted here.
+// Only the root's own config is trusted, as in the user's terminal; nested repos never run.
 const HARDENED_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.bareRepository=explicit", "-c", "core.untrackedCache=false"];
 
 /**
@@ -190,7 +190,7 @@ export async function workspaceFileMarks(request: unknown, { allowedRoots }: { a
   try {
     const { stdout: top } = await git(["rev-parse", "--show-toplevel"]);
     if (await fs.realpath(top.trim()) !== root) return { ok: true, marks: {} };
-    const { stdout } = await git(["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal"]);
+    const { stdout } = await git(["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal", "--ignore-submodules=all"]);
     const marks: Record<string, WorkspaceFileMark> = {};
     for (const [file, mark] of Object.entries(parseGitStatus(stdout))) {
       const relative = path.relative(allowed.folder, path.join(root, file));
