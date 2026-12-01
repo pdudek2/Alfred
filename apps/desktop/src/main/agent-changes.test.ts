@@ -31,9 +31,9 @@ describe("tallyTranscriptChanges", () => {
 
     const tally = await tallyTranscriptChanges(transcript);
     expect(tally).toMatchObject({ additions: 4, deletions: 2 });
-    // The file edited last comes last.
+    // The file edited last comes last; a file the agent created is marked added.
     expect(changedFiles(tally)).toEqual([
-      { path: "/repo/b.md", additions: 2, deletions: 0 },
+      { path: "/repo/b.md", additions: 2, deletions: 0, added: true },
       { path: "/repo/a.ts", additions: 2, deletions: 2 },
     ]);
   });
@@ -51,9 +51,9 @@ describe("tallyTranscriptChanges", () => {
     // A file named like an object's prototype is only a name.
     expect(changedFiles(tally)).toEqual([
       { path: "a.ts", additions: 1, deletions: 1 },
-      { path: "b.md", additions: 2, deletions: 0 },
+      { path: "b.md", additions: 2, deletions: 0, added: true },
       { path: "c.md", additions: 0, deletions: 1 },
-      { path: "__proto__", additions: 1, deletions: 0 },
+      { path: "__proto__", additions: 1, deletions: 0, added: true },
     ]);
     expect(({} as { additions?: number }).additions).toBeUndefined();
   });
