@@ -1,8 +1,15 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import {
   ATTACHABLE_IMAGE_PATH,
+  compareDirEntries,
+  type WorkspaceDirEntry,
+  type WorkspaceFileMark,
+  type WorkspaceFileMarksResult,
+  type WorkspaceListDirResult,
   PDF_PATH,
   PAGE_PATH,
   type WorkspaceReadTextFileResult,
@@ -117,6 +124,84 @@ export async function readWorkspaceTextFile(
   } finally {
     await handle?.close();
   }
+}
+
+const DIR_ENTRIES_MAX = 2000;
+const GIT_STATUS_TIMEOUT_MS = 3000;
+const execFileAsync = promisify(execFile);
+
+/** The registered folder a tree request names, canonical, or why it is refused. */
+async function allowedFolder(request: unknown, allowedRoots: string[]): Promise<{ ok: true; folder: string } | { ok: false; error: string }> {
+  const { path: rawPath, cwd } = typeof request === "object" && request !== null ? request as Record<string, unknown> : {};
+  const base = typeof cwd === "string" && path.isAbsolute(cwd) ? cwd : undefined;
+  if (typeof rawPath !== "string" || !rawPath.trim() || (!path.isAbsolute(rawPath) && !rawPath.startsWith("~/") && !base)) {
+    return { ok: false, error: "Invalid folder path." };
+  }
+  let folder: string;
+  try {
+    folder = await fs.realpath(resolveWorkspacePath(rawPath, base));
+  } catch {
+    return { ok: false, error: "Folder does not exist." };
+  }
+  if (!await isAllowedWorkspacePath(folder, allowedRoots)) return { ok: false, error: "Folder is outside registered projects." };
+  return { ok: true, folder };
+}
+
+/** One folder of the file tree. A symlink is a leaf, so the tree never walks out of the project through it. */
+export async function listWorkspaceDir(
+  request: unknown,
+  { allowedRoots, maxEntries = DIR_ENTRIES_MAX }: { allowedRoots: string[]; maxEntries?: number },
+): Promise<WorkspaceListDirResult> {
+  const allowed = await allowedFolder(request, allowedRoots);
+  if (!allowed.ok) return allowed;
+  try {
+    const dirents = await fs.readdir(allowed.folder, { withFileTypes: true });
+    const entries: WorkspaceDirEntry[] = dirents
+      .filter((dirent) => dirent.name !== ".git")
+      .map((dirent) => ({ name: dirent.name, kind: dirent.isDirectory() ? "dir" as const : "file" as const }))
+      .sort(compareDirEntries);
+    return { ok: true, entries: entries.slice(0, maxEntries), truncated: entries.length > maxEntries };
+  } catch {
+    return { ok: false, error: "Not a folder." };
+  }
+}
+
+/** Git's marks for the files under a folder; a folder outside any repository has none. */
+export async function workspaceFileMarks(request: unknown, { allowedRoots }: { allowedRoots: string[] }): Promise<WorkspaceFileMarksResult> {
+  const allowed = await allowedFolder(request, allowedRoots);
+  if (!allowed.ok) return allowed;
+  try {
+    const { stdout: top } = await execFileAsync("git", ["-C", allowed.folder, "rev-parse", "--show-toplevel"], { timeout: GIT_STATUS_TIMEOUT_MS });
+    const root = await fs.realpath(top.trim());
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-C", root, "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal"],
+      { timeout: GIT_STATUS_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 },
+    );
+    const marks: Record<string, WorkspaceFileMark> = {};
+    for (const [file, mark] of Object.entries(parseGitStatus(stdout))) {
+      const relative = path.relative(allowed.folder, path.join(root, file));
+      if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) marks[relative.split(path.sep).join("/") + (file.endsWith("/") ? "/" : "")] = mark;
+    }
+    return { ok: true, marks };
+  } catch {
+    return { ok: true, marks: {} };
+  }
+}
+
+/** `git status --porcelain=v1 -z` by path relative to the repository: a rename's old path is skipped. */
+export function parseGitStatus(output: string): Record<string, WorkspaceFileMark> {
+  const marks: Record<string, WorkspaceFileMark> = {};
+  const fields = output.split("\0");
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index]!;
+    if (field.length < 4) continue;
+    const code = field.slice(0, 2);
+    const file = field.slice(3);
+    if (code[0] === "R" || code[0] === "C") index += 1;
+    marks[file] = code === "??" ? "U" : code === "!!" ? "I" : code.includes("A") ? "A" : "M";
+  }
+  return marks;
 }
 
 function normalizeRevealPathRequest(
