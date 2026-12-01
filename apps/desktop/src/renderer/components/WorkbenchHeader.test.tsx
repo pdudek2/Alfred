@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionTile } from "../session-state";
@@ -33,7 +33,7 @@ const baseProps = {
   shortcutModifier: "Cmd",
   onOpenCommandPalette: vi.fn(),
   onTogglePreview: vi.fn(),
-  filesAvailable: false,
+  openFiles: null,
   filesOpen: false,
   onToggleFiles: vi.fn(),
   needsYouCount: 0,
@@ -63,6 +63,18 @@ describe("WorkbenchHeader", () => {
     renderHeader({ selectedSession: null, previewAvailable: false });
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^Alfred$/);
     expect(screen.queryByRole("tablist", { name: "Session view" })).not.toBeInTheDocument();
+  });
+
+  it("names the open file the toggle shows or brings back, and how many more are open", () => {
+    const onToggleFiles = vi.fn();
+    const { rerender } = renderHeader({ openFiles: { active: { view: "code", path: "/p/src/CodeView.tsx", cwd: "/p" }, more: 2 }, filesOpen: true, onToggleFiles });
+    const toggle = screen.getByRole("button", { name: "Hide open files, CodeView.tsx and 2 more" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).toHaveTextContent("TSCodeView.tsx+2");
+    fireEvent.click(toggle);
+    expect(onToggleFiles).toHaveBeenCalledOnce();
+    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} openFiles={{ active: { view: "code", path: "/p/a.css", cwd: "/p" }, more: 0 }} filesOpen={false} />);
+    expect(screen.getByRole("button", { name: "Show open files, a.css" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("shows History outside the deck without leaking the selected session", () => {

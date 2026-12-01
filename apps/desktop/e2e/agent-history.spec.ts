@@ -2,7 +2,7 @@ import { appendFile, readdir, readFile, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { expect, test } from "./support/electron-app";
-import { treeRow, openNewSession } from "./support/work-layout";
+import { treeRow, openNewSession, showDetailsTab } from "./support/work-layout";
 
 test("builds a hooked agent's history from its hooks and ignores the old screen it redraws", async ({ harness }, testInfo) => {
   const { app, page, paths } = harness;
@@ -40,6 +40,7 @@ test("builds a hooked agent's history from its hooks and ignores the old screen 
   await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: "/repo/src/app.tsx", old_string: "a", new_string: "b" } });
   await hook("Stop", { last_assistant_message: "Fixed the build." });
 
+  await showDetailsTab(page);
   const activity = page.getByRole("complementary", { name: "Tools" }).getByRole("region", { name: "Activity" });
   await expect(activity).not.toContainText("Run tests");
   await activity.getByRole("button", { name: "Show 2 tool calls" }).click();

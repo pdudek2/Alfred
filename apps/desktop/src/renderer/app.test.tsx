@@ -754,10 +754,19 @@ function detailsOpen(): boolean {
   return screen.getByTestId("context-column").classList.contains("open");
 }
 
+// The Tools column opens on Files; Details is its third tab.
+function showDetailsTab(): void {
+  const tab = within(screen.getByTestId("context-column")).queryByRole("tab", { name: "Details" });
+  if (tab && tab.getAttribute("aria-selected") !== "true") fireEvent.click(tab);
+}
+
 async function selectSurface(user: ReturnType<typeof userEvent.setup>, label: keyof typeof SURFACE_BUTTONS) {
   if (label === "Details") {
-    // Details starts open in the side column; Command I brings it back after you close it.
+    // Tools starts open in the side column; Command I brings it back after you close it.
     if (!detailsOpen()) await user.keyboard("{Meta>}i{/Meta}");
+    // The Files tab reads its folder as it opens; let that land before switching away.
+    await act(async () => {});
+    showDetailsTab();
     return;
   }
   await user.click(screen.getByRole("button", { name: SURFACE_BUTTONS[label] }));
@@ -1546,6 +1555,7 @@ describe("App integration", () => {
         "location",
       );
     });
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Scratch API worker");
     expect(setWorkspaceViewState).toHaveBeenLastCalledWith({
       workspaceId: "CLIENT",
@@ -1999,7 +2009,7 @@ describe("App integration", () => {
     const previous = screen.getByRole("button", { name: "Open command palette" });
     previous.focus();
     fireEvent.keyDown(previous, { key: "i", metaKey: true });
-    const heading = screen.getByRole("tab", { name: "Details" });
+    const heading = screen.getByRole("tab", { name: "Files" });
     await waitFor(() => expect(heading).toHaveFocus());
     fireEvent.keyDown(heading, { key: "i", metaKey: true });
     expect(screen.getByTestId("context-column")).toHaveClass("closed");
@@ -2015,7 +2025,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("context-column")).toHaveClass("closed");
     fireEvent.keyDown(window, { key: "i", metaKey: true });
     expect(screen.getByTestId("context-column")).toHaveClass("open");
-    const heading = screen.getByRole("tab", { name: "Details" });
+    const heading = screen.getByRole("tab", { name: "Files" });
     await waitFor(() => expect(heading).toHaveFocus());
     terminalFocusSessionIds.length = 0;
     fireEvent.keyDown(heading, { key: "i", metaKey: true });
@@ -2561,6 +2571,7 @@ describe("App integration", () => {
     expect(visibleTiles).toHaveLength(1);
     expect(visibleTiles[0]).toHaveAttribute("data-session-id", "two");
     expect(screen.queryByRole("tablist", { name: "History" })).not.toBeInTheDocument();
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · two");
     expect(screen.getAllByTestId("xterm-host")[0]).toBe(firstHost);
     expect(terminalDisposeCalls).toHaveLength(0);
@@ -2593,6 +2604,7 @@ describe("App integration", () => {
     // Typing in the pinned terminal leaves the focus, the breadcrumb and Details on the focused session.
     fireEvent.focusIn(within(pinned).getByTestId("xterm-host"));
     expect(breadcrumb).toHaveTextContent("Codex · one");
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · one");
 
     await user.click(within(pinned).getByRole("button", { name: "Unpin Codex · two" }));
@@ -2815,6 +2827,7 @@ describe("App integration", () => {
     expect(await screen.findByRole("article", { name: /Manual · failed/i })).toBeInTheDocument();
     const drawer = screen.getByTestId("context-drawer");
     expect(drawer).toHaveAttribute("aria-hidden", "false");
+    showDetailsTab();
     expect(within(drawer).getByLabelText("Agent activity")).toHaveTextContent("Manual · failed");
 
     await closeDetails(user);
@@ -3128,6 +3141,7 @@ describe("App integration", () => {
     });
 
     await selectSurface(user, "Details");
+    showDetailsTab();
     await waitFor(() => {
       expect(within(screen.getByRole("region", { name: "Activity" })).getAllByRole("listitem")).toHaveLength(1);
     });
@@ -3190,6 +3204,7 @@ describe("App integration", () => {
     });
 
     await selectSurface(user, "Details");
+    showDetailsTab();
     const activity = await screen.findByRole("region", { name: "Activity" });
     await user.click(within(activity).getByRole("button", { name: "Show 40 tool calls" }));
 
@@ -5612,6 +5627,7 @@ describe("App integration", () => {
 
     await screen.findByRole("article", { name: "Codex · codex-1" });
     await selectSurface(user, "Details");
+showDetailsTab();
 
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · codex-1");
     // A session that has done nothing yet lists no activity.
@@ -5680,6 +5696,7 @@ describe("App integration", () => {
 
     await userEvent.click(within(railSessions())
       .getByRole("button", { name: /^zsh 2(?! \d)(?! ·)/ }));
+showDetailsTab();
 
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("zsh 2");
     expect(screen.queryByRole("article", { name: /(?<!\/)zsh(?! \d)(?! ·)/i })).not.toBeInTheDocument();
@@ -5768,6 +5785,7 @@ describe("App integration", () => {
     expect(newSession).toHaveStyle({ gridColumn: "", gridRow: "" });
     expect(screen.queryByRole("article", { name: /(?<!\/)zsh(?! \d)(?! ·)/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("article", { name: /(?<!\/)zsh 2(?! \d)(?! ·)/i })).not.toBeInTheDocument();
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex");
     expect(setWorkspaceViewState).toHaveBeenLastCalledWith({
       workspaceId: "A",
@@ -5849,6 +5867,7 @@ describe("App integration", () => {
 
     expect(drawerTile("manual-1")).not.toBeNull();
     expect(screen.getByRole("tab", { name: /zsh/ })).toHaveAttribute("aria-selected", "true");
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · codex-1");
 
     fireEvent.keyDown(window, { key: "[", code: "BracketLeft", metaKey: true, shiftKey: true });
@@ -6100,6 +6119,7 @@ describe("App integration", () => {
       "aria-current",
       "location",
     );
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · review");
 
     await user.click(screen.getByRole("button", { name: /Alfred project/i }));
@@ -6143,6 +6163,7 @@ describe("App integration", () => {
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
     const popover = screen.getByRole("dialog", { name: "Needs you" });
     await user.click(within(popover).getByRole("button", { name: "Open Codex · review in Alfred" }));
+showDetailsTab();
 
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · review");
   });
@@ -6218,6 +6239,7 @@ describe("App integration", () => {
     await user.click(within(popover).getByRole("button", { name: "Open Codex MCP in Alfred" }));
 
     expect(screen.queryByRole("dialog", { name: "Needs you" })).not.toBeInTheDocument();
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex MCP");
   });
 
@@ -6307,6 +6329,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("desk-runtime-surface")).not.toHaveAttribute("aria-hidden", "true");
     expect(screen.getByTestId("xterm-host")).toBe(terminalHost);
     expect(terminalFocus).toHaveBeenCalledOnce();
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Waiting agent");
     expect(createTerminal).not.toHaveBeenCalled();
     expect(writeTerminal).not.toHaveBeenCalled();
@@ -7182,6 +7205,7 @@ describe("App integration", () => {
 
     await screen.findByRole("article", { name: /(?<!\/)Codex(?! \d)(?! ·)/i });
     await selectSurface(user, "Details");
+showDetailsTab();
 
     const pulse = screen.getByRole("region", { name: "Activity" });
     expect(pulse.querySelector("details")).toBeNull();
@@ -7224,6 +7248,7 @@ describe("App integration", () => {
 
     await screen.findByRole("article", { name: /(?<!\/)Codex(?! \d)(?! ·)/i });
     await selectSurface(user, "Details");
+    showDetailsTab();
     await user.click(
       screen.getByRole("button", { name: "Reveal edited: apps/desktop/src/renderer/app.tsx" }),
     );
@@ -7255,6 +7280,7 @@ describe("App integration", () => {
 
     expect(await screen.findByRole("article", { name: /Manual · alpha/i })).toBeInTheDocument();
     await selectSurface(userEvent.setup(), "Details");
+    showDetailsTab();
     const inspector = screen.getByRole("complementary", { name: "Agent activity" });
     expect(within(inspector).getByText("Manual · alpha")).toBeInTheDocument();
     expect(
@@ -7287,6 +7313,7 @@ describe("App integration", () => {
 
     await screen.findByRole("article", { name: /(?<!\/)Codex(?! \d)(?! ·)/i });
     await selectSurface(user, "Details");
+    showDetailsTab();
     await user.click(screen.getByRole("button", { name: "Open in Ghostty for Codex" }));
 
     expect(openExternalTerminal).toHaveBeenCalledWith({ cwd: "/Users/sample/Desktop/Alfred" });
@@ -7301,6 +7328,7 @@ describe("App integration", () => {
 
     await screen.findByRole("article", { name: /Codex · context-reveal/i });
     await selectSurface(user, "Details");
+    showDetailsTab();
     const revealButton = screen.getByRole("button", { name: "Show in Finder for Codex · context-reveal" });
     await user.click(revealButton);
 
@@ -7328,6 +7356,7 @@ describe("App integration", () => {
 
     await screen.findByRole("article", { name: /Codex · context-terminal/i });
     await selectSurface(user, "Details");
+    showDetailsTab();
     const terminalButton = screen.getByRole(
       "button",
       { name: "Open in Ghostty for Codex · context-terminal" },
@@ -7516,6 +7545,7 @@ describe("App integration", () => {
     render(<App />);
 
     expect(await screen.findByRole("article", { name: "Codex · two" })).not.toHaveAttribute("aria-hidden");
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · two");
   });
 
@@ -7778,6 +7808,7 @@ describe("App integration", () => {
 
     expect(screen.getAllByTestId("terminal-tile")).toHaveLength(1);
     await selectSurface(user, "Details");
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · codex-1");
 
     await waitFor(() => {
@@ -7880,6 +7911,7 @@ describe("App integration", () => {
     await openPlan(user);
     expect(await screen.findByRole("listitem", { name: /Draft Interleaved task/i })).toBeInTheDocument();
     await selectSurface(user, "Details");
+    showDetailsTab();
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Asked: Keep this queued runtime activity.");
   });
 

@@ -1,4 +1,6 @@
-import { AppWindow, ChevronRight, Files, Search } from "lucide-react";
+import { AppWindow, ChevronRight, Search } from "lucide-react";
+import { fileName, type PanelTab } from "../page-panel-state";
+import { TabMark } from "./PagePanel";
 import type { Ref } from "react";
 import type { HistorySelection } from "../history-presentation";
 import type { SessionTile } from "../session-state";
@@ -21,8 +23,8 @@ export type WorkbenchHeaderProps = {
   now: number;
   previewAvailable: boolean;
   previewOpen: boolean;
-  /** The focused session has tabs beside its terminal (pages, files, code). */
-  filesAvailable: boolean;
+  /** The tab the panel beside the terminal shows or would bring back, and how many more are open; null with none. */
+  openFiles: { active: PanelTab; more: number } | null;
   filesOpen: boolean;
   projectDetail: string;
   projectLabel: string;
@@ -46,7 +48,7 @@ export function WorkbenchHeader({
   now,
   previewAvailable,
   previewOpen,
-  filesAvailable,
+  openFiles,
   filesOpen,
   projectDetail,
   projectLabel,
@@ -92,20 +94,25 @@ export function WorkbenchHeader({
       </nav>
       {onDeck && <div className="workbench-session-meta" ref={sessionMetaRef} />}
       <div className="workbench-actions">
-        {onDeck && (previewAvailable || filesAvailable) && (
+        {onDeck && (previewAvailable || openFiles) && (
           <>
-            {filesAvailable && (
-              <button
-                type="button"
-                className="workbench-preview-toggle"
-                aria-pressed={filesOpen}
-                title={filesOpen ? "Hide files" : "Show files"}
-                onClick={onToggleFiles}
-              >
-                <Files aria-hidden="true" size={13} />
-                <span>Files</span>
-              </button>
-            )}
+            {openFiles && (() => {
+              const label = `${filesOpen ? "Hide" : "Show"} open files, ${fileName(openFiles.active.path)}${openFiles.more > 0 ? ` and ${openFiles.more} more` : ""}`;
+              return (
+                <button
+                  type="button"
+                  className="workbench-preview-toggle workbench-files-toggle"
+                  aria-pressed={filesOpen}
+                  aria-label={label}
+                  title={label}
+                  onClick={onToggleFiles}
+                >
+                  <TabMark tab={openFiles.active} />
+                  <span className="workbench-files-name">{fileName(openFiles.active.path)}</span>
+                  {openFiles.more > 0 && <span className="workbench-files-more">+{openFiles.more}</span>}
+                </button>
+              );
+            })()}
             {previewAvailable && (
               <button
                 type="button"

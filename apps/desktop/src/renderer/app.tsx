@@ -338,7 +338,7 @@ export function App() {
   const previewInColumn = activePreviewDockOpen && activeInspectedSession !== null;
   const columnOpen = pageInColumn || previewInColumn;
   const detailsVisible = !columnOpen && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
-  const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "details";
+  const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "files";
   // The tree highlights the tab the panel shows, or showed before Tools took its place.
   const panelFile = activeInspectedSession
     ? pagePanelView(activeInspectedSession.changedFiles, sessionFolder(activeInspectedSession), { ...pagePanelStates[activeInspectedSession.id], hidden: false }).active
@@ -2618,7 +2618,7 @@ export function App() {
             now={now}
             previewAvailable={previewVisible}
             previewOpen={activePreviewDockOpen}
-            filesAvailable={activeInspectedSession !== null && pageView.tabs.length > 0}
+            openFiles={panelFile && pageView.tabs.length > 0 ? { active: panelFile, more: pageView.tabs.length - 1 } : null}
             filesOpen={pageInColumn && !previewInColumn}
             onToggleFiles={handleToggleFiles}
             projectDetail={workspaceDetail(activeWorkspace)}

@@ -246,12 +246,14 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   // pages; a new page does not reopen them; a row does.
   await panel("focus.html").getByRole("tab", { name: "focus.html" }).press("Delete");
   await expect(panel("chart ł.html")).toBeVisible();
-  const filesButton = page.getByRole("button", { name: "Files", exact: true });
+  const filesButton = page.getByRole("button", { name: /open files, / });
+  await expect(filesButton).toHaveAccessibleName(/^Hide open files, chart ł\.html/);
   await expect(filesButton).toHaveAttribute("aria-pressed", "true");
   await filesButton.click();
   await expect(anyPanel).toHaveCount(0);
   await expect(filesButton).toHaveAttribute("aria-pressed", "false");
   await expect(details).toHaveClass(/open/);
+  await details.getByRole("tab", { name: "Details" }).click();
   const rows = details.getByRole("region", { name: "Pages" });
   await expect(rows.getByRole("button")).toHaveText(["focus.html", "chart ł.html"]);
   await record({ type: "create", filePath: path.join(project, "out", "gone.html"), content: "<p>gone</p>", structuredPatch: [] });

@@ -1191,6 +1191,17 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   color: var(--text-primary);
 }
 
+/* The open-files toggle names the file it shows or brings back. */
+.workbench-files-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workbench-files-more {
+  color: var(--text-muted);
+}
+
 /* Text tabs from the v4 canvas (side column, History): plain labels, the selected one brighter and medium. */
 .text-tabs {
   display: flex;
