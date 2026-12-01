@@ -86,8 +86,8 @@
 }
 
 .page-panel-tab-close {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -425,11 +425,46 @@
   color: #6E6E78;
 }
 
-.code-view-readonly {
+.code-view-meta {
   flex: none;
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding-left: 12px;
-  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.code-view-meta .details-additions,
+.code-view-meta .details-deletions {
+  font-size: 12px;
+}
+
+.code-view-counts {
+  display: flex;
+  gap: 6px;
+}
+
+.code-view-action {
+  height: 24px;
+  padding: 0 6px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.code-view-action:hover {
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+.code-view-action:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
 }
 
 .code-view-editor {
@@ -442,9 +477,26 @@
   display: none;
 }
 
-.code-view-editor .cm-scroller {
-  scrollbar-width: thin;
-  scrollbar-color: var(--surface-control-hover) transparent;
+/* Thin thumbs that show only while the code is under the pointer, as macOS overlay scrollbars do. */
+.code-view-editor .cm-scroller::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+.code-view-editor .cm-scroller::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+  background-color: transparent;
+}
+
+.code-view-editor .cm-scroller:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.code-view-editor .cm-scroller::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .page-panel-tab:focus-visible {

@@ -1,5 +1,5 @@
-import { Compartment, EditorState } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
@@ -37,6 +37,38 @@ const theme = EditorView.theme({
   ".cm-button": { backgroundImage: "none", backgroundColor: "#1C1C20", border: "0", borderRadius: "6px", color: "#C9C9CF" },
 }, { dark: true });
 
+/** A wrapped line's further rows start under its code, two columns in from its own indent. */
+export function hangingIndent(lineText: string): number {
+  return /^[ \t]*/.exec(lineText)![0].replace(/\t/g, "  ").length + 2;
+}
+
+function hangingIndents(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to;) {
+      const line = view.state.doc.lineAt(pos);
+      const hang = hangingIndent(line.text);
+      // .cm-line keeps its own 6px left padding.
+      builder.add(line.from, line.from, Decoration.line({ attributes: { style: `padding-left: calc(${hang}ch + 6px); text-indent: -${hang}ch` } }));
+      pos = line.to + 1;
+    }
+  }
+  return builder.finish();
+}
+
+const wrapWithHangingIndent = [
+  EditorView.lineWrapping,
+  ViewPlugin.fromClass(class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = hangingIndents(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) this.decorations = hangingIndents(update.view);
+    }
+  }, { decorations: (plugin) => plugin.decorations }),
+];
+
 /** A read-only view of one file; its language loads by file name. */
 export function createCodeEditor(parent: HTMLElement, filePath: string, text: string): CodeEditor {
   const language = new Compartment();
@@ -50,6 +82,7 @@ export function createCodeEditor(parent: HTMLElement, filePath: string, text: st
         // An explicit tab stop: axe and screen readers do not count a contenteditable as one.
         EditorView.contentAttributes.of({ "aria-label": `Code of ${filePath.split("/").at(-1)}`, "aria-readonly": "true", tabindex: "0" }),
         lineNumbers(),
+        wrapWithHangingIndent,
         search({ top: true }),
         highlightSelectionMatches(),
         keymap.of(searchKeymap),

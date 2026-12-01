@@ -10,7 +10,14 @@ type Loaded = { key: string; text: string } | { key: string; error: string };
  * A text file read-only, in the terminal's font and colours. `version` changes when the agent edits the file; the
  * view then reads it again and keeps its scroll position. The editor loads on first use, in its own chunk.
  */
-export function CodeView({ file, folder, version }: { file: PanelFile; folder: string; version: string }) {
+export function CodeView({ file, folder, change, onPastePath }: {
+  file: PanelFile;
+  folder: string;
+  /** The agent's counts for this file; an edit changes them, so the view reads the file again. */
+  change: { additions: number; deletions: number } | undefined;
+  onPastePath: (path: string) => void;
+}) {
+  const version = change ? `${change.additions}\n${change.deletions}` : "";
   const key = `${file.cwd}\n${file.path}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +78,17 @@ export function CodeView({ file, folder, version }: { file: PanelFile; folder: s
             </span>
           ))}
         </span>
-        <span className="code-view-readonly">Read only</span>
+        <span className="code-view-meta">
+          {change && (change.additions > 0 || change.deletions > 0) && (
+            <span className="code-view-counts" aria-label={`${change.additions} added, ${change.deletions} removed`}>
+              {change.additions > 0 && <span className="details-additions">+{change.additions}</span>}
+              {change.deletions > 0 && <span className="details-deletions">−{change.deletions}</span>}
+            </span>
+          )}
+          <button type="button" className="code-view-action" title="Paste the file's path into the terminal" onClick={() => onPastePath(file.path)}>
+            Paste path
+          </button>
+        </span>
       </div>
       {error && <p className="page-panel-missing" role="status"><strong>{fileName(file.path)}</strong> {error}</p>}
       <div ref={hostRef} className="code-view-editor" data-testid="code-view" hidden={Boolean(error)} />
