@@ -118,7 +118,6 @@ import {
   clampPageWidth,
   clampRailWidth,
   DEFAULT_DRAWER_HEIGHT,
-  DEFAULT_PAGE_WIDTH,
   DEFAULT_RAIL_WIDTH,
   MAX_PAGE_WIDTH,
   MAX_RAIL_WIDTH,
@@ -196,7 +195,8 @@ export function App() {
   // Until the saved sessions are in, a new session could take one of their ids, and loading them would replace it.
   const workspacesReady = workspaceHydrationStatus.status === "ready";
   const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
-  const [pageWidth, setPageWidth] = useState(DEFAULT_PAGE_WIDTH);
+  // null until the user drags the panel: then it sizes itself in styles.css.
+  const [pageWidth, setPageWidth] = useState<number | null>(null);
   const [drawerHeight, setDrawerHeight] = useState(DEFAULT_DRAWER_HEIGHT);
   // Per project for this run: the drawer shown or hidden by you (else shown when it has shells) and its selected shell.
   const [drawerOpenByWorkspace, setDrawerOpenByWorkspace] = useState<Record<string, boolean>>({});
@@ -1380,10 +1380,11 @@ export function App() {
     return column.getBoundingClientRect().width + terminal.getBoundingClientRect().width - 420;
   }, []);
 
-  const handlePageWidthChange = useCallback((width: number) => {
+  const handlePageWidthChange = useCallback((width: number | null) => {
     setPageWidth(width);
     void getDesktopLayoutApi()?.setPageWidth(width);
   }, []);
+  const handlePageWidthReset = useCallback(() => handlePageWidthChange(null), [handlePageWidthChange]);
 
   // In the drawer ⌘W closes its shell; elsewhere the deck's focus.
   const handleCloseSelectedSession = useCallback(() => {
@@ -2349,7 +2350,7 @@ export function App() {
         const hydratedWorkspaceId = workspaceStateResult?.activeWorkspaceId ?? DEFAULT_WORKSPACE_ID;
         setRuntimeStatus(runtimeStatusResult);
         setRailWidth(clampRailWidth(layoutResult.railWidth));
-        setPageWidth(clampPageWidth(layoutResult.pageWidth));
+        setPageWidth(layoutResult.pageWidth === undefined ? null : clampPageWidth(layoutResult.pageWidth));
         setDrawerHeight(clampDrawerHeight(layoutResult.drawerHeight));
         const hydratedSelectedSessionIds = Object.fromEntries(
           Object.entries(layoutResult.viewStateByWorkspace).flatMap(([workspaceId, viewState]) =>
@@ -2535,7 +2536,7 @@ export function App() {
       </div>
       <section
         className={`desktop-frame ${shortcutModifier === "Cmd" ? "mac-frame" : ""}`}
-        style={{ "--rail-width": `${railWidth}px`, "--page-width": `${pageWidth}px`, "--drawer-height": `${drawerHeight}px` } as CSSProperties}
+        style={{ "--rail-width": `${railWidth}px`, ...(pageWidth === null ? {} : { "--page-width": `${pageWidth}px` }), "--drawer-height": `${drawerHeight}px` } as CSSProperties}
         aria-label="Alfred Agent Space desktop shell"
       >
         <ProjectNavigator
@@ -2888,9 +2889,10 @@ export function App() {
                 width={pageWidth}
                 min={MIN_PAGE_WIDTH}
                 max={MAX_PAGE_WIDTH}
-                initial={DEFAULT_PAGE_WIDTH}
+                initial={null}
                 room={pageColumnRoom}
                 onChange={handlePageWidthChange}
+                onReset={handlePageWidthReset}
               />
               {previewInColumn ? previewPanel : pagePanel}
             </div>

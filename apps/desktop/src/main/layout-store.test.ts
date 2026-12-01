@@ -14,6 +14,7 @@ import {
 } from "./layout-store.js";
 import { DESKTOP_STATE_VERSION, createPersistedDesktopStateStore } from "./persisted-desktop-state.js";
 import {
+  autoPageWidth,
   DEFAULT_PAGE_WIDTH,
   DEFAULT_RAIL_WIDTH,
   MAX_DRAWER_HEIGHT,
@@ -73,6 +74,13 @@ describe("layout-store", () => {
     await expect(getLayoutsSnapshot()).resolves.toMatchObject({ railWidth: 320 });
   });
 
+  it("sizes an undragged panel so the terminal keeps about 80 columns", () => {
+    expect(autoPageWidth(1446)).toBe(761);
+    expect(autoPageWidth(1176)).toBe(491);
+    expect(autoPageWidth(900)).toBe(MIN_PAGE_WIDTH);
+    expect(autoPageWidth(4000)).toBe(MAX_PAGE_WIDTH);
+  });
+
   it("keeps the page panel's width within its range across a restart", async () => {
     const filePath = await temporaryStateFile();
     configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
@@ -84,6 +92,8 @@ describe("layout-store", () => {
     await expect(getLayoutsSnapshot()).resolves.toMatchObject({ pageWidth: MIN_PAGE_WIDTH });
     await setPageWidthSnapshot(Number.NaN);
     await expect(getLayoutsSnapshot()).resolves.toMatchObject({ pageWidth: DEFAULT_PAGE_WIDTH });
+    await setPageWidthSnapshot(null);
+    await expect(getLayoutsSnapshot()).resolves.not.toHaveProperty("pageWidth");
 
     await setPageWidthSnapshot(812.4);
     await setDrawerHeightSnapshot(9000);

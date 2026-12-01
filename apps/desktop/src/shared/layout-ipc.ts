@@ -3,11 +3,18 @@ export const DEFAULT_RAIL_WIDTH = 264;
 /** Still leaves the terminal and Details their minimum widths at the smallest window. */
 export const MAX_RAIL_WIDTH = 392;
 
-/** Board A draws the page panel at this width; the user drags it between the limits below. */
+/** A stored panel width out of range falls back to this; the user drags it between the limits below. */
 export const DEFAULT_PAGE_WIDTH = 600;
 export const MIN_PAGE_WIDTH = 360;
 /** The grid still narrows the panel first, so the terminal keeps 420px in any window. */
 export const MAX_PAGE_WIDTH = 1400;
+/** Until the panel is dragged, the terminal keeps about 80 columns of Geist Mono 13 and the panel takes the rest. */
+export const TERMINAL_KEEPS_WIDTH = 685;
+
+/** The panel's width before the user drags it, in a work area (terminal plus panel) this wide; styles.css mirrors it. */
+export function autoPageWidth(workArea: number): number {
+  return Math.min(MAX_PAGE_WIDTH, Math.max(MIN_PAGE_WIDTH, Math.round(workArea - TERMINAL_KEEPS_WIDTH)));
+}
 
 /** The shell drawer under the deck, its tab row included; the deck keeps its own minimum when it is dragged up. */
 export const DEFAULT_DRAWER_HEIGHT = 250;
@@ -62,7 +69,8 @@ export type LayoutApi = {
   getLayouts(): Promise<WorkspaceLayoutsSnapshot>;
   setWorkspaceViewState(request: WorkspaceViewStateSetRequest): Promise<WorkspaceLayoutsSnapshot>;
   setRailWidth(width: number): Promise<void>;
-  setPageWidth(width: number): Promise<void>;
+  /** null forgets the dragged width, so the panel sizes itself again. */
+  setPageWidth(width: number | null): Promise<void>;
   setDrawerHeight(height: number): Promise<void>;
 };
 

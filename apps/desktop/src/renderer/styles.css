@@ -540,10 +540,11 @@ button {
   padding-bottom: 16px;
 }
 
-/* The panel beside the terminal takes Details' column at the width the user dragged it to, flush against the terminal
-   and the window edge; the terminal keeps 420px first. */
+/* The panel beside the terminal takes Details' column, flush against the terminal and the window edge. Until the user
+   drags it, the terminal keeps about 80 columns and the panel the rest (autoPageWidth in layout-ipc.ts); the terminal
+   keeps 420px first either way. */
 .workspace-layout.surface-work.page-visible {
-  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, 600px));
+  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, min(1400px, max(360px, 100% - 685px))));
 }
 
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */

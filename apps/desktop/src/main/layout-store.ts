@@ -53,9 +53,9 @@ export async function setRailWidthSnapshot(width: unknown): Promise<void> {
 }
 
 export async function setPageWidthSnapshot(width: unknown): Promise<void> {
-  const next = clampPageWidth(width);
+  const next = width === null ? undefined : clampPageWidth(width);
   if (persistedStateStore) {
-    await persistedStateStore.updateState((current) => ({ ...current, pageWidth: next }));
+    await persistedStateStore.updateState(({ pageWidth: _forgotten, ...current }) => (next === undefined ? current : { ...current, pageWidth: next }));
     return;
   }
   pageWidth = next;

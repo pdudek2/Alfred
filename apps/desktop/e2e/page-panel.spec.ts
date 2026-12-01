@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/electron-app";
 import { resolveDesktopStateFilePath } from "../src/main/persisted-desktop-state";
+import { autoPageWidth } from "../src/shared/layout-ipc";
 import { openNewSession } from "./support/work-layout";
 
 const RED_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64");
@@ -177,7 +178,9 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   const panelBox = (await panel("chart ł.html").boundingBox())!;
   const terminalBox = (await tile.boundingBox())!;
   expect(panelBox.x).toBeGreaterThan(terminalBox.x + terminalBox.width - 1);
-  expect(panelBox.width).toBeCloseTo(600, -1);
+  // Until it is dragged the terminal keeps about 80 columns and the panel takes the rest.
+  const auto = Math.round(panelBox.width);
+  expect(auto).toBeCloseTo(autoPageWidth(panelBox.width + terminalBox.width), -1);
 
   // It edits the page; the panel shows the new version without a click.
   const chart = path.join(project, "out", "chart ł.html");
@@ -198,21 +201,23 @@ test("shows a page an agent writes live beside its terminal, away from local ser
     await page.mouse.up();
   };
   const widthOf = async (locator: typeof tile) => Math.round((await locator.boundingBox())!.width);
+  await expect(resizer).toHaveAttribute("aria-valuenow", String(auto));
   await dragBy(-100);
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(700);
-  await expect(resizer).toHaveAttribute("aria-valuenow", "700");
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto + 100);
+  await expect(resizer).toHaveAttribute("aria-valuenow", String(auto + 100));
   await dragBy(150);
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(550);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto - 50);
   // As wide as the window allows: the terminal keeps 420px, and the panel's width is what it shows.
   await dragBy(-2000);
   await expect.poll(() => widthOf(tile)).toBeGreaterThanOrEqual(420);
   expect(await widthOf(tile)).toBeLessThan(424);
   await expect(resizer).toHaveAttribute("aria-valuenow", String(await widthOf(panel("chart ł.html"))));
+  // A double click hands the width back to the window.
   await resizer.dblclick();
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(600);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto);
   await resizer.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(616);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto + 16);
 
   // A page that grabs the keyboard on load does not keep it while the pointer is elsewhere.
   await tile.getByTestId("xterm-host").click();
@@ -328,9 +333,9 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   harness.expectBlockedRequests(`https://localhost:${tlsPort}/`);  harness.assertNoRuntimeErrors();
   // The width outlives a restart.
   const stateFile = resolveDesktopStateFilePath({ userDataPath: paths.userData });
-  await expect.poll(async () => (JSON.parse(await readFile(stateFile, "utf8")) as { pageWidth?: number }).pageWidth).toBe(616);
+  await expect.poll(async () => (JSON.parse(await readFile(stateFile, "utf8")) as { pageWidth?: number }).pageWidth).toBe(auto + 16);
   const restarted = (await harness.restart()).page;
-  await expect.poll(() => restarted.locator(".desktop-frame").evaluate((frame) => getComputedStyle(frame).getPropertyValue("--page-width").trim())).toBe("616px");
+  await expect.poll(() => restarted.locator(".desktop-frame").evaluate((frame) => getComputedStyle(frame).getPropertyValue("--page-width").trim())).toBe(`${auto + 16}px`);
 
   await harness.closeActiveTerminals();
   await new Promise((resolve) => localServer.close(resolve));
