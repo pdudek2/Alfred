@@ -23,9 +23,9 @@
   flex: none;
   height: 38px;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 2px;
-  padding: 0 6px 0 1px;
+  padding: 0 6px;
   border-bottom: 1px solid var(--page-line);
 }
 
@@ -33,23 +33,24 @@
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-/* A tab and its close mark; the shown tab joins the surface under it. */
+/* A tab and its close mark, drawn like the shell drawer's tabs. */
 .page-panel-tab-slot {
   flex: none;
+  height: 28px;
   display: flex;
   align-items: center;
-  padding-right: 6px;
-  border-right: 1px solid var(--page-line);
+  padding-right: 4px;
+  border-radius: 7px;
 }
 
 .page-panel-tab-slot[data-selected="true"] {
-  height: 39px;
-  background: var(--surface-terminal);
+  background: var(--surface-control-hover);
 }
 
 .page-panel-tab {
@@ -58,7 +59,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 0 4px 0 12px;
+  padding: 0 4px 0 10px;
   border: 0;
   background: transparent;
   font-size: 13px;
@@ -445,4 +446,10 @@
 .code-view-editor .cm-scroller {
   scrollbar-width: thin;
   scrollbar-color: var(--surface-control-hover) transparent;
+}
+
+.page-panel-tab:focus-visible {
+  border-radius: 7px;
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
 }
