@@ -25,10 +25,10 @@ export type PreviewUrlObservation = {
   seenAt?: number;
 };
 
-const HTTP_URL_PATTERN = /\bhttp:\/\/[^\s<>"'`|\\]+/gi;
+const HTTP_URL_PATTERN = /\bhttp:\/\/[^\s<>"'`|\\\p{Cc}]+/giu;
 // Terminal output contains the ESC control byte by protocol; matching it is intentional.
 // eslint-disable-next-line no-control-regex
-const ANSI_ESCAPE_PATTERN = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+const ANSI_ESCAPE_PATTERN = /\x1B\][^\x07\x1B]*(?:\x07|\x1B\\|\x1B?$)|\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 const PREVIEW_CANDIDATE_KEY_SEPARATOR = "\u0000";
 
 export function extractLocalPreviewUrls(text: string): string[] {
