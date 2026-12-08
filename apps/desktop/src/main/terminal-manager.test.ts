@@ -1523,6 +1523,26 @@ describe("terminal-manager IPC", () => {
     });
   });
 
+  it("gives a terminal a UTF-8 locale only when the app was started without one", async () => {
+    vi.stubEnv("LANG", "");
+    vi.stubEnv("LC_ALL", "");
+    vi.stubEnv("LC_CTYPE", "");
+    const spawn = vi.fn(() => new FakePty());
+    registerTerminalIpc({ loadNodePty: async () => ({ spawn }) as never });
+    const envOf = (call: number) => (spawn.mock.calls[call] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
+
+    await invoke(terminalChannels.create, { command: "node", cols: 80, cwd: "/repo", rows: 24 });
+    vi.stubEnv("LANG", "pl_PL.UTF-8");
+    await invoke(terminalChannels.create, { command: "node", cols: 80, cwd: "/repo", rows: 24 });
+    vi.stubEnv("LANG", "");
+    vi.stubEnv("LC_CTYPE", "UTF-8");
+    await invoke(terminalChannels.create, { command: "node", cols: 80, cwd: "/repo", rows: 24 });
+
+    expect(envOf(0).LANG).toBe("en_US.UTF-8");
+    expect(envOf(1).LANG).toBe("pl_PL.UTF-8");
+    expect(envOf(2).LANG).toBe("");
+  });
+
   it("points only a claude session on a DeepSeek model at DeepSeek, with the key and without an Anthropic key", async () => {
     vi.stubEnv("DEEPSEEK_API_KEY", "synthetic-deepseek-key");
     vi.stubEnv("ANTHROPIC_API_KEY", "synthetic-anthropic-key");
