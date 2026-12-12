@@ -22,6 +22,19 @@ describe("preview-state", () => {
     ]);
   });
 
+  it("reads a URL printed as a terminal hyperlink without its control bytes", () => {
+    const link = (url: string, end: string) => `\x1b]8;;${url}${end}${url}\x1b]8;;${end}`;
+    expect(extractLocalPreviewUrls(`Open ${link("http://127.0.0.1:8000/", "\x07")} or ${link("http://localhost:5173/", "\x1b\\")}.`))
+      .toEqual(["http://127.0.0.1:8000/", "http://localhost:5173/"]);
+
+    // Output arrives in chunks, which can cut a hyperlink's control sequence anywhere.
+    const url = "http://127.0.0.1:8000/";
+    for (const chunk of [`\x1b]8;;${url}\x07${url}\x1b]8;`, `\x1b]8;;${url}\x07${url}\x1b`, `0.0.1:8000/\x07${url}\x1b]8;;\x07`]) {
+      expect(extractLocalPreviewUrls(chunk)).toEqual([url]);
+    }
+    expect(extractLocalPreviewUrls("Open \x1b]8;;http://127.0.0.1:80")).toEqual([]);
+  });
+
   it("rejects non-local and non-http URLs", () => {
     expect(
       extractLocalPreviewUrls(
