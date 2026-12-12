@@ -111,8 +111,10 @@ describe("agent pages", () => {
     expect(await neighbour({ path: path.join(home, "page.html"), cwd: home })).toBe(404);
     expect(await neighbour({ path: path.join(home, "page.html"), cwd })).toBe(404);
     expect(await neighbour({ path: path.join(home, "elsewhere", "page.html"), cwd })).toBe(404);
-    // macOS folders ignore case; the path to home is still home.
+    // macOS folders ignore case; the path to home is still home. A disk that tells case apart has no such folder.
     const lowerHome = path.join(root, "home");
-    expect(await neighbour({ path: path.join(lowerHome, "page.html"), cwd: lowerHome })).toBe(404);
+    if (await fs.access(lowerHome).then(() => true, () => false)) {
+      expect(await neighbour({ path: path.join(lowerHome, "page.html"), cwd: lowerHome })).toBe(404);
+    }
   });
 });
