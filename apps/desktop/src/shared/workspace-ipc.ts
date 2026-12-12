@@ -50,7 +50,8 @@ export type WorkspaceImageThumbnailResult = { ok: true; dataUrl: string } | { ok
 
 export type WorkspaceQuickLookImageResult = { ok: true } | { ok: false; error: string };
 
-export type WorkspaceReadAgentPageResult = { ok: true; text: string; modifiedAt: number } | { ok: false; error: string };
+/** A page opened at its own `alfred-page://<uuid>/<name>` URL, for one frame. */
+export type WorkspaceOpenAgentPageResult = { ok: true; url: string; modifiedAt: number } | { ok: false; error: string };
 
 export type WorkspaceReadFileResult = { ok: true; bytes: Uint8Array<ArrayBuffer>; modifiedAt: number } | { ok: false; error: string };
 
@@ -64,6 +65,21 @@ export const PAGE_PATH = /\.(?:svg|html?)$/i;
 // The files a terminal links to and the page panel shows beside the terminal: images and PDFs.
 export const VIEWABLE_FILE_PATH = /\.(?:png|jpe?g|gif|webp|pdf)$/i;
 export const PDF_PATH = /\.pdf$/i;
+
+export const AGENT_PAGE_SCHEME = "alfred-page";
+// A page's frame and its responses both carry it. Libraries come from a CDN over https, images and stylesheets also
+// from the page's own folder ('self'); nothing over http, from localhost or from Alfred.
+export const PAGE_CSP = [
+  "default-src 'none'",
+  "script-src https: data: blob: 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' https: data: 'unsafe-inline'",
+  "img-src 'self' https: data: blob:",
+  "font-src https: data:",
+  "connect-src https:",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-src 'none'",
+].join("; ");
 
 export type WorkspaceOpenExternalTerminalRequest = {
   cwd: string;
@@ -91,7 +107,7 @@ export type WorkspaceApi = {
   openExternalTerminal(request: WorkspaceOpenExternalTerminalRequest): Promise<WorkspaceOpenExternalTerminalResult>;
   imageThumbnail(request: WorkspaceImageRequest): Promise<WorkspaceImageThumbnailResult>;
   quickLookImage(request: WorkspaceImageRequest): Promise<WorkspaceQuickLookImageResult>;
-  readAgentPage(request: WorkspaceImageRequest): Promise<WorkspaceReadAgentPageResult>;
+  openAgentPage(request: WorkspaceImageRequest): Promise<WorkspaceOpenAgentPageResult>;
   readFile(request: WorkspaceImageRequest): Promise<WorkspaceReadFileResult>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
   revealPath(request: WorkspaceRevealPathRequest): Promise<WorkspaceRevealPathResult>;
@@ -107,7 +123,7 @@ export const workspaceChannels = {
   openExternalTerminal: "alfred:workspace:open-external-terminal",
   imageThumbnail: "alfred:workspace:image-thumbnail",
   quickLookImage: "alfred:workspace:quick-look-image",
-  readAgentPage: "alfred:workspace:read-agent-page",
+  openAgentPage: "alfred:workspace:open-agent-page",
   readFile: "alfred:workspace:read-file",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",

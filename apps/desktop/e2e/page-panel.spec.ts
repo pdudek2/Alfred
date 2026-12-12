@@ -8,11 +8,21 @@ import { expect, test } from "./support/electron-app";
 import { resolveDesktopStateFilePath } from "../src/main/persisted-desktop-state";
 import { openNewSession } from "./support/work-layout";
 
-// A page an agent wrote. Once every way out to the test's local listeners has settled it paints `colour`, or blue if
-// any of them got through; then it tries to navigate itself to a listener.
+const RED_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64");
+
+// A page an agent wrote, with an image beside it. Once the image has loaded and every way out to the test's local
+// listeners has settled it paints `colour`, or blue if any of them got through; then it tries to navigate itself to a
+// listener.
 const chartPage = (colour: string, port: number, udpPort: number, tlsPort: number) => `<!doctype html>
+<img class="shot" alt="shot" src="img/red.png">
+<iframe src="http://127.0.0.1:${port}/frame"></iframe>
 <script>
   const local = "http://127.0.0.1:${port}/";
+  const shot = document.querySelector(".shot");
+  const drawn = shot.complete ? Promise.resolve(shot.naturalWidth > 0) : new Promise((resolve) => {
+    shot.onload = () => resolve(true);
+    shot.onerror = () => resolve(false);
+  });
   // The page's CSP lets https: through, so only Alfred keeps it off local addresses there, from a worker too.
   const secure = (host) => "https://" + host + ":${tlsPort}/";
   const fromWorker = new Promise((resolve) => {
@@ -51,6 +61,7 @@ const chartPage = (colour: string, port: number, udpPort: number, tlsPort: numbe
   embed.src = local + "embed";
   document.documentElement.append(embed);
   Promise.all([
+    drawn,
     failed(fetch(local + "fetch", { mode: "no-cors" })),
     failed(fetch("http://localhost:${port}/localhost", { mode: "no-cors" })),
     loads("img", "src"),
@@ -127,8 +138,10 @@ test("shows a page an agent writes live beside its terminal, away from local ser
     socket.on("close", () => resolve());
   });
 
-  const project = path.join(paths.root, "pages-project");
-  await mkdir(path.join(project, "out"), { recursive: true });
+  // Inside the session's folder, so a page there gets the images beside it.
+  const project = path.join(paths.workspaceA, "pages-project");
+  await mkdir(path.join(project, "out", "img"), { recursive: true });
+  await writeFile(path.join(project, "out", "img", "red.png"), RED_PNG);
   const transcript = path.join(paths.root, "conversation.jsonl");
   const record = (result: Record<string, unknown>) => appendFile(transcript, `${JSON.stringify({ toolUseResult: result })}\n`);
   const writePage = async (name: string, text: string) => {
@@ -156,21 +169,22 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await expect(details).toHaveClass(/closed/);
 
   // The agent writes a page and keeps working: the page opens beside the terminal and runs.
-  await writePage("chart.html", chartPage("rgb(255, 0, 0)", port, udpPort, tlsPort));
-  await expect(panel("chart.html")).toBeVisible();
+  await writePage("chart ł.html", chartPage("rgb(255, 0, 0)", port, udpPort, tlsPort));
+  await expect(panel("chart ł.html")).toBeVisible();
   await expect(details).toHaveClass(/closed/);
-  await expect.poll(() => pageColour(page, panel("chart.html"))).toBe("red");
-  const panelBox = (await panel("chart.html").boundingBox())!;
+  await expect.poll(() => pageColour(page, panel("chart ł.html"))).toBe("red");
+  await expect(panel("chart ł.html").frameLocator("iframe").getByRole("img", { name: "shot" })).toHaveJSProperty("naturalWidth", 4);
+  const panelBox = (await panel("chart ł.html").boundingBox())!;
   const terminalBox = (await tile.boundingBox())!;
   expect(panelBox.x).toBeGreaterThan(terminalBox.x + terminalBox.width - 1);
   expect(panelBox.width).toBeCloseTo(600, -1);
 
   // It edits the page; the panel shows the new version without a click.
-  const chart = path.join(project, "out", "chart.html");
+  const chart = path.join(project, "out", "chart ł.html");
   await writeFile(chart, chartPage("rgb(0, 160, 0)", port, udpPort, tlsPort));
   await record({ filePath: chart, structuredPatch: [{ lines: ["-red", "+green"] }] });
   await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: chart }, transcript_path: transcript });
-  await expect.poll(() => pageColour(page, panel("chart.html"))).toBe("green");
+  await expect.poll(() => pageColour(page, panel("chart ł.html"))).toBe("green");
 
   // The user drags the panel's edge; the terminal keeps 420px however far it goes.
   const resizer = page.getByRole("separator", { name: "Resize page" });
@@ -185,20 +199,20 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   };
   const widthOf = async (locator: typeof tile) => Math.round((await locator.boundingBox())!.width);
   await dragBy(-100);
-  await expect.poll(() => widthOf(panel("chart.html"))).toBe(700);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(700);
   await expect(resizer).toHaveAttribute("aria-valuenow", "700");
   await dragBy(150);
-  await expect.poll(() => widthOf(panel("chart.html"))).toBe(550);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(550);
   // As wide as the window allows: the terminal keeps 420px, and the panel's width is what it shows.
   await dragBy(-2000);
   await expect.poll(() => widthOf(tile)).toBeGreaterThanOrEqual(420);
   expect(await widthOf(tile)).toBeLessThan(424);
-  await expect(resizer).toHaveAttribute("aria-valuenow", String(await widthOf(panel("chart.html"))));
+  await expect(resizer).toHaveAttribute("aria-valuenow", String(await widthOf(panel("chart ł.html"))));
   await resizer.dblclick();
-  await expect.poll(() => widthOf(panel("chart.html"))).toBe(600);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(600);
   await resizer.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(() => widthOf(panel("chart.html"))).toBe(616);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(616);
 
   // A page that grabs the keyboard on load does not keep it while the pointer is elsewhere.
   await tile.getByTestId("xterm-host").click();
@@ -226,13 +240,13 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await expect(anyPanel).toHaveCount(0);
   await expect(details).toHaveClass(/open/);
   const rows = details.getByRole("region", { name: "Pages" });
-  await expect(rows.getByRole("button")).toHaveText(["focus.html", "chart.html"]);
+  await expect(rows.getByRole("button")).toHaveText(["focus.html", "chart ł.html"]);
   await record({ type: "create", filePath: path.join(project, "out", "gone.html"), content: "<p>gone</p>", structuredPatch: [] });
   await hook("PostToolUse", { tool_name: "Bash", tool_input: { command: "rm out/gone.html" }, transcript_path: transcript });
   await expect(rows.getByRole("button", { name: "gone.html" })).toBeVisible();
   await expect(anyPanel).toHaveCount(0);
-  await rows.getByRole("button", { name: "chart.html" }).click();
-  await expect(panel("chart.html")).toBeVisible();
+  await rows.getByRole("button", { name: "chart ł.html" }).click();
+  await expect(panel("chart ł.html")).toBeVisible();
   await expect(details).toHaveClass(/closed/);
   // An edit of another page moves the panel to it.
   await record({ filePath: focus, structuredPatch: [{ lines: ["+again"] }] });
@@ -278,8 +292,7 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   expect(dialogs).toBe(0);
   expect(await app.evaluate(() => (globalThis as { pageDownloads?: number }).pageDownloads)).toBe(0);
   harness.expectBlockedRequests(`https://127.0.0.1:${tlsPort}/`);
-  harness.expectBlockedRequests(`https://localhost:${tlsPort}/`);
-  harness.assertNoRuntimeErrors();
+  harness.expectBlockedRequests(`https://localhost:${tlsPort}/`);  harness.assertNoRuntimeErrors();
   // The width outlives a restart.
   const stateFile = resolveDesktopStateFilePath({ userDataPath: paths.userData });
   await expect.poll(async () => (JSON.parse(await readFile(stateFile, "utf8")) as { pageWidth?: number }).pageWidth).toBe(616);
@@ -296,7 +309,10 @@ test("shows a page an agent writes live beside its terminal, away from local ser
 async function pageColour(page: Page, panel: Locator): Promise<string> {
   const frame = panel.locator("iframe");
   if (!(await frame.isVisible())) return "none";
-  const picture = (await frame.screenshot()).toString("base64");
+  // An edit swaps in a new frame, which may happen mid-screenshot.
+  const shot = await frame.screenshot().catch(() => null);
+  if (!shot) return "none";
+  const picture = shot.toString("base64");
   return page.evaluate(async (data) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;

@@ -12,7 +12,6 @@ import {
   type WorkspaceImageThumbnailResult,
   type WorkspaceQuickLookImageResult,
   type WorkspaceImageSiblingsResult,
-  type WorkspaceReadAgentPageResult,
   type WorkspaceReadFileResult,
   type WorkspaceStateSetRequest,
   type WorkspaceStateSnapshot,
@@ -20,13 +19,12 @@ import {
 import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
+import type { AgentPages } from "./agent-pages.js";
 import { IMAGE_OR_PAGE_PATH, resolveLinkedImage, resolveWorkspacePathForReveal } from "./workspace-path.js";
 import { scratchWorkspacePath } from "./codex-scratch.js";
 import { worktreesOf } from "./git-work-tree.js";
 import { claudeTrustsFolder } from "./claude-trust.js";
 
-// shortcut: a page goes to the renderer whole; past a few MB it is data, not a diagram.
-const AGENT_PAGE_MAX_BYTES = 5 * 1024 * 1024;
 // A PDF or screenshot goes to the renderer whole, to be drawn beside the terminal.
 const VIEWED_FILE_MAX_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_SIBLINGS = 200;
@@ -41,7 +39,7 @@ export function folderDialogOptions({ workspaces, activeWorkspaceId }: Workspace
   return { properties: ["openDirectory"], ...(rootPath ? { defaultPath: path.dirname(rootPath) } : {}) };
 }
 
-export function registerWorkspaceIpc(store: WorkspaceStore, options: WorkspaceIpcOptions = {}): void {
+export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPages, options: WorkspaceIpcOptions = {}): void {
   const pickFolder = async (event: IpcMainInvokeEvent): Promise<string | undefined> => {
     const dialogOptions = folderDialogOptions(await store.getWorkspaceState());
     const window = BrowserWindow.fromWebContents(event.sender);
@@ -96,16 +94,7 @@ export function registerWorkspaceIpc(store: WorkspaceStore, options: WorkspaceIp
     BrowserWindow.fromWebContents(event.sender)?.previewFile(result.resolvedPath);
     return { ok: true };
   });
-  trustedIpc.handle(workspaceChannels.readAgentPage, async (_event, request): Promise<WorkspaceReadAgentPageResult> => {
-    const result = await resolveLinkedImage(request, { accept: PAGE_PATH, maxBytes: AGENT_PAGE_MAX_BYTES });
-    if (!result.ok) return result;
-    try {
-      const [text, stat] = await Promise.all([fs.readFile(result.resolvedPath, "utf8"), fs.stat(result.resolvedPath)]);
-      return { ok: true, text, modifiedAt: stat.mtimeMs };
-    } catch {
-      return { ok: false, error: "Page does not exist." };
-    }
-  });
+  trustedIpc.handle(workspaceChannels.openAgentPage, (_event, request) => agentPages.open(request));
   trustedIpc.handle(workspaceChannels.readFile, async (_event, request): Promise<WorkspaceReadFileResult> => {
     const result = await resolveLinkedImage(request, { accept: VIEWABLE_FILE_PATH, maxBytes: VIEWED_FILE_MAX_BYTES });
     if (!result.ok) return result;

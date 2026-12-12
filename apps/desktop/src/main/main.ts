@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  protocol,
   type BrowserWindowConstructorOptions,
   type MessageBoxSyncOptions,
   type WebFrameMain,
@@ -38,6 +39,8 @@ import { configureLayoutPersistence } from "./layout-store.js";
 import { createPersistedDesktopStateStore, type PersistedDesktopStateStore } from "./persisted-desktop-state.js";
 import { configureStagedPlanPersistence, isStagedSessionLaunchAllowed } from "./staged-plan-store.js";
 import { allowedWorkspaceRoots, registerWorkspaceIpc } from "./workspace-ipc.js";
+import { createAgentPages } from "./agent-pages.js";
+import { AGENT_PAGE_SCHEME } from "../shared/workspace-ipc.js";
 import { createWorkspaceStore } from "./workspace-store.js";
 import { resolveDefaultWorkspaceRootPath } from "./default-workspace-root.js";
 import { blocksPrivateRequest, configureTrustedIpc, isPageFrameEscape, isTrustedDocumentOrigin, isTrustedEntry, trustedEntries } from "./trusted-ipc.js";
@@ -80,6 +83,7 @@ const appOnlyEnvKeys: ReadonlySet<string> = new Set(
   Object.keys(loadDotenv({ path: path.resolve(app.getAppPath(), "../..", ".env") }).parsed ?? {})
     .filter((key) => !launchEnvKeys.has(key)),
 );
+const agentPages = createAgentPages({ home: homedir() });
 
 async function createWindow(persistedDesktopStateStore: PersistedDesktopStateStore): Promise<void> {
   const persistedWindowState = (await persistedDesktopStateStore.getState()).windowState;
@@ -117,6 +121,7 @@ async function createWindow(persistedDesktopStateStore: PersistedDesktopStateSto
       frameOrigin: details.frame?.origin,
       frameUrl: details.frame?.url,
       parentIsMainFrame: details.frame?.parent === window.webContents.mainFrame,
+      isPageUrl: agentPages.isPageUrl,
     };
     if (!details.isMainFrame && isPageFrameEscape(pageFrame)) details.preventDefault();
   };
@@ -214,6 +219,7 @@ if (!hasSingleInstanceLock) {
 } else {
   registerAlfredIpc();
   registerLayoutIpc();
+  protocol.registerSchemesAsPrivileged([{ scheme: AGENT_PAGE_SCHEME, privileges: { standard: true, secure: true } }]);
 
   app.on("second-instance", () => {
     const [window] = BrowserWindow.getAllWindows();
@@ -285,7 +291,8 @@ if (!hasSingleInstanceLock) {
       requireLaunchTickets: true,
       scratchRootPath,
     });
-    registerWorkspaceIpc(workspaceStore, { scratchRootPath });
+    protocol.handle(AGENT_PAGE_SCHEME, (request) => agentPages.serve(request.url));
+    registerWorkspaceIpc(workspaceStore, agentPages, { scratchRootPath });
     previewDeploy = startPreviewDeploy({
       env: process.env,
       appPath: app.getAppPath(),

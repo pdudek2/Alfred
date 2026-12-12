@@ -73,7 +73,7 @@ const workspaceChannels = {
   openExternalTerminal: "alfred:workspace:open-external-terminal",
   imageThumbnail: "alfred:workspace:image-thumbnail",
   quickLookImage: "alfred:workspace:quick-look-image",
-  readAgentPage: "alfred:workspace:read-agent-page",
+  openAgentPage: "alfred:workspace:open-agent-page",
   readFile: "alfred:workspace:read-file",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
@@ -192,8 +192,8 @@ const workspace: WorkspaceApi = {
     ipcRenderer.invoke(workspaceChannels.imageThumbnail, request) as ReturnType<WorkspaceApi["imageThumbnail"]>,
   quickLookImage: (request) =>
     ipcRenderer.invoke(workspaceChannels.quickLookImage, request) as ReturnType<WorkspaceApi["quickLookImage"]>,
-  readAgentPage: (request) =>
-    ipcRenderer.invoke(workspaceChannels.readAgentPage, request) as ReturnType<WorkspaceApi["readAgentPage"]>,
+  openAgentPage: (request) =>
+    ipcRenderer.invoke(workspaceChannels.openAgentPage, request) as ReturnType<WorkspaceApi["openAgentPage"]>,
   readFile: (request) => ipcRenderer.invoke(workspaceChannels.readFile, request) as ReturnType<WorkspaceApi["readFile"]>,
   imageSiblings: (request) =>
     ipcRenderer.invoke(workspaceChannels.imageSiblings, request) as ReturnType<WorkspaceApi["imageSiblings"]>,
