@@ -629,6 +629,8 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
                 // Claude Code prefers an Anthropic key over the token, and would send it to DeepSeek.
                 && !(deepSeek && key === "ANTHROPIC_API_KEY")),
             ),
+            // An app opened from Finder has no locale, and pbcopy, zsh and git then read UTF-8 as Mac Roman.
+            ...(!process.env.LC_ALL && !process.env.LC_CTYPE && !process.env.LANG ? { LANG: "en_US.UTF-8" } : {}),
             TERM: "xterm-256color",
             COLORTERM: "truecolor",
             // xterm.js renders OSC 8 links. Claude Code links a sent [Image #N] to its file only when told so.
