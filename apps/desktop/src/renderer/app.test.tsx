@@ -4123,7 +4123,7 @@ describe("App integration", () => {
     expect(listExternalSessions).toHaveBeenCalledOnce();
   });
 
-  it("surfaces detected localhost URLs in the Preview tab", async () => {
+  it("surfaces detected localhost URLs in Preview", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("connection refused"));
     const { openExternalUrl } = installDesktopBridge(undefined, null, [
@@ -4141,18 +4141,17 @@ describe("App integration", () => {
 
     render(<App />);
 
-    const previewToggle = await screen.findByRole("tab", { name: "Preview" });
-    expect(previewToggle).toBeEnabled();
-    expect(previewToggle).toHaveAttribute("aria-selected", "false");
+    const previewToggle = await screen.findByRole("button", { name: "Preview" });
+    expect(previewToggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
 
     await user.click(previewToggle);
     const preview = await screen.findByLabelText("Project preview");
-    expect(within(preview).getByText("localhost:5173")).toBeInTheDocument();
+    expect(within(preview).getByRole("combobox", { name: "Address" })).toHaveValue("localhost:5173");
     expect(within(preview).queryByText("example.com")).not.toBeInTheDocument();
     expect(await within(preview).findByText("Preview is offline")).toBeInTheDocument();
     expect(within(preview).queryByTitle("Preview of http://localhost:5173/")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
     // With no agent on the deck, Preview takes the deck's place above the drawer, whose shell keeps running below it.
     expect(preview.closest(".terminal-deck-pane")).not.toBeNull();
     expect(drawerTile("manual-dev")).not.toBeNull();
@@ -4175,8 +4174,7 @@ describe("App integration", () => {
 
     render(<App />);
 
-    const previewToggle = await screen.findByRole("tab", { name: "Preview" });
-    await user.click(previewToggle);
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
     const preview = await screen.findByLabelText("Project preview");
     await user.click(within(preview).getByRole("button", { name: "Open in browser" }));
 
@@ -4308,10 +4306,9 @@ describe("App integration", () => {
       }],
     });
 
-    const previewToggle = await screen.findByRole("tab", { name: "Preview" });
-    await user.click(previewToggle);
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
     const preview = await screen.findByLabelText("Project preview");
-    expect(within(preview).getByText("127.0.0.1:3000/app")).toBeInTheDocument();
+    expect(within(preview).getByRole("combobox", { name: "Address" })).toHaveValue("127.0.0.1:3000/app");
     expect(within(preview).getByText("Preview is offline")).toBeInTheDocument();
     expect(within(preview).queryByTitle("Preview of http://127.0.0.1:3000/app")).not.toBeInTheDocument();
   });
@@ -4325,28 +4322,29 @@ describe("App integration", () => {
     render(<App />);
 
     const terminalHost = await screen.findByTestId("xterm-host");
-    const previewToggle = await screen.findByRole("tab", { name: "Preview" });
-    await user.click(previewToggle);
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
     const preview = await screen.findByLabelText("Project preview");
-    // Preview sits in the focused session's box, over a terminal that stays mounted but out of reach.
-    expect(terminalHost.closest("article")).toContainElement(preview);
-    expect(terminalHost).toHaveAttribute("inert");
-    expect(screen.getByRole("complementary", { name: "Details" })).toBeVisible();
+    // Preview opens beside the focused terminal, in the column Details uses; the terminal stays in reach.
+    expect(preview.closest(".page-column")).not.toBeNull();
+    expect(terminalHost.closest("article")).not.toContainElement(preview);
+    expect(terminalHost).not.toHaveAttribute("inert");
+    expect(screen.getByTestId("workbench-shell")).toHaveClass("page-visible");
+    expect(screen.getByTestId("workbench-shell")).not.toHaveClass("context-visible");
 
-    await user.click(screen.getByRole("tab", { name: "Terminal" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
 
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
     expect(screen.getByTestId("xterm-host")).toBe(terminalHost);
-    expect(terminalHost).not.toHaveAttribute("inert");
-    expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "false");
 
-    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByLabelText("Project preview")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("button", { name: "Reload" }), { key: "Escape" });
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
+    expect(screen.getByTestId("xterm-host")).toBe(terminalHost);
   });
 
-  it("returns to the terminal when another session is picked from the rail during Preview", async () => {
+  it("keeps Preview beside the terminal when another session is picked from the rail", async () => {
     const user = userEvent.setup();
     installDesktopBridge(undefined, null, [
       liveSnapshot("preview-server", { buffer: "Ready at http://localhost:5173/\n" }),
@@ -4354,22 +4352,22 @@ describe("App integration", () => {
     ]);
     render(<App />);
 
-    await user.click(await screen.findByRole("tab", { name: "Preview" }));
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
     expect(await screen.findByLabelText("Project preview")).toBeInTheDocument();
     await user.click(within(railSessions()).getByRole("button", { name: /^Codex · other-work/ }));
 
-    expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Project preview").closest(".page-column")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("shows the new agent's terminal when it is started during Preview, while a new shell leaves Preview open", async () => {
+  it("moves Preview beside a new agent started in a project with no agent, and leaves it open for a new shell", async () => {
     const user = userEvent.setup();
     installDesktopBridge(undefined, null, [
       liveSnapshot("preview-server", { buffer: "Ready at http://localhost:5173/\n" }),
     ]);
     render(<App />);
 
-    await user.click(await screen.findByRole("tab", { name: "Preview" }));
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
     expect(await screen.findByLabelText("Project preview")).toBeInTheDocument();
     await openNewTerminal(user);
     await user.click(screen.getByRole("button", { name: "Start" }));
@@ -4380,11 +4378,11 @@ describe("App integration", () => {
     await user.click(screen.getByRole("radio", { name: /^Codex/ }));
     await user.click(screen.getByRole("button", { name: "Start" }));
 
-    await waitFor(() => expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument());
-    expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByLabelText("Project preview").closest(".page-column")).not.toBeNull());
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("shows Preview and Details side by side without replacing xterm", async () => {
+  it("swaps Preview and Details in the right column without replacing xterm", async () => {
     const user = userEvent.setup();
     installDesktopBridge(undefined, null, [
       liveSnapshot("context-preview", {
@@ -4394,16 +4392,17 @@ describe("App integration", () => {
     render(<App />);
 
     const xtermHost = await screen.findByTestId("xterm-host");
-    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(screen.getByLabelText("Project preview")).toBeVisible();
+    expect(screen.getByTestId("workbench-shell")).not.toHaveClass("context-visible");
 
     await selectSurface(user, "Details");
-    expect(screen.getByLabelText("Project preview")).toBeVisible();
+    expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
     expect(screen.getByTestId("workbench-shell")).toHaveClass("context-visible");
     expect(screen.getByRole("complementary", { name: "Details" })).toBeVisible();
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);
 
-    await closeDetails(user);
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(screen.getByLabelText("Project preview")).toBeVisible();
     expect(screen.getByTestId("workbench-shell")).not.toHaveClass("context-visible");
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);
@@ -4443,7 +4442,7 @@ describe("App integration", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "false");
+    expect(await screen.findByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "IronLog project" }));
@@ -4482,8 +4481,8 @@ describe("App integration", () => {
     render(<App />);
 
     expect(await screen.findByRole("region", { name: "Asleep sessions" })).toBeInTheDocument();
-    // Nothing is live and nothing serves a preview, so the session view tabs are not offered at all.
-    expect(screen.queryByRole("tab", { name: "Preview" })).not.toBeInTheDocument();
+    // Nothing is live and nothing serves a preview, so Preview is not offered at all.
+    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
   });
 
@@ -9649,7 +9648,7 @@ describe("App integration", () => {
 
     render(<App />);
     const xtermHost = await screen.findByTestId("xterm-host");
-    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(screen.getByLabelText("Project preview")).toBeVisible();
     await openNewPlan(user);
     await user.type(screen.getByLabelText("Goal"), "stage risky cleanup");
@@ -9685,9 +9684,9 @@ describe("App integration", () => {
 
     expect(screen.getByTestId("desk-runtime-surface")).toBeVisible();
     expect(screen.getByTestId("context-drawer")).toHaveAttribute("aria-hidden", "false");
-    // A draft opens in Details, beside whatever the focus area shows; Preview does not have to step aside.
-    expect(screen.getByLabelText("Project preview")).toBeVisible();
-    expect(setWorkspaceViewState).not.toHaveBeenCalledWith({
+    // A draft opens in Details, which takes the right column from Preview.
+    expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
+    expect(setWorkspaceViewState).toHaveBeenCalledWith({
       workspaceId: "A",
       viewState: { previewDockOpen: false },
     });

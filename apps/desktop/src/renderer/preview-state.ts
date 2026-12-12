@@ -1,3 +1,5 @@
+import { normalizeLocalPreviewUrl } from "../shared/preview-ipc";
+
 export type PreviewUrlCandidate = {
   id: string;
   workspaceId: string;
@@ -24,8 +26,6 @@ export type PreviewUrlObservation = {
 };
 
 const HTTP_URL_PATTERN = /\bhttp:\/\/[^\s<>"'`|\\]+/gi;
-const LOCAL_HTTP_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const TRAILING_TERMINAL_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", ")", "]", "}", ">"]);
 // Terminal output contains the ESC control byte by protocol; matching it is intentional.
 // eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE_PATTERN = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -45,24 +45,6 @@ export function extractLocalPreviewUrls(text: string): string[] {
   }
 
   return urls;
-}
-
-export function normalizeLocalPreviewUrl(rawUrl: string): string | null {
-  let candidate = rawUrl.trim();
-
-  while (candidate.length > 0) {
-    const trailingCharacter = candidate.at(-1);
-    if (!trailingCharacter || !TRAILING_TERMINAL_PUNCTUATION.has(trailingCharacter)) break;
-
-    const currentUrl = parseLocalHttpUrl(candidate);
-    const withoutTrailingCharacter = candidate.slice(0, -1);
-    const trimmedUrl = parseLocalHttpUrl(withoutTrailingCharacter);
-
-    if (currentUrl && !trimmedUrl) break;
-    candidate = withoutTrailingCharacter;
-  }
-
-  return parseLocalHttpUrl(candidate);
 }
 
 export function previewUrlCandidateId(workspaceId: string, url: string): string {
@@ -152,18 +134,6 @@ export function recordPreviewUrlsFromText(
   if (incomingCandidates.length === 0) return existingCandidates;
 
   return mergePreviewUrlCandidates(existingCandidates, incomingCandidates);
-}
-
-function parseLocalHttpUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "http:") return null;
-    if (!LOCAL_HTTP_HOSTS.has(url.hostname.toLowerCase())) return null;
-
-    return url.href;
-  } catch {
-    return null;
-  }
 }
 
 function sortPreviewUrlCandidates(candidates: PreviewUrlCandidate[]): PreviewUrlCandidate[] {

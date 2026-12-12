@@ -1,9 +1,27 @@
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ExternalLink, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Monitor, MousePointer2, RotateCw, Smartphone, SquareTerminal } from "lucide-react";
 import type { PreviewUrlCandidate } from "../preview-state";
+import { getDesktopPreviewApi } from "../desktop-api";
+import { moveTabFocus } from "../tab-keys";
+import type { TileKind } from "../tile-kind";
+import { TileKindIcon } from "../tile-kind-icon";
+import {
+  normalizeLocalPreviewUrl,
+  PREVIEW_FRAME_PREFIX,
+  type PreviewFrameState,
+  type PreviewLog,
+  type PreviewPick,
+} from "../../shared/preview-ipc";
 import "./workspace-preview.css";
 
 type PreviewReachability = "checking" | "online" | "offline";
+type PreviewLogs = Record<PreviewLog["kind"], PreviewLog[]>;
+
+const KEPT_LOGS = 200;
+const NO_LOGS: PreviewLogs = { console: [], network: [] };
+
+/** The deck's focused agent, which a note from Point goes to. */
+export type PreviewPointTarget = { sessionId: string; label: string; kind: TileKind };
 
 export type WorkspacePreviewPanelProps = {
   candidates: PreviewUrlCandidate[];
@@ -13,9 +31,11 @@ export type WorkspacePreviewPanelProps = {
   onOpenExternal: (url: string) => Promise<void> | void;
   onRefresh: () => void;
   onSelectUrl: (url: string) => void;
+  pointTarget: PreviewPointTarget | null;
+  onPointSent: () => void;
 };
 
-/** The Preview tab from the v4 canvas: a quiet address row, then the local app. */
+/** The v5 Browser board's panel: Back, Forward, Reload, an address you can type, Desktop or Phone, then the local app. */
 export function WorkspacePreviewPanel({
   candidates,
   refreshKey,
@@ -24,14 +44,60 @@ export function WorkspacePreviewPanel({
   onOpenExternal,
   onRefresh,
   onSelectUrl,
+  pointTarget,
+  onPointSent,
 }: WorkspacePreviewPanelProps) {
   const selected = candidates.find((candidate) => candidate.url === selectedUrl) ?? candidates[0] ?? null;
   const [reachability, setReachability] = useState<PreviewReachability>("checking");
+  // Main finds the frame by this name; a new one each time the panel opens.
+  const [frameName] = useState(() => `${PREVIEW_FRAME_PREFIX}${crypto.randomUUID()}`);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [frameState, setFrameState] = useState<PreviewFrameState | null>(null);
+  // Where the frame loads after a reload or an address typed while it was offline, for the server it was picked on.
+  const [loaded, setLoaded] = useState<{ base: string; url: string } | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [phone, setPhone] = useState(false);
+  const [pointing, setPointing] = useState(false);
+  const [pick, setPick] = useState<PreviewPick | null>(null);
+  const [note, setNote] = useState("");
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [logs, setLogs] = useState<PreviewLogs>(NO_LOGS);
 
-  // The address, not the candidate object: terminal output recomputes the candidates, and each new object asked again.
-  const selectedAddress = selected?.url;
+  const mountUrl = selected && loaded?.base === selected.url ? loaded.url : selected?.url;
+  const liveUrl = frameState?.url ?? mountUrl;
+  const source = candidates.find((candidate) => sameOrigin(candidate.url, liveUrl)) ?? null;
+
+  // A Point left running when the panel closes would keep swallowing the page's clicks.
+  useEffect(() => () => getDesktopPreviewApi()?.cancelPoint(), []);
+
+  // Main clamps the screenshot to the frame's box as measured when Point began; a frame that moves ends Point.
   useEffect(() => {
-    if (!selectedAddress) {
+    const frame = frameRef.current;
+    if (!pointing || !frame) return;
+    const cancel = () => getDesktopPreviewApi()?.cancelPoint();
+    let measured = false;
+    const observer = new ResizeObserver(() => {
+      if (measured) cancel();
+      measured = true;
+    });
+    observer.observe(frame);
+    window.addEventListener("resize", cancel);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", cancel);
+    };
+  }, [pointing]);
+
+  useEffect(() => getDesktopPreviewApi()?.onEvent((event) => {
+    if (event.type === "state" && event.state.name === frameName) setFrameState(event.state);
+    if (event.type === "log" && event.log.name === frameName) {
+      const { log } = event;
+      setLogs((current) => ({ ...current, [log.kind]: [...current[log.kind], log].slice(-KEPT_LOGS) }));
+    }
+  }), [frameName]);
+
+  useEffect(() => {
+    if (!mountUrl) {
       setReachability("checking");
       return;
     }
@@ -41,7 +107,7 @@ export function WorkspacePreviewPanel({
     const timeout = window.setTimeout(() => controller.abort(), 2_500);
 
     setReachability("checking");
-    void fetch(selectedAddress, {
+    void fetch(mountUrl, {
       cache: "no-store",
       mode: "no-cors",
       signal: controller.signal,
@@ -59,14 +125,76 @@ export function WorkspacePreviewPanel({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [refreshKey, selectedAddress]);
+  }, [refreshKey, mountUrl]);
 
+  const reload = () => {
+    if (selected && liveUrl) setLoaded({ base: selected.url, url: liveUrl });
+    setFrameState(null);
+    setLogs(NO_LOGS);
+    onRefresh();
+  };
+
+  const load = (typed: string) => {
+    const url = normalizeLocalPreviewUrl(/^[a-z]+:\/\//i.test(typed) ? typed : `http://${typed}`);
+    if (!url || !selected) return false;
+    const base = candidates.find((candidate) => sameOrigin(candidate.url, url))?.url ?? selected.url;
+    // In place, so Back returns to the page you were on.
+    if (base === selected.url && frameRef.current && reachability !== "offline") {
+      frameRef.current.src = url;
+      return true;
+    }
+    setLoaded({ base, url });
+    setFrameState(null);
+    if (base === selected.url) onRefresh();
+    else onSelectUrl(base);
+    return true;
+  };
+
+  const togglePoint = () => {
+    const api = getDesktopPreviewApi();
+    const frame = frameRef.current;
+    if (pointing) {
+      api?.cancelPoint();
+      return;
+    }
+    if (!api || !frame) return;
+    const { x, y, width, height } = frame.getBoundingClientRect();
+    setPick(null);
+    setPointing(true);
+    void api.point({ name: frameName, box: { x, y, width, height } })
+      .catch(() => null)
+      .then((picked) => {
+        setPointing(false);
+        if (!picked) return;
+        setPick(picked);
+        setNote("");
+        setSendError(null);
+      });
+  };
+
+  const sendNote = () => {
+    if (!pick || !pointTarget) return;
+    void getDesktopPreviewApi()?.sendPoint({ pickId: pick.id, note, sessionId: pointTarget.sessionId }).then(
+      () => {
+        setPick(null);
+        onPointSent();
+      },
+      () => setSendError(`${pointTarget.label} did not get the note; point at the element again.`),
+    );
+  };
+
+  // Escape closes the note first, then stops Point, and only then closes Preview.
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
-    onClose();
+    if (pick) setPick(null);
+    else if (pointing) getDesktopPreviewApi()?.cancelPoint();
+    else onClose();
   };
+
+  const address = draft ?? (liveUrl ? previewLocationLabel(liveUrl) : "");
+  const invalid = draft !== null && draft.trim() !== "" && !normalizeLocalPreviewUrl(/^[a-z]+:\/\//i.test(draft) ? draft : `http://${draft}`);
 
   return (
     <section
@@ -79,75 +207,231 @@ export function WorkspacePreviewPanel({
         <button
           type="button"
           className="workspace-preview-icon"
+          aria-label="Back"
+          title="Back"
+          disabled={!frameState?.canGoBack}
+          onClick={() => void getDesktopPreviewApi()?.navigate({ name: frameName, action: "back" })}
+        >
+          <ChevronLeft aria-hidden="true" size={15} />
+        </button>
+        <button
+          type="button"
+          className="workspace-preview-icon"
+          aria-label="Forward"
+          title="Forward"
+          disabled={!frameState?.canGoForward}
+          onClick={() => void getDesktopPreviewApi()?.navigate({ name: frameName, action: "forward" })}
+        >
+          <ChevronRight aria-hidden="true" size={15} />
+        </button>
+        <button
+          type="button"
+          className="workspace-preview-icon"
           aria-label="Reload"
           title="Reload"
           disabled={!selected}
-          onClick={onRefresh}
+          onClick={reload}
         >
           <RotateCw aria-hidden="true" size={14} />
         </button>
-        {candidates.length > 1 && selected ? (
-          <label className="workspace-preview-address">
-            <span className="visually-hidden">Detected preview URL</span>
-            <select value={selected.url} onChange={(event) => onSelectUrl(event.target.value)}>
-              {candidates.map((candidate) => (
-                <option key={candidate.url} value={candidate.url}>
-                  {previewLocationLabel(candidate.url)} from {candidate.sessionTitle}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <div className="workspace-preview-address">
-            {selected ? (
-              <>
-                <span className="workspace-preview-url" title={selected.url}>{previewLocationLabel(selected.url)}</span>
-                <span className="workspace-preview-source">from {selected.sessionTitle}</span>
-              </>
-            ) : (
-              <span className="workspace-preview-source">No preview URL yet</span>
-            )}
-          </div>
-        )}
-        {selected && (
+        <label className="workspace-preview-address">
+          <SquareTerminal aria-hidden="true" size={13} className="workspace-preview-address-glyph" />
+          <input
+            type="text"
+            aria-label="Address"
+            aria-invalid={invalid || undefined}
+            title={invalid ? "Preview opens local http addresses only" : liveUrl ?? undefined}
+            spellCheck={false}
+            autoComplete="off"
+            list={`${frameName}-addresses`}
+            disabled={!selected}
+            value={address}
+            placeholder="No preview URL yet"
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => setDraft(null)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && draft !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                setDraft(null);
+              } else if (event.key === "Enter" && draft !== null && load(draft)) {
+                setDraft(null);
+              }
+            }}
+          />
+          <datalist id={`${frameName}-addresses`}>
+            {candidates.map((candidate) => <option key={candidate.url} value={previewLocationLabel(candidate.url)} />)}
+          </datalist>
+          {source && <span className="workspace-preview-source">from {source.sessionTitle}</span>}
+        </label>
+        <div className="workspace-preview-viewport" role="group" aria-label="Viewport">
+          <button type="button" aria-label="Desktop" title="Desktop" aria-pressed={!phone} onClick={() => setPhone(false)}>
+            <Monitor aria-hidden="true" size={14} />
+          </button>
+          <button type="button" aria-label="Phone" title="Phone, 390 px wide" aria-pressed={phone} onClick={() => setPhone(true)}>
+            <Smartphone aria-hidden="true" size={14} />
+          </button>
+        </div>
+        <button
+          type="button"
+          className="workspace-preview-point"
+          aria-pressed={pointing}
+          disabled={!pointTarget || !mountUrl || reachability === "offline"}
+          title={pointTarget
+            ? `Point at an element to tell ${pointTarget.label} about it`
+            : "Start an agent on the deck to point it at the page"}
+          onClick={togglePoint}
+        >
+          <MousePointer2 aria-hidden="true" size={13} />
+          Point
+        </button>
+        {liveUrl && (
           <button
             type="button"
             className="workspace-preview-icon"
             aria-label="Open in browser"
             title="Open in browser"
-            onClick={() => void onOpenExternal(selected.url)}
+            onClick={() => void onOpenExternal(liveUrl)}
           >
             <ExternalLink aria-hidden="true" size={14} />
           </button>
         )}
       </header>
 
-      <div className="workspace-preview-frame-shell">
-        {selected && reachability !== "offline" && (
+      <div className={`workspace-preview-frame-shell${phone ? " phone" : ""}`}>
+        {mountUrl && reachability !== "offline" && (
           <iframe
-            key={`${selected.url}:${refreshKey}`}
-            src={selected.url}
-            title={`Preview of ${selected.url}`}
+            ref={frameRef}
+            key={`${mountUrl}:${refreshKey}`}
+            name={frameName}
+            src={mountUrl}
+            title={`Preview of ${selected?.url ?? mountUrl}`}
             referrerPolicy="no-referrer"
             sandbox="allow-forms allow-same-origin allow-scripts"
+            onLoad={() => {
+              if (pointing) getDesktopPreviewApi()?.cancelPoint();
+            }}
           />
         )}
-        {selected && reachability === "offline" && (
+        {pick && pointTarget && (
+          <form
+            className="workspace-preview-note"
+            aria-label={`Note to ${pointTarget.label}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              sendNote();
+            }}
+          >
+            <p className="workspace-preview-note-to">
+              <TileKindIcon kind={pointTarget.kind} size={13} />
+              <span>To <strong>{pointTarget.label}</strong> · with element and screenshot</span>
+            </p>
+            <textarea
+              aria-label="Note for the agent"
+              autoFocus
+              placeholder={`What should change in ${pick.selector}?`}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  sendNote();
+                }
+              }}
+            />
+            <pre className="workspace-preview-note-lines" aria-label="Sent with the note">{pick.lines}</pre>
+            {sendError && <p className="workspace-preview-note-error" role="alert">{sendError}</p>}
+            <div className="workspace-preview-note-actions">
+              <button type="button" onClick={() => setPick(null)}>Cancel</button>
+              <button type="submit" className="primary">Send ↵</button>
+            </div>
+          </form>
+        )}
+        {mountUrl && reachability === "offline" && (
           <div className="workspace-preview-fallback" role="status">
             <h2>Preview is offline</h2>
-            <p><span className="workspace-preview-offline-url">{selected.url}</span> stopped responding.</p>
-            <button type="button" className="workspace-preview-retry" onClick={onRefresh}>Retry</button>
+            <p><span className="workspace-preview-offline-url">{mountUrl}</span> stopped responding.</p>
+            <button type="button" className="workspace-preview-retry" onClick={reload}>Retry</button>
           </div>
         )}
-        {!selected && (
+        {!mountUrl && (
           <div className="workspace-preview-fallback" role="status">
             <h2>No preview URL yet</h2>
             <p>Start a dev server; Alfred will catch localhost URLs from terminal output.</p>
           </div>
         )}
       </div>
+      {mountUrl && <PreviewConsole frameName={frameName} logs={logs} />}
     </section>
   );
+}
+
+/** The page's console and its failed requests, under the page; folded to its header until asked for. */
+function PreviewConsole({ frameName, logs }: { frameName: string; logs: PreviewLogs }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<PreviewLog["kind"]>("console");
+  // A failed request counts as an error, as in a browser's console; Chromium does not report it to the console here.
+  const errors = logs.console.filter((log) => log.level === "error").length + logs.network.length;
+  const warnings = logs.console.filter((log) => log.level === "warning").length;
+  const count = [
+    errors ? `${errors} ${errors === 1 ? "error" : "errors"}` : "",
+    warnings ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "",
+  ].filter(Boolean).join(" · ");
+  const shown = logs[tab];
+  const tabProps = (kind: PreviewLog["kind"]) => ({
+    type: "button" as const,
+    role: "tab",
+    id: `${frameName}-${kind}-tab`,
+    "aria-selected": tab === kind,
+    "aria-controls": open && tab === kind ? `${frameName}-logs` : undefined,
+    tabIndex: tab === kind ? 0 : -1,
+    onClick: () => {
+      setTab(kind);
+      setOpen(true);
+    },
+  });
+
+  return (
+    <section className={`workspace-preview-console${open ? " open" : ""}`} aria-label="Page console">
+      <div className="workspace-preview-console-head">
+        <div className="text-tabs" role="tablist" aria-label="Page logs" onKeyDown={moveTabFocus}>
+          <button {...tabProps("console")}>Console</button>
+          <button {...tabProps("network")}>Network</button>
+        </div>
+        {count && <span className={`workspace-preview-console-count${errors ? " has-errors" : ""}`}>{count}</span>}
+        <button
+          type="button"
+          className="workspace-preview-icon"
+          aria-label={open ? "Hide page console" : "Show page console"}
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronUp aria-hidden="true" size={14} />}
+        </button>
+      </div>
+      {open && (
+        <ol className="workspace-preview-console-lines" id={`${frameName}-logs`} role="tabpanel" aria-labelledby={`${frameName}-${tab}-tab`}>
+          {shown.length === 0 && (
+            <li className="workspace-preview-console-empty">{tab === "console" ? "No console messages" : "No failed requests"}</li>
+          )}
+          {shown.map((log, index) => (
+            <li key={`${log.at}-${index}`} className={`level-${log.level}`}>
+              <time dateTime={new Date(log.at).toISOString()}>{new Date(log.at).toLocaleTimeString("en-GB", { hour12: false })}</time>
+              <span>{log.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function sameOrigin(left: string, right: string | undefined): boolean {
+  try {
+    return right !== undefined && new URL(left).origin === new URL(right).origin;
+  } catch {
+    return false;
+  }
 }
 
 function previewLocationLabel(url: string): string {

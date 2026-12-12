@@ -1,9 +1,8 @@
-import { ChevronRight, Search } from "lucide-react";
+import { AppWindow, ChevronRight, Search } from "lucide-react";
 import type { Ref } from "react";
 import type { HistorySelection } from "../history-presentation";
 import type { SessionTile } from "../session-state";
 import { sessionState } from "../session-status";
-import { moveTabFocus, SESSION_VIEW_IDS } from "../tab-keys";
 import { AlfredSignalGlyph } from "./AlfredSignalGlyph";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
@@ -86,34 +85,18 @@ export function WorkbenchHeader({
       </nav>
       {onDeck && <div className="workbench-session-meta" ref={sessionMetaRef} />}
       <div className="workbench-actions">
-        {onDeck && (session || previewAvailable || previewOpen) && (
+        {onDeck && previewAvailable && (
           <>
-            <div className="workbench-view-tabs" role="tablist" aria-label="Session view" onKeyDown={moveTabFocus}>
-              <button
-                type="button"
-                role="tab"
-                id={SESSION_VIEW_IDS.terminalTab}
-                aria-selected={!previewOpen}
-                aria-controls={session ? SESSION_VIEW_IDS.terminalPanel : undefined}
-                tabIndex={previewOpen ? -1 : 0}
-                onClick={previewOpen ? onTogglePreview : undefined}
-              >
-                Terminal
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id={SESSION_VIEW_IDS.previewTab}
-                aria-selected={previewOpen}
-                aria-controls={previewOpen ? SESSION_VIEW_IDS.previewPanel : undefined}
-                tabIndex={previewOpen ? 0 : -1}
-                disabled={!previewAvailable}
-                title={previewAvailable ? "Preview" : "Start a local dev server to enable Preview"}
-                onClick={previewOpen ? undefined : onTogglePreview}
-              >
-                Preview
-              </button>
-            </div>
+            <button
+              type="button"
+              className="workbench-preview-toggle"
+              aria-pressed={previewOpen}
+              title={previewOpen ? "Hide Preview" : "Show Preview"}
+              onClick={onTogglePreview}
+            >
+              <AppWindow aria-hidden="true" size={13} />
+              <span>Preview</span>
+            </button>
             <span className="workbench-divider" aria-hidden="true" />
           </>
         )}

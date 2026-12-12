@@ -73,7 +73,7 @@ test("the rail shows one state glyph per project and folds rootless projects int
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     await appendFile(await fixtureAgentOutput(paths.root, "claude"), `Ready at ${url}\n`);
     await setWindowSize(app, page, 1120, 720);
-    await page.getByRole("tab", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.getByLabel("Project preview")).toBeVisible();
     await expect(page.getByTestId("project-navigator")).toHaveCSS("width", "264px");
     await expect(alpha.locator(".project-row-label")).toBeVisible();
@@ -86,8 +86,8 @@ test("the rail shows one state glyph per project and folds rootless projects int
   } finally {
     if (keepBusy) clearInterval(keepBusy);
     // Close Preview and the terminals before the server, so nothing asks a closed port during cleanup.
-    const terminalTab = page.getByRole("tab", { name: "Terminal" });
-    if (await terminalTab.isVisible()) await terminalTab.click();
+    const previewToggle = page.getByRole("button", { name: "Preview", exact: true, pressed: true });
+    if (await previewToggle.isVisible()) await previewToggle.click();
     await harness.closeActiveTerminals();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

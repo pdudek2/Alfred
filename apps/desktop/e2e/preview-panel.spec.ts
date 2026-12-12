@@ -6,7 +6,7 @@ import { expect, test } from "./support/electron-app";
 import { fixtureAgentOutput } from "./support/fixture-agents";
 import { startAgent } from "./support/work-layout";
 
-test("Preview takes the terminal's place, keeps Details beside it, and preserves xterm while loaded and offline", async ({ harness }, testInfo) => {
+test("Preview opens beside the focused terminal, in Details' column, and keeps xterm while loaded and offline", async ({ harness }, testInfo) => {
   const { app, page, paths } = harness;
   let server: Server | null = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -29,50 +29,35 @@ test("Preview takes the terminal's place, keeps Details beside it, and preserves
     const input = agent.getByRole("textbox", { name: "Terminal input" });
     await appendFile(await fixtureAgentOutput(paths.root, "claude"), `Ready at ${url}\n`);
 
-    const previewTab = page.getByRole("tab", { name: "Preview" });
-    const terminalTab = page.getByRole("tab", { name: "Terminal" });
-    await expect(previewTab).toBeEnabled();
-    await expect(previewTab).toHaveAttribute("aria-selected", "false");
+    const toggle = page.getByRole("button", { name: "Preview", exact: true });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByLabel("Project preview")).toHaveCount(0);
-    // Each tab points at the panel it shows: the focused terminal, then the preview in its place.
-    const terminalPanel = page.getByRole("tabpanel", { name: "Terminal" });
-    await expect(terminalPanel).toHaveAttribute("data-testid", "xterm-host");
-    await expectControls(terminalTab, terminalPanel);
-    const terminalBox = await xterm.boundingBox();
     const details = page.getByRole("complementary", { name: "Details" });
-    const detailsBox = await details.boundingBox();
+    await expect(details).toBeVisible();
 
-    await previewTab.click();
+    await toggle.click();
     const preview = page.getByLabel("Project preview");
     const frame = page.getByTitle(`Preview of ${url}`);
     await expect(preview).toBeVisible();
-    await expect(frame).toBeVisible();
-    const previewPanel = page.getByRole("tabpanel", { name: "Preview" });
-    await expect(previewPanel.getByLabel("Project preview")).toBeVisible();
-    await expectControls(previewTab, previewPanel);
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(page.frameLocator(`iframe[title="Preview of ${url}"]`).getByText("Preview fixture ready")).toBeVisible();
     await expectSameNode(xtermHandle, xterm);
 
-    // Preview covers exactly the terminal's cell. The terminal keeps its size underneath, so the shell is not
-    // resized, and Details and the session's top-bar details stay where they were.
-    expect(await preview.boundingBox()).toEqual(terminalBox);
-    expect(await xterm.boundingBox()).toEqual(terminalBox);
-    await expect(xterm).toHaveAttribute("inert", "");
-    expect(await details.boundingBox()).toEqual(detailsBox);
+    // Preview takes Details' column, right of the terminal, which stays in reach.
+    await expect(page.locator(".page-column").getByLabel("Project preview")).toBeVisible();
+    await expect(details).toBeHidden();
+    const [terminalBox, previewBox] = [await xterm.boundingBox(), await preview.boundingBox()];
+    expect(terminalBox && previewBox && terminalBox.x + terminalBox.width <= previewBox.x).toBe(true);
+    await expect(xterm).not.toHaveAttribute("inert");
     await expect(page.getByTestId("workbench-header").locator(".session-meta")).toBeVisible();
-    await expect(page.getByRole("separator", { name: "Resize Preview" })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Terminal" })).toHaveCount(0);
 
-    // Details stays beside Preview instead of giving way to it.
-    await expect(details).toBeVisible();
-    await expect(frame).toBeVisible();
-
-    await terminalTab.click();
+    await toggle.click();
     await expect(preview).toHaveCount(0);
-    await expect(input).toBeFocused();
-    await expect(xterm).not.toHaveAttribute("inert", "");
+    await expect(details).toBeVisible();
     await expectSameNode(xtermHandle, xterm);
 
-    await previewTab.click();
+    await toggle.click();
     await expect(frame).toBeVisible();
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setBounds({ x: 0, y: 0, width: 1120, height: 720 });
@@ -82,13 +67,9 @@ test("Preview takes the terminal's place, keeps Details beside it, and preserves
       return bounds ? { width: bounds.width, height: bounds.height } : null;
     })).toEqual({ width: 1120, height: 720 });
     await expect(page.getByTestId("project-navigator")).toHaveCSS("width", "264px");
-    // At the minimum window Details starts hidden; ⌘I puts it back beside Preview.
-    await expect(page.getByTestId("context-column")).toHaveClass(/\bclosed\b/);
-    await page.keyboard.press("ControlOrMeta+i");
-    await expect(details).toBeVisible();
     expect(await page.locator(".terminal-grid-column").evaluate((node) => node.getBoundingClientRect().width))
       .toBeGreaterThanOrEqual(420);
-    expect((await preview.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(420);
+    expect((await preview.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(300);
     await expectSameNode(xtermHandle, xterm);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
       .toBeLessThanOrEqual(0);
@@ -106,9 +87,9 @@ test("Preview takes the terminal's place, keeps Details beside it, and preserves
     harness.expectConnectionRefused(url);
     await expect(preview).toBeVisible();
 
-    const screenshotPath = testInfo.outputPath("preview-tab-offline-1120x720.png");
+    const screenshotPath = testInfo.outputPath("preview-offline-1120x720.png");
     await page.screenshot({ path: screenshotPath });
-    await testInfo.attach("preview-tab-offline-1120x720.png", {
+    await testInfo.attach("preview-offline-1120x720.png", {
       path: screenshotPath,
       contentType: "image/png",
     });
@@ -131,10 +112,4 @@ async function expectSameNode(before: ElementHandle<HTMLElement | SVGElement>, c
   const after = await current.elementHandle();
   if (!after) throw new Error("Expected the current xterm host.");
   expect(await before.evaluate((node, next) => node.isSameNode(next) && node.isConnected, after)).toBe(true);
-}
-
-async function expectControls(tab: Locator, panel: Locator): Promise<void> {
-  const id = await panel.getAttribute("id");
-  expect(id).toBeTruthy();
-  await expect(tab).toHaveAttribute("aria-controls", id!);
 }

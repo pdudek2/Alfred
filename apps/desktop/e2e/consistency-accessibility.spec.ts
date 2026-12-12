@@ -287,7 +287,8 @@ async function selectSurface(
 async function setLongSessionTitle(page: Page, sessionId: string): Promise<void> {
   const header = page.getByTestId("workbench-header");
   await expect(page.locator(`[data-testid="terminal-tile"][data-session-id="${sessionId}"]`)).not.toHaveAttribute("aria-hidden", "true");
-  const title = "Long session title keeps the breadcrumb truncation honest beside the top bar tabs and actions".slice(0, 80);
+  // Capitals, so 80 characters (the rename limit) outgrow the breadcrumb at the minimum window.
+  const title = "LONG SESSION TITLE KEEPS THE BREADCRUMB TRUNCATION HONEST BESIDE THE TOP BAR ACTIONS".slice(0, 80);
   await header.getByRole("button", { name: /^More actions for / }).click();
   await page.getByRole("menuitem", { name: "Rename session", exact: true }).click();
   const rename = header.getByRole("textbox", { name: /^Rename / });

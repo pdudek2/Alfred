@@ -140,6 +140,11 @@ vi.mock("./analytics-ipc.js", () => ({
   registerAnalyticsIpc: vi.fn(),
 }));
 
+vi.mock("./preview-ipc.js", () => ({
+  registerPreviewIpc: vi.fn(),
+  watchPreviewFrames: vi.fn(),
+}));
+
 vi.mock("./staged-plan-store.js", () => ({
   configureStagedPlanPersistence: mocks.configureStagedPlanPersistence,
   isStagedSessionLaunchAllowed: mocks.isStagedSessionLaunchAllowed,
@@ -152,6 +157,7 @@ vi.mock("./terminal-manager.js", () => ({
   killAllTerminalSessions: mocks.killAllTerminalSessions,
   registerTerminalIpc: mocks.registerTerminalIpc,
   savesTerminalData: vi.fn(() => true),
+  typePreviewNote: vi.fn(),
   liveAgentClientIds: vi.fn(() => []),
   restartBlockers: vi.fn(() => []),
   waitForTerminalExits: mocks.waitForTerminalExits,

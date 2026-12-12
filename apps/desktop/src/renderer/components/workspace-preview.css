@@ -1,13 +1,3 @@
-/* Preview takes the terminal's cell in the focused box; the session strip stays under it. */
-.terminal-tile-preview {
-  grid-area: 1 / 1;
-  z-index: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  background: var(--surface-terminal);
-}
-
 .workspace-preview-panel {
   flex: 1 1 auto;
   min-width: 0;
@@ -18,74 +8,60 @@
 
 .workspace-preview-toolbar {
   flex: none;
-  height: 46px;
+  height: 44px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-panel);
 }
 
-.workspace-preview-icon {
+.workspace-preview-icon,
+.workspace-preview-viewport button {
   flex: none;
   width: 28px;
   height: 28px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 0;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
 }
 
-.workspace-preview-icon:hover {
+.workspace-preview-icon:hover:not(:disabled),
+.workspace-preview-viewport button:hover {
   background: var(--surface-control);
   color: var(--text-primary);
 }
 
 .workspace-preview-icon:disabled {
   color: var(--text-faint);
+  opacity: 0.6;
   cursor: default;
 }
 
 .workspace-preview-address {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 8px;
   background: var(--surface-control);
 }
 
-.workspace-preview-url,
-.workspace-preview-source {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.workspace-preview-address-glyph {
+  flex: none;
+  color: var(--signal-shell);
 }
 
-.workspace-preview-url {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--text-primary);
-  font: 400 13px/18px var(--sans);
-  user-select: text;
-}
-
-.workspace-preview-source {
-  flex: 0 100 auto;
-  min-width: 0;
-  color: var(--text-faint);
-  font: 400 12px/16px var(--sans);
-}
-
-.workspace-preview-address select {
+.workspace-preview-address input {
   flex: 1 1 auto;
   min-width: 0;
   height: 28px;
@@ -94,17 +70,57 @@
   background: transparent;
   color: var(--text-primary);
   font: 400 13px/18px var(--sans);
+  text-overflow: ellipsis;
+}
+
+.workspace-preview-address input::placeholder {
+  color: var(--text-faint);
+}
+
+.workspace-preview-address input:focus-visible {
+  outline: none;
+}
+
+.workspace-preview-address input[aria-invalid="true"] {
+  color: var(--signal-danger);
+}
+
+.workspace-preview-source {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--signal-shell);
+  font: 400 12px/16px var(--sans);
+}
+
+.workspace-preview-viewport {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-control);
+}
+
+.workspace-preview-viewport button {
+  height: 26px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.workspace-preview-viewport button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
 }
 
 .workspace-preview-icon:focus-visible,
+.workspace-preview-viewport button:focus-visible,
 .workspace-preview-address:focus-within,
 .workspace-preview-retry:focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: -2px;
-}
-
-.workspace-preview-address select:focus-visible {
-  outline: none;
 }
 
 .workspace-preview-frame-shell {
@@ -113,6 +129,7 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+  justify-content: center;
   padding: 18px;
   background: var(--surface-canvas);
 }
@@ -125,6 +142,15 @@
   border-radius: 10px;
   background: white;
   box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-preview-page);
+}
+
+/* Phone: a 390 px wide page, centred and rounded like the device. */
+.workspace-preview-frame-shell.phone iframe {
+  flex: 0 1 390px;
+  min-width: 0;
+  width: 390px;
+  border-radius: 28px;
+  box-shadow: 0 0 0 1px #2A2A30, var(--shadow-preview-page);
 }
 
 .workspace-preview-fallback {
@@ -175,4 +201,225 @@
 
 .workspace-preview-retry:hover {
   background: var(--surface-control-hover);
+}
+
+/* Beside the terminal Preview is a panel in the page column, framed like a page. */
+.page-column > .workspace-preview-panel {
+  border-radius: 12px;
+  background: var(--surface-panel);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+/* Point and its note wear the colour of the outline the picker draws in the page (v5 Browser board). */
+.workspace-preview-panel {
+  --point: #D97757;
+}
+
+.workspace-preview-point {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 12px/16px var(--sans);
+  cursor: pointer;
+}
+
+.workspace-preview-point:hover:not(:disabled) {
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+.workspace-preview-point[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--point) 55%, transparent);
+  background: color-mix(in oklab, var(--point) 12%, transparent);
+  color: #F2B69D;
+}
+
+.workspace-preview-point:disabled {
+  color: var(--text-faint);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.workspace-preview-point:focus-visible,
+.workspace-preview-note button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+
+.workspace-preview-note {
+  position: absolute;
+  top: 28px;
+  right: 28px;
+  z-index: 1;
+  width: min(300px, calc(100% - 56px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #18181B;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.workspace-preview-note-to {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+}
+
+.workspace-preview-note-to strong {
+  color: #E8A48A;
+  font-weight: 400;
+}
+
+.workspace-preview-note textarea {
+  height: 56px;
+  resize: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: 400 13px/18px var(--sans);
+}
+
+.workspace-preview-note textarea:focus-visible {
+  outline: 1px solid var(--border-focus);
+}
+
+/* Everything the page contributes to the message, as it will be typed, so nothing reaches the agent unseen. */
+.workspace-preview-note-lines {
+  margin: 0;
+  overflow: auto;
+  color: var(--text-muted);
+  font: 400 11px/16px var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.workspace-preview-note-error {
+  margin: 0;
+  color: var(--signal-danger);
+  font: 400 12px/16px var(--sans);
+}
+
+.workspace-preview-note-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workspace-preview-note-actions button {
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+  cursor: pointer;
+}
+
+.workspace-preview-note-actions button:hover {
+  color: var(--text-primary);
+}
+
+.workspace-preview-note-actions .primary {
+  padding: 0 12px;
+  background: var(--text-primary);
+  color: #0B0B0C;
+  font-weight: 500;
+}
+
+.workspace-preview-note-actions .primary:hover {
+  background: #FFFFFF;
+  color: #0B0B0C;
+}
+
+.workspace-preview-console {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--surface-panel);
+}
+
+.workspace-preview-console-head {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 0 12px;
+}
+
+.workspace-preview-console-head .text-tabs {
+  margin-right: auto;
+}
+
+.workspace-preview-console-head .text-tabs [role="tab"] {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.workspace-preview-console-head .workspace-preview-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.workspace-preview-console-count {
+  color: var(--signal-agent);
+  font: 400 12px/16px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-preview-console-count.has-errors {
+  color: var(--signal-danger);
+}
+
+.workspace-preview-console-lines {
+  height: 160px;
+  margin: 0;
+  padding: 0 12px 10px;
+  overflow: auto;
+  list-style: none;
+  color: var(--text-muted);
+  font: 400 12px/18px var(--sans);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.workspace-preview-console-lines li {
+  display: flex;
+  gap: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.workspace-preview-console-lines time {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.workspace-preview-console-lines .level-warning span {
+  color: var(--signal-agent);
+}
+
+.workspace-preview-console-lines .level-error span {
+  color: var(--signal-danger);
+}
+
+.workspace-preview-console-empty {
+  color: var(--text-faint);
 }
