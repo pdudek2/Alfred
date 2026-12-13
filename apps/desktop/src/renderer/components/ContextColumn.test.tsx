@@ -24,6 +24,7 @@ const sessionB: SessionTile = {
 const baseProps = {
   contextOpen: true,
   focusRequestKey: 0,
+  filterFocusKey: 0,
   shortcutModifier: "Cmd" as const,
   tab: "details" as const,
   onSelectTab: () => {},
@@ -145,6 +146,7 @@ describe("Details tab", () => {
           { path: "/workspace/a/src/new.ts", additions: 4, deletions: 0, added: true },
         ],
         onOpen: (path) => opened.push(path),
+        onPastePath: () => {},
       },
     });
     expect(screen.getByRole("tab", { name: "Changes 2" })).toHaveAttribute("aria-selected", "true");
