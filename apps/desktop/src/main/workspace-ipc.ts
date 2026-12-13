@@ -141,7 +141,8 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
       item("Show in Finder", "reveal"),
     ]);
     // The menu closes before its item's click runs; a pick made by then wins.
-    menu.popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined, callback: () => setTimeout(() => resolve(null)) });
+    const window = BrowserWindow.fromWebContents(event.sender);
+    menu.popup({ ...(window ? { window } : {}), callback: () => setTimeout(() => resolve(null)) });
   }));
   trustedIpc.handle(workspaceChannels.revealPath, async (_event, request) => {
     const result = await resolveWorkspacePathForReveal(request, { allowedRoots: await allowedWorkspaceRoots(store, options) });
