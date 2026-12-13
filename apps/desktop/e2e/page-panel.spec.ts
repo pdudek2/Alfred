@@ -270,25 +270,34 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await expect(panel("focus.html")).toBeVisible();
   // The page has made its grab for the keyboard before Alfred's control takes it.
   await expect.poll(() => pageColour(page, panel("focus.html"))).toBe("blue");
-  // ⌘I swaps the panel for Details, with the keyboard in Alfred.
+  // ⌘I lays Details over the panel, with the keyboard in Alfred; the page stays loaded under it and comes back as it was.
   await settings.focus();
   await page.keyboard.press("ControlOrMeta+i");
-  await expect(anyPanel).toHaveCount(0);
+  await expect(anyPanel).toBeHidden();
   await expect(details).toHaveClass(/open/);
+  const pageFrame = () => page.frames().find((frame) => frame.url().includes("focus.html"))!;
+  await pageFrame().evaluate(() => { (window as { kept?: boolean }).kept = true; });
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(panel("focus.html")).toBeVisible();
+  expect(await pageFrame().evaluate(() => (window as { kept?: boolean }).kept)).toBe(true);
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(anyPanel).toBeHidden();
 
   // A page that is gone keeps its name.
   await rows.getByRole("button", { name: "gone.html" }).click();
   await expect(panel("gone.html")).toContainText("This page is no longer there");
-  // Details from the command palette swaps the panel for Details too.
+  // Details from the command palette lays Details over the panel too.
   await page.getByRole("button", { name: "Open command palette" }).click();
   await page.getByRole("dialog", { name: "Command palette" }).getByRole("option", { name: /^Details/ }).click();
-  await expect(anyPanel).toHaveCount(0);
+  await expect(anyPanel).toBeHidden();
   await expect(details).toHaveClass(/open/);
 
   // A page whose script never ends stalls only its own frame.
   await writePage("loop.html", loopPage);
-  // The panel stays shut for a new page; its row opens it.
-  await expect(anyPanel).toHaveCount(0);
+  // The panel stays covered for a new page; its row brings it out.
+  await expect(anyPanel).toBeHidden();
   await rows.getByRole("button", { name: "loop.html" }).click();
   await expect(panel("loop.html")).toBeVisible();
   // Its frame answers nothing (Playwright's own calls into it would hang, so the main process asks).
@@ -409,6 +418,13 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   const filter = tools.getByRole("combobox", { name: "Filter files" });
   await expect(filter).toBeFocused();
   await expect(tools.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+  // Pressed again from the filter, ⌘P hands the place back to the code it covered.
+  await page.keyboard.press("ControlOrMeta+p");
+  await expect(code).toBeVisible();
+  await expect(tools).toHaveClass(/closed/);
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+p");
+  await expect(filter).toBeFocused();
   await page.keyboard.type("APP");
   await expect(tools.getByRole("listbox", { name: "Matching files" }).getByRole("option")).toHaveText([/^TSapp\.tssrc$/]);
   await page.keyboard.press("Escape");
@@ -431,6 +447,7 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   await page.keyboard.press("ControlOrMeta+p");
   // The filter keeps what was typed, as ⌘P left it.
   await expect(filter).toHaveValue("ap");
+  await expect(filter).toBeFocused();
   await page.keyboard.press("Escape");
   await pick("Paste Path into Terminal");
   await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click({ button: "right" });

@@ -52,6 +52,18 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     await expect(page.getByTestId("workbench-header").locator(".session-meta")).toBeVisible();
     await expect(page.getByRole("tab", { name: "Terminal" })).toHaveCount(0);
 
+    // ⌘I lays Tools over Preview and takes it off again; the page stays loaded under it.
+    const frameHandle = await frame.elementHandle();
+    if (!frameHandle) throw new Error("Expected the Preview frame.");
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(details).toBeVisible();
+    await expect(preview).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(preview).toBeVisible();
+    await expect(details).toBeHidden();
+    await expectSameNode(frameHandle, frame);
+
     await toggle.click();
     await expect(preview).toHaveCount(0);
     await expect(details).toBeVisible();

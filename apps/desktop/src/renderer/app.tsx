@@ -223,6 +223,7 @@ export function App() {
   const [previewRefreshKeysByWorkspace, setPreviewRefreshKeysByWorkspace] = useState<Record<string, number>>({});
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [previewBehindByWorkspace, setPreviewBehindByWorkspace] = useState<Record<string, boolean>>({});
+  const [toolsOverByWorkspace, setToolsOverByWorkspace] = useState<Record<string, boolean>>({});
   const [toolsTabs, setToolsTabs] = useState<Record<string, ToolsTab>>({});
   const [detailsColumn, setDetailsColumn] = useState(
     () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
@@ -343,8 +344,9 @@ export function App() {
   const previewInFront = activePreviewDockOpen && !(activePage !== null && previewBehindByWorkspace[activeWorkspace.id]);
   const previewInColumn = previewInFront && activeInspectedSession !== null;
   const columnOpen = pageInColumn || previewInColumn;
-  // A window wide enough for three columns keeps Tools beside the panel; a narrower one swaps them.
-  const detailsVisible = (threeColumns || !columnOpen) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
+  // Without room for three columns Tools covers the panel or Preview, which stay as they were until it goes.
+  const toolsOver = !threeColumns && columnOpen && (toolsOverByWorkspace[activeWorkspace.id] ?? false);
+  const detailsVisible = (threeColumns || !columnOpen || toolsOver) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
   const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "files";
   // The tree highlights the tab the panel shows, or showed before Tools took its place.
   const panelFile = activeInspectedSession
@@ -726,6 +728,10 @@ export function App() {
     });
   }, [activeSelectedSessionId, activeWorkspace.id]);
 
+  const coverWithTools = useCallback((workspaceId: string, over: boolean) => {
+    setToolsOverByWorkspace((current) => (Boolean(current[workspaceId]) === over ? current : { ...current, [workspaceId]: over }));
+  }, []);
+
   const putPreviewBehind = useCallback((workspaceId: string, behind: boolean) => {
     setPreviewBehindByWorkspace((current) => (Boolean(current[workspaceId]) === behind ? current : { ...current, [workspaceId]: behind }));
   }, []);
@@ -748,8 +754,11 @@ export function App() {
   const handleOpenTab = useCallback((sessionId: string, tab: PanelTab) => {
     const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
     setPagePanelStates((current) => ({ ...current, [sessionId]: openTab(current[sessionId], session?.changedFiles, tab) }));
-    if (session) putPreviewBehind(session.workspaceId, true);
-  }, [putPreviewBehind]);
+    if (session) {
+      putPreviewBehind(session.workspaceId, true);
+      coverWithTools(session.workspaceId, false);
+    }
+  }, [coverWithTools, putPreviewBehind]);
 
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
     handleOpenTab(sessionId, { ...file, view: "file" });
@@ -766,13 +775,14 @@ export function App() {
   // The header's Files button: shows the tabs in front of Preview, or hides them when they show.
   const handleToggleFiles = useCallback(() => {
     if (!pageSession) return;
-    if (activePage && !previewInColumn) {
+    if (activePage && !previewInColumn && !toolsOver) {
       handleHidePagePanel(pageSession.id, false);
       return;
     }
     putPreviewBehind(activeWorkspace.id, true);
+    coverWithTools(activeWorkspace.id, false);
     setPagePanelStates((current) => ({ ...current, [pageSession.id]: showPanel(current[pageSession.id]) }));
-  }, [activePage, activeWorkspace.id, handleHidePagePanel, pageSession, previewInColumn, putPreviewBehind]);
+  }, [activePage, activeWorkspace.id, coverWithTools, handleHidePagePanel, pageSession, previewInColumn, putPreviewBehind, toolsOver]);
 
   const [terminalPasteRequest, setTerminalPasteRequest] = useState<TerminalPasteRequest | null>(null);
   const handlePastePath = useCallback((sessionId: string, path: string) => {
@@ -799,13 +809,13 @@ export function App() {
   }, []);
 
   const handleToggleContextDrawer = useCallback(() => {
-    // Tools takes the place Preview shares with the files, so Preview closes even from behind them.
-    if (activePreviewDockOpen && activeInspectedSession && !threeColumns) closePreviewIn(activeWorkspace.id);
-    if (activePage && activeInspectedSession && !threeColumns) {
-      handleHidePagePanel(activeInspectedSession.id, true);
-      return;
-    }
-    if (previewInColumn && !threeColumns) {
+    // Without room for three columns ⌘I lays Tools over the panel or Preview and takes it off again.
+    if (columnOpen && !threeColumns) {
+      coverWithTools(activeWorkspace.id, !toolsOver);
+      if (toolsOver) {
+        setTerminalFocusRequestKey((key) => key + 1);
+        return;
+      }
       contextReturnFocusRef.current = null;
       contextFocusRequestKeyRef.current += 1;
       setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
@@ -824,33 +834,33 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activePreviewDockOpen, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn, threeColumns]);
+  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, threeColumns, toolsOver]);
 
-  // ⌘P: Tools on Files with its filter taking the keyboard; without room for three columns Tools takes the place back.
+  // ⌘P: Tools on Files with its filter taking the keyboard, over the panel or Preview when they share the place.
+  // Pressed again from the filter, it hands the place and the keyboard back.
   const handleFilterFiles = useCallback(() => {
     if (!activeInspectedSession) return;
-    setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "files" }));
-    if (!threeColumns) {
-      if (activePage) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
-      if (activePreviewDockOpen) closePreviewIn(activeWorkspace.id);
+    if (document.activeElement?.closest(".files-filter")) {
+      coverWithTools(activeWorkspace.id, false);
+      setTerminalFocusRequestKey((key) => key + 1);
+      return;
     }
+    setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "files" }));
+    coverWithTools(activeWorkspace.id, true);
     setNeedsYouOpen(false);
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
     setFilterFocusKey((key) => key + 1);
-  }, [activeInspectedSession, activePage, activePreviewDockOpen, activeWorkspace.id, closePreviewIn, threeColumns]);
+  }, [activeInspectedSession, activeWorkspace.id, coverWithTools]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
-    if (!threeColumns) {
-      if (activeInspectedSession) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
-      closePreviewIn(activeWorkspace.id);
-    }
+    coverWithTools(activeWorkspace.id, true);
     setActiveSurface("work");
     contextReturnFocusRef.current = commandPaletteTriggerRef.current;
     setNeedsYouOpen(false);
     contextFocusRequestKeyRef.current += 1;
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeInspectedSession, activeWorkspace.id, closePreviewIn, threeColumns]);
+  }, [activeWorkspace.id, coverWithTools]);
 
   useEffect(() => {
     const wide = window.matchMedia(THREE_COLUMN_QUERY);
@@ -1043,7 +1053,8 @@ export function App() {
   const handleTogglePreviewDock = useCallback(() => {
     if (!previewVisible) return;
     putPreviewBehind(activeWorkspace.id, false);
-    if (previewInFront) {
+    coverWithTools(activeWorkspace.id, false);
+    if (previewInFront && !toolsOver) {
       handleClosePreviewDock();
       return;
     }
@@ -1053,7 +1064,7 @@ export function App() {
       [activeWorkspace.id]: true,
     }));
     persistActiveWorkspaceViewState({ previewDockOpen: true });
-  }, [activeWorkspace.id, handleClosePreviewDock, persistActiveWorkspaceViewState, previewInFront, previewVisible, putPreviewBehind]);
+  }, [activeWorkspace.id, coverWithTools, handleClosePreviewDock, persistActiveWorkspaceViewState, previewInFront, previewVisible, putPreviewBehind, toolsOver]);
 
   // Picking an agent ends a typed agent's turn as the focus; picking that shell keeps your pick for when it returns.
   const takeFocusFromPromotedShell = useCallback((workspaceId: string, sessionId: string): boolean => {
@@ -2534,7 +2545,9 @@ export function App() {
         shortcut: shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I",
         onShow: (tab) => {
           setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: tab }));
-          handleHidePagePanel(pageSession.id, true);
+          coverWithTools(activeWorkspace.id, true);
+          contextFocusRequestKeyRef.current += 1;
+          setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
         },
       } : undefined}
     />
@@ -2667,9 +2680,9 @@ export function App() {
             needsYouTriggerRef={needsYouTriggerRef}
             now={now}
             previewAvailable={previewVisible}
-            previewOpen={previewInFront}
+            previewOpen={previewInFront && !toolsOver}
             openFiles={panelFile && pageView.tabs.length > 0 ? { active: panelFile, more: pageView.tabs.length - 1 } : null}
-            filesOpen={pageInColumn && !previewInColumn}
+            filesOpen={pageInColumn && !previewInColumn && !toolsOver}
             onToggleFiles={handleToggleFiles}
             projectDetail={workspaceDetail(activeWorkspace)}
             projectLabel={activeWorkspace.label}
@@ -2770,7 +2783,7 @@ export function App() {
             `surface-${activeSurface}`,
             activePreviewDockOpen ? "preview-visible" : "",
             detailsVisible ? "context-visible" : "",
-            columnOpen ? "page-visible" : "",
+            columnOpen && !toolsOver ? "page-visible" : "",
           ].filter(Boolean).join(" ")}
           data-testid="workbench-shell"
         >
@@ -2953,7 +2966,7 @@ export function App() {
             }}
           />
           {columnOpen && (
-            <div className="page-column">
+            <div className="page-column" hidden={toolsOver || undefined}>
               <ColumnResizeHandle
                 label="Resize page"
                 edge="left"

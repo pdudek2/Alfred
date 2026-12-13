@@ -4417,7 +4417,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("workbench-shell")).not.toHaveClass("context-visible");
 
     await selectSurface(user, "Details");
-    expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Project preview")).not.toBeVisible();
     expect(screen.getByTestId("workbench-shell")).toHaveClass("context-visible");
     expect(screen.getByRole("complementary", { name: "Tools" })).toBeVisible();
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);
