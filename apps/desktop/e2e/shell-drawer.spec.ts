@@ -144,7 +144,7 @@ test("shows Preview and an opened file above the drawer in a project with no age
     await expect(file).toBeVisible();
     await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expectAbove(file, drawerHead);
-    await expect(page.getByRole("complementary", { name: "Details" })).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Tools" })).toHaveCount(0);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

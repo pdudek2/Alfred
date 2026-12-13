@@ -104,7 +104,7 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
   await expect(paletteTrigger).toBeFocused();
 
   await selectSurface(page, "Details");
-  const context = page.getByRole("complementary", { name: "Details" });
+  const context = page.getByRole("complementary", { name: "Tools" });
   await expect(context).toBeVisible();
   await expectSansFont(context);
   await page.screenshot({

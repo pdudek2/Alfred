@@ -18,7 +18,8 @@ export type TerminalResumeTarget = {
 
 /** Lines the agent's own edits added and removed in this conversation, read from its transcript at each turn's end. */
 export type TerminalChangeStats = { additions: number; deletions: number };
-export type TerminalFileChange = TerminalChangeStats & { path: string };
+/** `added` when the agent created the file in this conversation. */
+export type TerminalFileChange = TerminalChangeStats & { path: string; added?: true };
 /** The git worktree an agent last worked in, as git reports it. */
 export type TerminalWorkTree = { root: string; branch?: string };
 

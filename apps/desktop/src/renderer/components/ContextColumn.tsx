@@ -1,40 +1,66 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ListCollapse } from "lucide-react";
+import type { TerminalFileChange } from "../../shared/terminal-ipc";
+import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
-import { SideColumnHeader } from "./SideColumnHeader";
+import { ChangesList } from "./ChangesList";
+import { FileTree } from "./FileTree";
+import "./tools-column.css";
+
+export type ToolsTab = "files" | "changes" | "details";
 
 export type ContextColumnProps = {
   contextOpen: boolean;
   dismissalSuspended?: boolean;
   focusRequestKey: number;
   shortcutModifier: "Cmd" | "Ctrl";
+  tab: ToolsTab;
+  onSelectTab: (tab: ToolsTab) => void;
+  /** The focused session's folder and changes; none without a session. */
+  session: {
+    folder: string;
+    changedFiles: readonly TerminalFileChange[];
+    /** The file showing in the panel beside the terminal. */
+    activePath: string | null;
+    onOpen: (path: string) => void;
+  } | null;
   timelineProps: AgentTimelinePanelProps;
 };
 
+const TAB_LABELS: Record<ToolsTab, string> = { files: "Files", changes: "Changes", details: "Details" };
+
 /**
- * Details holds the column the session stack had. It is a column, not a drawer: ⌘I hides and shows it, and Escape
- * stays with whatever has focus (a confirmation, the plan line, a menu).
+ * Tools holds the column the session stack had: the session's files, the files its agent changed, and Details. It is
+ * a column, not a drawer: ⌘I hides and shows it, and Escape stays with whatever has focus.
  */
 export function ContextColumn({
   contextOpen,
   dismissalSuspended = false,
   focusRequestKey,
   shortcutModifier,
+  tab,
+  onSelectTab,
+  session,
   timelineProps,
 }: ContextColumnProps) {
-  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
+  const [collapseRequest, setCollapseRequest] = useState(0);
 
   useEffect(() => {
     if (!contextOpen || focusRequestKey === handledFocusRequestKeyRef.current) return;
     handledFocusRequestKeyRef.current = focusRequestKey;
     if (dismissalSuspended) return;
-    const frame = requestAnimationFrame(() => headingRef.current?.focus());
+    const frame = requestAnimationFrame(() => tabsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
     return () => cancelAnimationFrame(frame);
   }, [contextOpen, dismissalSuspended, focusRequestKey]);
 
+  const changes = session?.changedFiles.length ?? 0;
+  const changesSignature = session?.changedFiles.map((file) => `${file.path}:${file.additions}:${file.deletions}`).join("|") ?? "";
+
   return (
     <aside
-      aria-label="Details"
+      aria-label="Tools"
       className={`context-column ${contextOpen ? "open" : "closed"}`}
       data-testid="context-column"
     >
@@ -44,8 +70,46 @@ export function ContextColumn({
         aria-hidden={contextOpen ? "false" : "true"}
         inert={!contextOpen || undefined}
       >
-        <SideColumnHeader headingRef={headingRef} shortcutModifier={shortcutModifier} />
-        <AgentTimelinePanel {...timelineProps} />
+        <div className="tools-head">
+          <div ref={tabsRef} className="tools-tabs" role="tablist" aria-label="Tools" onKeyDown={moveTabFocus}>
+            {(["files", "changes", "details"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                id={`tools-tab-${name}`}
+                aria-selected={tab === name}
+                aria-controls="tools-panel"
+                tabIndex={tab === name ? 0 : -1}
+                onClick={() => onSelectTab(name)}
+              >
+                {TAB_LABELS[name]}
+                {name === "changes" && changes > 0 && <>{" "}<span className="tools-tab-count">{changes}</span></>}
+              </button>
+            ))}
+          </div>
+          {tab === "files" && session && (
+            <button
+              type="button"
+              className="tools-action"
+              aria-label="Collapse all folders"
+              title="Collapse all folders"
+              onClick={() => setCollapseRequest((count) => count + 1)}
+            >
+              <ListCollapse aria-hidden="true" size={14} />
+            </button>
+          )}
+          <kbd className="tools-shortcut">{shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I"}</kbd>
+        </div>
+        <div id="tools-panel" className={`tools-panel tools-panel-${tab}`} role="tabpanel" aria-labelledby={`tools-tab-${tab}`}>
+          {tab === "details" && <AgentTimelinePanel {...timelineProps} />}
+          {tab === "files" && (session
+            ? <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} />
+            : <p className="tools-empty">No session is focused</p>)}
+          {tab === "changes" && (session
+            ? <ChangesList files={session.changedFiles} folder={session.folder} onOpen={session.onOpen} />
+            : <p className="tools-empty">No session is focused</p>)}
+        </div>
       </div>
     </aside>
   );

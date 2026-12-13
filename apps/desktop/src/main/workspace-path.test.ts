@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PAGE_PATH } from "../shared/workspace-ipc.js";
-import { isAllowedWorkspacePath, resolveLinkedImage, resolveWorkspacePathForReveal } from "./workspace-path.js";
+import { execFileSync } from "node:child_process";
+import { isAllowedWorkspacePath, listWorkspaceDir, parseGitStatus, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileMarks } from "./workspace-path.js";
 
 let temporaryDirectory = "";
 
@@ -208,5 +209,131 @@ describe("workspace-path", () => {
       error: "Image does not exist.",
     });
     await expect(resolveLinkedImage(null)).resolves.toEqual({ ok: false, error: "Invalid image path." });
+  });
+  it("reads text files for the code view only inside registered roots, under the cap and not binary", async () => {
+    const root = path.join(temporaryDirectory, "project");
+    const outside = path.join(temporaryDirectory, "outside");
+    await fs.mkdir(path.join(root, "src"), { recursive: true });
+    await fs.mkdir(outside);
+    const source = path.join(root, "src", "app.ts");
+    await fs.writeFile(source, "export const app = 1;\n");
+    await fs.writeFile(path.join(outside, "secret.ts"), "secret");
+    await fs.symlink(outside, path.join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
+    await fs.writeFile(path.join(root, "big.ts"), "x".repeat(31));
+    await fs.writeFile(path.join(root, "logo.bin"), Buffer.from([0x89, 0x50, 0x00, 0x47]));
+    const read = (request: unknown) => readWorkspaceTextFile(request, { allowedRoots: [root], maxBytes: 30 });
+
+    await expect(read({ path: source })).resolves.toMatchObject({ ok: true, text: "export const app = 1;\n" });
+    // An agent names files relative to the session's folder.
+    await expect(read({ path: "src/app.ts", cwd: root })).resolves.toMatchObject({ ok: true, text: "export const app = 1;\n" });
+    await expect(read({ path: "src/app.ts" })).resolves.toEqual({ ok: false, error: "Invalid file path." });
+    await expect(read({ path: path.join(outside, "secret.ts") })).resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(read({ path: "linked/secret.ts", cwd: root })).resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(read({ path: path.join(root, "big.ts") })).resolves.toEqual({ ok: false, error: "File is too large to show." });
+    await expect(read({ path: path.join(root, "logo.bin") })).resolves.toEqual({ ok: false, error: "Binary file." });
+    await expect(read({ path: path.join(root, "src") })).resolves.toEqual({ ok: false, error: "Not a file." });
+    await expect(read({ path: path.join(root, "gone.ts") })).resolves.toEqual({ ok: false, error: "File does not exist." });
+    await expect(readWorkspaceTextFile({ path: source }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(read(null)).resolves.toEqual({ ok: false, error: "Invalid file path." });
+  });
+
+  it("lists a project folder for the file tree: folders first, .git hidden, symlinks as leaves, capped, inside roots only", async () => {
+    const root = path.join(temporaryDirectory, "project");
+    const outside = path.join(temporaryDirectory, "outside");
+    await fs.mkdir(path.join(root, "src"), { recursive: true });
+    await fs.mkdir(path.join(root, ".git"));
+    await fs.mkdir(outside);
+    await fs.writeFile(path.join(root, "README.md"), "");
+    await fs.writeFile(path.join(root, "app.ts"), "");
+    await fs.writeFile(path.join(root, ".env"), "");
+    await fs.symlink(outside, path.join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
+    const list = (request: unknown, maxEntries?: number) => listWorkspaceDir(request, { allowedRoots: [root], ...(maxEntries ? { maxEntries } : {}) });
+
+    await expect(list({ path: root })).resolves.toEqual({
+      ok: true,
+      truncated: false,
+      entries: [
+        { name: "src", kind: "dir" },
+        { name: ".env", kind: "file" },
+        { name: "app.ts", kind: "file" },
+        { name: "linked", kind: "file" },
+        { name: "README.md", kind: "file" },
+      ],
+    });
+    await expect(list({ path: "src", cwd: root })).resolves.toEqual({ ok: true, truncated: false, entries: [] });
+    await expect(list({ path: root }, 2)).resolves.toMatchObject({ ok: true, truncated: true, entries: [{ name: "src" }, { name: ".env" }] });
+    await expect(list({ path: "linked", cwd: root })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
+    await expect(list({ path: outside })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
+    await expect(list({ path: path.join(root, "app.ts") })).resolves.toEqual({ ok: false, error: "Not a folder." });
+    await expect(list({ path: "src" })).resolves.toEqual({ ok: false, error: "Invalid folder path." });
+    await expect(listWorkspaceDir({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
+  });
+
+  it("reads git's marks for the files under a folder, relative to it", async () => {
+    const root = path.join(temporaryDirectory, "repo");
+    await fs.mkdir(path.join(root, "src"), { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    git("init", "-q");
+    await fs.writeFile(path.join(root, ".gitignore"), "dist/\n");
+    await fs.writeFile(path.join(root, "src", "kept.ts"), "a\n");
+    await fs.writeFile(path.join(root, "src", "changed.ts"), "a\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "start");
+    await fs.writeFile(path.join(root, "src", "changed.ts"), "b\n");
+    await fs.writeFile(path.join(root, "src", "added.ts"), "c\n");
+    git("add", "src/added.ts");
+    await fs.writeFile(path.join(root, "src", "new.ts"), "d\n");
+    await fs.mkdir(path.join(root, "dist"));
+    await fs.writeFile(path.join(root, "dist", "out.js"), "");
+
+    await expect(workspaceFileMarks({ path: root }, { allowedRoots: [root] })).resolves.toEqual({
+      ok: true,
+      marks: { "src/changed.ts": "M", "src/added.ts": "A", "src/new.ts": "U", "dist/": "I" },
+    });
+    await expect(workspaceFileMarks({ path: "src", cwd: root }, { allowedRoots: [root] })).resolves.toEqual({
+      ok: true,
+      marks: { "changed.ts": "M", "added.ts": "A", "new.ts": "U" },
+    });
+    await expect(workspaceFileMarks({ path: temporaryDirectory }, { allowedRoots: [temporaryDirectory] })).resolves.toEqual({ ok: true, marks: {} });
+    await expect(workspaceFileMarks({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
+  });
+
+  it("runs git only at the registered root, with repository commands off", async () => {
+    const root = path.join(temporaryDirectory, "repo");
+    const nested = path.join(root, "vendor", "lib");
+    const marker = path.join(temporaryDirectory, "ran");
+    await fs.mkdir(nested, { recursive: true });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    git(root, "init", "-q");
+    await fs.writeFile(path.join(root, "a.ts"), "a\n");
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "start");
+    await fs.writeFile(path.join(root, "a.ts"), "b\n");
+    git(nested, "init", "-q");
+    // Both repositories name a command for git to run on status; neither may run.
+    const command = `touch '${marker.split(path.sep).join("/")}'`;
+    git(nested, "config", "core.fsmonitor", command);
+    git(root, "config", "core.fsmonitor", command);
+
+    await expect(workspaceFileMarks({ path: nested }, { allowedRoots: [root] })).resolves.toEqual({ ok: true, marks: {} });
+    await expect(workspaceFileMarks({ path: root }, { allowedRoots: [root] })).resolves.toEqual({
+      ok: true,
+      marks: { "a.ts": "M", "vendor/": "U" },
+    });
+    await expect(fs.access(marker)).rejects.toThrow();
+    // A registered folder that is only part of a repository has no marks.
+    await expect(workspaceFileMarks({ path: path.join(root, "vendor") }, { allowedRoots: [path.join(root, "vendor")] })).resolves.toEqual({ ok: true, marks: {} });
+  });
+
+  it("parses git status records, skipping a rename's old path", () => {
+    expect(parseGitStatus(" M a.ts\0A  b.ts\0R  c.ts\0old.ts\0?? d/\0!! dist/\0AM e.ts\0 D f.ts\0")).toEqual({
+      "a.ts": "M",
+      "b.ts": "A",
+      "c.ts": "M",
+      "d/": "U",
+      "dist/": "I",
+      "e.ts": "A",
+      "f.ts": "M",
+    });
   });
 });

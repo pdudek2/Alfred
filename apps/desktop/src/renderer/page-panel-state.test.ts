@@ -1,51 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { agentPages, openedFile, pagePanelFile, pagePanelPage, pickedPage } from "./page-panel-state";
+import { agentPages, closeTab, hidePanel, openTab, pagePanelView, showPanel, tabKey, type PagePanelState, type PanelTab } from "./page-panel-state";
 
 const file = (path: string, additions = 1) => ({ path, additions, deletions: 0 });
+const page = (path: string): PanelTab => ({ view: "page", path, cwd: "/r" });
+const shown = (files: Parameters<typeof pagePanelView>[0], state: PagePanelState | undefined) => pagePanelView(files, "/r", state).active?.path ?? null;
 
-describe("pagePanelPage", () => {
-  it("opens with the first page, follows the last edit and stays shut once closed", () => {
-    expect(pagePanelPage([file("/r/app.ts")], undefined)).toBeNull();
-    expect(pagePanelPage(undefined, undefined)).toBeNull();
-    expect(pagePanelPage([file("/r/app.ts"), file("/r/a.html")], undefined)?.path).toBe("/r/a.html");
-    // Changed files lists the page edited last at the end.
-    expect(pagePanelPage([file("/r/a.html"), file("/r/b.svg")], undefined)?.path).toBe("/r/b.svg");
-    expect(pagePanelPage([file("/r/a.html"), file("/r/b.svg"), file("/r/c.htm")], { closed: true })).toBeNull();
+describe("page panel", () => {
+  it("opens with the agent's first page and follows the page edited last", () => {
+    expect(shown([file("/r/app.ts")], undefined)).toBeNull();
+    expect(shown(undefined, undefined)).toBeNull();
+    expect(shown([file("/r/app.ts"), file("/r/a.html")], undefined)).toBe("/r/a.html");
+    // Changed files lists the file edited last at the end; tabs sort by name.
+    expect(shown([file("/r/b.svg"), file("/r/a.html")], undefined)).toBe("/r/a.html");
+    expect(pagePanelView([file("/r/b.svg"), file("/r/a.html")], "/r", undefined).tabs.map((tab) => tab.path)).toEqual(["/r/a.html", "/r/b.svg"]);
   });
 
   it("holds a picked page until the agent edits a page again", () => {
     const files = [file("/r/a.html"), file("/r/b.html")];
-    const choice = pickedPage(files, "/r/a.html");
-    expect(pagePanelPage(files, choice)?.path).toBe("/r/a.html");
-    expect(pagePanelPage([...files, file("/r/notes.ts")], choice)?.path).toBe("/r/a.html");
+    const picked = openTab(undefined, files, page("/r/a.html"));
+    expect(shown(files, picked)).toBe("/r/a.html");
+    expect(shown([...files, file("/r/notes.ts")], picked)).toBe("/r/a.html");
     // The agent edits b.html again: same page last, new counts.
-    expect(pagePanelPage([file("/r/a.html"), file("/r/b.html", 2)], choice)?.path).toBe("/r/b.html");
-    expect(pagePanelPage([file("/r/b.html"), file("/r/c.html")], choice)?.path).toBe("/r/c.html");
+    expect(shown([file("/r/a.html"), file("/r/b.html", 2)], picked)).toBe("/r/b.html");
   });
 
-  it("shows an image or PDF opened from the terminal until the agent edits a page again, and keeps its tab", () => {
-    const files = [file("/r/a.html")];
-    const shot = { path: "out/shot.png", cwd: "/r" };
-    const report = { path: "/r/report.pdf", cwd: "/r" };
-    let choice = openedFile(files, undefined, shot);
-    choice = openedFile(files, choice, report);
-    expect(pagePanelFile(files, choice)).toEqual(report);
-    expect(choice.files).toEqual([shot, report]);
-    // Opening one again moves it to the end, once.
-    expect(openedFile(files, choice, shot).files).toEqual([report, shot]);
-    // A page pick keeps the opened files as tabs.
-    const page = pickedPage(files, "/r/a.html", choice);
-    expect(pagePanelFile(files, page)).toBeNull();
-    expect(page.files).toEqual([shot, report]);
-    // The agent edits a page: the panel follows it.
-    expect(pagePanelFile([file("/r/a.html", 2)], choice)).toBeNull();
-    expect(pagePanelFile(files, { ...choice, closed: true })).toBeNull();
+  it("keeps an opened image or code showing when the agent edits a page", () => {
+    const files = [file("/r/a.html"), file("/r/src/app.ts")];
+    const shot = { view: "file" as const, path: "out/shot.png", cwd: "/r" };
+    const code = { view: "code" as const, path: "src/app.ts", cwd: "/r" };
+    let state = openTab(undefined, files, shot);
+    state = openTab(state, files, code);
+    expect(pagePanelView(files, "/r", state).active).toEqual(code);
+    expect(pagePanelView([file("/r/a.html", 2)], "/r", state).active).toEqual(code);
+    expect(pagePanelView(files, "/r", state).tabs).toEqual([page("/r/a.html"), shot, code]);
+    // Opening one again moves it to the end, once; a relative and an absolute name are one tab.
+    expect(openTab(state, files, shot).opened).toEqual([code, shot]);
+    expect(openTab(state, files, { view: "code", path: "/r/src/app.ts", cwd: "/r" }).opened).toEqual([shot, { view: "code", path: "/r/src/app.ts", cwd: "/r" }]);
+    // A page can be open as a page and as code.
+    expect(tabKey(page("/r/a.html"))).not.toBe(tabKey({ view: "code", path: "/r/a.html", cwd: "/r" }));
     // Without pages a file still opens.
-    expect(pagePanelFile(undefined, openedFile(undefined, undefined, shot))).toEqual(shot);
+    expect(pagePanelView(undefined, "/r", openTab(undefined, undefined, shot)).active).toEqual(shot);
+  });
+
+  it("closes one tab at a time; a closed page comes back as a tab when edited, without taking the panel", () => {
+    const files = [file("/r/a.html"), file("/r/b.html")];
+    const code = { view: "code" as const, path: "/r/app.ts", cwd: "/r" };
+    let state = openTab(undefined, files, code);
+    state = closeTab(state, files, "/r", page("/r/b.html"));
+    expect(pagePanelView(files, "/r", state)).toEqual({ tabs: [page("/r/a.html"), code], active: code });
+    // b.html edited again: its tab returns, code keeps the panel.
+    const edited = [file("/r/a.html"), file("/r/b.html", 3)];
+    expect(pagePanelView(edited, "/r", state)).toEqual({ tabs: [page("/r/a.html"), page("/r/b.html"), code], active: code });
+    // Closing the shown tab shows its neighbour; closing the last one hides the panel and keeps nothing.
+    state = closeTab(state, files, "/r", code);
+    expect(shown(files, state)).toBe("/r/a.html");
+    state = closeTab(state, files, "/r", page("/r/a.html"));
+    expect(pagePanelView(files, "/r", state)).toEqual({ tabs: [], active: null });
+    expect(state.hidden).toBe(true);
+    // A page edited after everything was closed returns as a tab, but the panel stays hidden.
+    expect(pagePanelView(edited, "/r", state)).toEqual({ tabs: [page("/r/b.html")], active: null });
+  });
+
+  it("hides without losing tabs, and shows them again", () => {
+    const files = [file("/r/a.html")];
+    const code = { view: "code" as const, path: "/r/app.ts", cwd: "/r" };
+    const state = hidePanel(openTab(undefined, files, code));
+    expect(pagePanelView(files, "/r", state)).toEqual({ tabs: [page("/r/a.html"), code], active: null });
+    expect(pagePanelView([file("/r/a.html", 2)], "/r", state).active).toBeNull();
+    expect(pagePanelView(files, "/r", showPanel(state)).active).toEqual(code);
+    expect(pagePanelView(files, "/r", openTab(state, files, page("/r/a.html"))).active).toEqual(page("/r/a.html"));
   });
 
   it("keeps pages only, in the order of last edit", () => {
-    expect(agentPages([file("/r/a.HTML"), file("/r/app.ts"), file("/r/b.svg"), file("/r/c.md")]).map((page) => page.path))
+    expect(agentPages([file("/r/a.HTML"), file("/r/app.ts"), file("/r/b.svg"), file("/r/c.md")]).map((item) => item.path))
       .toEqual(["/r/a.HTML", "/r/b.svg"]);
   });
 });

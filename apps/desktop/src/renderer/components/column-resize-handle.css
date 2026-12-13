@@ -32,9 +32,9 @@
   background: var(--focus-border);
 }
 
-/* The page panel's handle sits in the gap left of the panel, its line in the middle of the gap. */
+/* The page panel's handle straddles the panel's left edge, its line on the edge. */
 .column-resize-handle.edge-left {
-  left: -9px;
+  left: -3px;
   right: auto;
 }
 

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import "./column-resize-handle.css";
 
 const KEY_STEP = 16;
@@ -9,18 +9,30 @@ export type ColumnResizeHandleProps = {
   edge: "left" | "right" | "top";
   /** The custom property on `.desktop-frame` that sizes the column or row. */
   cssVariable: string;
-  width: number;
+  /** null while the column sizes itself in CSS; the handle then works from the width it shows. */
+  width: number | null;
   min: number;
   max: number;
-  /** The width a double click goes back to. */
-  initial: number;
+  /** The width a double click goes back to, or `onReset` when the column sizes itself. */
+  initial: number | null;
   /** The widest the column can be in the window as it is now, below `max`. */
   room?: (handle: HTMLElement) => number;
   onChange: (width: number) => void;
+  onReset?: () => void;
 };
 
-export function ColumnResizeHandle({ label, edge, cssVariable, width, min, max, initial, room, onChange }: ColumnResizeHandleProps) {
+export function ColumnResizeHandle({ label, edge, cssVariable, width: set, min, max, initial, room, onChange, onReset }: ColumnResizeHandleProps) {
   const drag = useRef<{ startAt: number; start: number; width: number; max: number } | null>(null);
+  const handleRef = useRef<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState<number | null>(null);
+  useEffect(() => {
+    const column = handleRef.current?.parentElement;
+    if (set !== null || !column || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setMeasured(Math.round(entry!.contentRect.width)));
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, [set]);
+  const width = set ?? measured ?? min;
   const outward = edge === "right" ? 1 : -1;
   const vertical = edge === "top";
   const pointerAt = (event: PointerEvent) => (vertical ? event.clientY : event.clientX);
@@ -47,8 +59,10 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width, min, max, 
     frame(event.currentTarget)?.classList.remove("column-resizing");
     const dragged = drag.current?.width;
     drag.current = null;
-    if (dragged !== undefined && dragged !== width) onChange(dragged);
-    else frame(event.currentTarget)?.style.setProperty(cssVariable, `${width}px`);
+    // Compared with the stored width: a measured one already follows the drag.
+    if (dragged !== undefined && dragged !== set) onChange(dragged);
+    else if (set === null) frame(event.currentTarget)?.style.removeProperty(cssVariable);
+    else frame(event.currentTarget)?.style.setProperty(cssVariable, `${set}px`);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const upTo = widest(event.currentTarget);
@@ -64,6 +78,7 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width, min, max, 
 
   return (
     <div
+      ref={handleRef}
       className={`column-resize-handle edge-${edge}`}
       role="separator"
       aria-label={label}
@@ -72,7 +87,7 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width, min, max, 
       aria-valuemax={max}
       aria-valuenow={width}
       tabIndex={0}
-      onDoubleClick={() => onChange(initial)}
+      onDoubleClick={() => (initial === null ? onReset?.() : onChange(initial))}
       onKeyDown={handleKeyDown}
       onLostPointerCapture={handleDragEnd}
       onPointerDown={handlePointerDown}

@@ -25,16 +25,19 @@ const baseProps = {
   contextOpen: true,
   focusRequestKey: 0,
   shortcutModifier: "Cmd" as const,
+  tab: "details" as const,
+  onSelectTab: () => {},
+  session: null,
   timelineProps: { session: sessionA },
 };
 
 type ContextOverrides = Partial<ContextColumnProps> & {
   dismissalSuspended?: boolean;
-  session?: SessionTile;
+  tile?: SessionTile;
 };
 
 function contextWith(overrides: ContextOverrides = {}) {
-  const { session, ...props } = overrides;
+  const { tile: session, ...props } = overrides;
   const contextProps = {
     ...baseProps,
     ...props,
@@ -58,7 +61,7 @@ afterEach(() => {
 
 describe("Details tab", () => {
   it("shows Location for the focused session", () => {
-    renderContext({ session: { ...sessionA, agentKind: "codex" } });
+    renderContext({ tile: { ...sessionA, agentKind: "codex" } });
     const location = screen.getByRole("region", { name: "Location" });
     expect(location.querySelector("dl")).toBeNull();
     expect(location).toHaveTextContent("/workspace/a");
@@ -71,37 +74,36 @@ describe("Details tab", () => {
     renderContext({ contextOpen: true });
     confirmation.focus();
     expect(fireEvent.keyDown(confirmation, { key: "Escape" })).toBe(true);
-    screen.getByRole("heading", { name: "Details" }).focus();
+    screen.getByRole("tab", { name: "Details" }).focus();
     expect(fireEvent.keyDown(document.activeElement!, { key: "Escape" })).toBe(true);
   });
 
-  it("exposes one elevated Details boundary with no nested dock card", () => {
+  it("exposes one Tools column whose tabs are Files, Changes and Details", () => {
     renderContext({ contextOpen: true });
 
-    const column = screen.getByRole("complementary", { name: "Details" });
+    const column = screen.getByRole("complementary", { name: "Tools" });
     expect(column).toHaveAttribute("data-testid", "context-column");
-    // Sessions live in the rail's tree, so the column is headed Details alone.
-    expect(within(column).getByRole("heading", { level: 2, name: "Details" })).toBeInTheDocument();
-    expect(within(column).queryByRole("tablist")).toBeNull();
+    expect(within(column).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Files", "Changes", "Details"]);
+    expect(within(column).getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
     expect(column).toHaveTextContent("⌘I");
     expect(within(column).queryByRole("button", { name: "Close Details panel" })).toBeNull();
     expect(column.querySelectorAll(".context-drawer")).toHaveLength(1);
     expect(column.querySelector(".side-dock-stack")).toBeNull();
   });
 
-  it("focuses its heading when Details opens", async () => {
+  it("focuses its selected tab when the column opens", async () => {
     const { rerender } = renderContext({ contextOpen: false });
 
     rerender(contextWith({ contextOpen: true, focusRequestKey: 1 }));
 
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Details" })).toHaveFocus());
   });
 
   it("leaves focus where it is when Details closes from outside", async () => {
     const workspaceTrigger = document.createElement("button");
     document.body.append(workspaceTrigger);
     const { rerender } = renderContext({ contextOpen: true, focusRequestKey: 1 });
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Details" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Details" })).toHaveFocus());
 
     workspaceTrigger.focus();
     rerender(contextWith({ contextOpen: false }));
@@ -120,12 +122,38 @@ describe("Details tab", () => {
   });
 
   it("rebinds the visible timeline to the selected session without a second status rail", () => {
-    const { rerender } = renderContext({ session: sessionA, contextOpen: true });
+    const { rerender } = renderContext({ tile: sessionA, contextOpen: true });
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent(sessionA.title);
 
-    rerender(contextWith({ session: sessionB, contextOpen: true }));
+    rerender(contextWith({ tile: sessionB, contextOpen: true }));
 
     expect(screen.getByLabelText("Agent activity")).toHaveTextContent(sessionB.title);
     expect(screen.getByTestId("context-column").children).toHaveLength(1);
+  });
+
+  it("lists the agent's changed files once with their totals, and opens one", () => {
+    const opened: string[] = [];
+    let selected = "";
+    renderContext({
+      tab: "changes",
+      onSelectTab: (tab) => { selected = tab; },
+      session: {
+        folder: "/workspace/a",
+        activePath: null,
+        changedFiles: [
+          { path: "/workspace/a/src/app.ts", additions: 3, deletions: 1 },
+          { path: "/workspace/a/src/new.ts", additions: 4, deletions: 0, added: true },
+        ],
+        onOpen: (path) => opened.push(path),
+      },
+    });
+    expect(screen.getByRole("tab", { name: "Changes 2" })).toHaveAttribute("aria-selected", "true");
+    const list = screen.getByRole("region", { name: "Changed files" });
+    expect(list).toHaveTextContent("This session+7−1");
+    expect(within(list).getAllByRole("button").map((row) => row.textContent)).toEqual(["TSapp.tssrc+3−1M", "TSnew.tssrc+4A"]);
+    fireEvent.click(within(list).getByRole("button", { name: /new\.ts/ }));
+    expect(opened).toEqual(["/workspace/a/src/new.ts"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(selected).toBe("files");
   });
 });

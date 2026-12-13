@@ -32,7 +32,7 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     const toggle = page.getByRole("button", { name: "Preview", exact: true });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByLabel("Project preview")).toHaveCount(0);
-    const details = page.getByRole("complementary", { name: "Details" });
+    const details = page.getByRole("complementary", { name: "Tools" });
     await expect(details).toBeVisible();
 
     await toggle.click();

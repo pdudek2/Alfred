@@ -5,7 +5,7 @@ import { isRecord, parseJsonRecord } from "./transcript-files.js";
 
 export type ChangeTally = TerminalChangeStats & {
   /** The same counts per file, the file edited last at the end. */
-  files: Map<string, TerminalChangeStats>;
+  files: Map<string, TerminalChangeStats & { added?: true }>;
   transcriptPath: string;
   offset: number;
   /** The folder of the latest record: Claude Code's cwd, which follows its `cd`, or a Codex turn's start folder. */
@@ -64,7 +64,7 @@ function addRecordedEdits(tally: ChangeTally, record: Record<string, unknown> | 
   const claudeEdit = record?.toolUseResult;
   if (isRecord(claudeEdit) && Array.isArray(claudeEdit.structuredPatch)) {
     const file = typeof claudeEdit.filePath === "string" ? claudeEdit.filePath : undefined;
-    if (claudeEdit.type === "create") addLines(tally, file, lineCount(claudeEdit.content), 0);
+    if (claudeEdit.type === "create") addLines(tally, file, lineCount(claudeEdit.content), 0, true);
     for (const hunk of claudeEdit.structuredPatch) {
       if (isRecord(hunk) && Array.isArray(hunk.lines)) addDiffLines(tally, file, hunk.lines);
     }
@@ -76,7 +76,7 @@ function addRecordedEdits(tally: ChangeTally, record: Record<string, unknown> | 
   for (const [file, change] of Object.entries(item.changes)) {
     if (path.isAbsolute(file)) tally.changedIn = path.dirname(file);
     if (!isRecord(change)) continue;
-    if (change.type === "add") addLines(tally, file, lineCount(change.content), 0);
+    if (change.type === "add") addLines(tally, file, lineCount(change.content), 0, true);
     if (change.type === "delete") addLines(tally, file, 0, lineCount(change.content));
     if (change.type === "update" && typeof change.unified_diff === "string") addDiffLines(tally, file, change.unified_diff.split("\n"));
   }
@@ -88,11 +88,12 @@ function addDiffLines(tally: ChangeTally, file: string | undefined, lines: unkno
   addLines(tally, file, added, removed);
 }
 
-function addLines(tally: ChangeTally, file: string | undefined, additions: number, deletions: number): void {
+function addLines(tally: ChangeTally, file: string | undefined, additions: number, deletions: number, added = false): void {
   tally.additions += additions;
   tally.deletions += deletions;
   if (!file || additions + deletions === 0) return;
   const counts = tally.files.get(file) ?? { additions: 0, deletions: 0 };
+  if (added) counts.added = true;
   counts.additions += additions;
   counts.deletions += deletions;
   tally.files.delete(file);

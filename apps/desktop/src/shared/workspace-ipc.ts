@@ -55,6 +55,25 @@ export type WorkspaceOpenAgentPageResult = { ok: true; url: string; modifiedAt: 
 
 export type WorkspaceReadFileResult = { ok: true; bytes: Uint8Array<ArrayBuffer>; modifiedAt: number } | { ok: false; error: string };
 
+/** A text file inside a registered project or one of its worktrees, read for the code view. */
+export type WorkspaceReadTextFileResult = { ok: true; text: string; modifiedAt: number } | { ok: false; error: string };
+
+/** A folder's entries for the file tree: folders first, then files, by name; `truncated` past the cap. */
+export type WorkspaceDirEntry = { name: string; kind: "dir" | "file" };
+export type WorkspaceListDirResult = { ok: true; entries: WorkspaceDirEntry[]; truncated: boolean } | { ok: false; error: string };
+
+/**
+ * Git's state of the files under a folder, by path relative to that folder: modified, added, untracked or ignored.
+ * A folder git reports whole (untracked or ignored) ends with "/".
+ */
+export type WorkspaceFileMark = "M" | "A" | "U" | "I";
+export type WorkspaceFileMarksResult = { ok: true; marks: Record<string, WorkspaceFileMark> } | { ok: false; error: string };
+
+export function compareDirEntries(a: WorkspaceDirEntry, b: WorkspaceDirEntry): number {
+  if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+  return a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }) || a.name.localeCompare(b.name);
+}
+
 /** The images in an image's folder, by absolute path, to compare it with. */
 export type WorkspaceImageSiblingsResult = { ok: true; images: string[] } | { ok: false; error: string };
 
@@ -109,6 +128,9 @@ export type WorkspaceApi = {
   quickLookImage(request: WorkspaceImageRequest): Promise<WorkspaceQuickLookImageResult>;
   openAgentPage(request: WorkspaceImageRequest): Promise<WorkspaceOpenAgentPageResult>;
   readFile(request: WorkspaceImageRequest): Promise<WorkspaceReadFileResult>;
+  readTextFile(request: WorkspaceImageRequest): Promise<WorkspaceReadTextFileResult>;
+  listDir(request: WorkspaceImageRequest): Promise<WorkspaceListDirResult>;
+  fileMarks(request: WorkspaceImageRequest): Promise<WorkspaceFileMarksResult>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
   revealPath(request: WorkspaceRevealPathRequest): Promise<WorkspaceRevealPathResult>;
   setWorkspaceState(request: WorkspaceStateSetRequest): Promise<WorkspaceStateSnapshot>;
@@ -125,6 +147,9 @@ export const workspaceChannels = {
   quickLookImage: "alfred:workspace:quick-look-image",
   openAgentPage: "alfred:workspace:open-agent-page",
   readFile: "alfred:workspace:read-file",
+  readTextFile: "alfred:workspace:read-text-file",
+  listDir: "alfred:workspace:list-dir",
+  fileMarks: "alfred:workspace:file-marks",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",

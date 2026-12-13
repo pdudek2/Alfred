@@ -1,19 +1,26 @@
 import type { TerminalFileChange } from "../shared/terminal-ipc";
 import { PAGE_PATH } from "../shared/workspace-ipc";
 
-/** An image or PDF a terminal linked to, as it printed the path, with the folder a relative path starts from. */
+/** A file as a terminal or an agent named it, with the folder a relative path starts from. */
 export type PanelFile = { path: string; cwd: string };
+/** A page runs in a frame, a file (image or PDF) is drawn, code is read as text. */
+export type PanelView = "page" | "file" | "code";
+export type PanelTab = PanelFile & { view: PanelView };
 
 /**
- * What the user did with a session's page panel: closed it, picked a page while another one was edited last, or
- * opened images and PDFs from the terminal (`files`, in the order opened; `file` is the one shown).
+ * What the user did with a session's panel beside the terminal. Page tabs come from the agent's changed files; file
+ * and code tabs are the ones the user opened (`opened`, in the order opened). A closed page stays closed until the
+ * agent edits it again (`closedPages` holds the edit it was closed at). `active` is the tab picked last, with the page
+ * edit it was picked at; `hidden` keeps every tab but shows Details or Preview instead.
  */
-export type PagePanelChoice = {
-  closed?: boolean;
-  picked?: { path: string; lastEdit: string };
-  files?: PanelFile[];
-  file?: { path: string; lastEdit: string };
+export type PagePanelState = {
+  opened?: PanelTab[];
+  closedPages?: Record<string, string>;
+  active?: { key: string; lastEdit: string };
+  hidden?: boolean;
 };
+
+export type PagePanelView = { tabs: PanelTab[]; active: PanelTab | null };
 
 /** The pages among a session's changed files, in the order of last edit (the one edited last at the end). */
 export function agentPages(files: readonly TerminalFileChange[] | undefined): TerminalFileChange[] {
@@ -26,35 +33,87 @@ export function lastPageEdit(pages: readonly TerminalFileChange[]): string {
   return last ? `${last.path}\n${last.additions}\n${last.deletions}` : "";
 }
 
+function pageEdit(page: TerminalFileChange): string {
+  return `${page.additions}\n${page.deletions}`;
+}
+
+/** Codex may name a file relative to the session's folder; one file is one tab however it was named. */
+export function tabKey(tab: PanelTab): string {
+  return `${tab.view}\n${filePathOf(tab)}`;
+}
+
+/** A tab's file as one absolute path; macOS names temp folders both /var/… and /private/var/…. */
+export function filePathOf(file: PanelFile): string {
+  const absolute = file.path.startsWith("/") || file.path.startsWith("~/");
+  return (absolute ? file.path : `${file.cwd.replace(/\/+$/, "")}/${file.path}`).replace(/^\/private\//, "/");
+}
+
 /**
- * The page the panel shows, or null when it is shut. It opens with the session's first page and stays shut once
- * closed. It follows the page edited last; a pick holds until the agent edits a page again.
+ * The tabs and the one shown, or no tab shown while hidden. With nothing picked the page edited last shows, so the
+ * panel opens with the agent's first page. An agent's page edit takes the panel only while a page is showing: an
+ * opened image or code stays put, and a page the user closed comes back as a tab without taking the panel.
  */
-export function pagePanelPage(
+export function pagePanelView(
   files: readonly TerminalFileChange[] | undefined,
-  choice: PagePanelChoice | undefined,
-): TerminalFileChange | null {
+  folder: string,
+  state: PagePanelState | undefined,
+): PagePanelView {
   const pages = agentPages(files);
-  if (pages.length === 0 || choice?.closed) return null;
-  const picked = choice?.picked;
-  const held = picked?.lastEdit === lastPageEdit(pages) ? pages.find((page) => page.path === picked.path) : undefined;
-  return held ?? pages.at(-1)!;
+  const pageTabs: PanelTab[] = pages
+    .filter((page) => state?.closedPages?.[page.path] !== pageEdit(page))
+    .map((page) => ({ view: "page" as const, path: page.path, cwd: folder }))
+    .sort((a, b) => fileName(a.path).localeCompare(fileName(b.path)));
+  const tabs = [...pageTabs, ...(state?.opened ?? [])];
+  if (state?.hidden) return { tabs, active: null };
+  const lastPage = pages.at(-1);
+  const lastPageTab = pageTabs.find((tab) => tab.path === lastPage?.path) ?? null;
+  const picked = state?.active ? tabs.find((tab) => tabKey(tab) === state.active!.key) : undefined;
+  if (picked && (picked.view !== "page" || !lastPageTab || state!.active!.lastEdit === lastPageEdit(pages))) {
+    return { tabs, active: picked };
+  }
+  return { tabs, active: lastPageTab ?? picked ?? tabs.at(-1) ?? null };
 }
 
-export function pickedPage(files: readonly TerminalFileChange[] | undefined, path: string, choice?: PagePanelChoice): PagePanelChoice {
-  return { ...(choice?.files ? { files: choice.files } : {}), picked: { path, lastEdit: lastPageEdit(agentPages(files)) } };
+/** Shows a tab, adding an opened file or code at the end (once), or bringing back a closed page. */
+export function openTab(state: PagePanelState | undefined, files: readonly TerminalFileChange[] | undefined, tab: PanelTab): PagePanelState {
+  const key = tabKey(tab);
+  const closedPages = { ...state?.closedPages };
+  if (tab.view === "page") delete closedPages[tab.path];
+  const opened = state?.opened ?? [];
+  return {
+    opened: tab.view === "page" ? opened : [...opened.filter((item) => tabKey(item) !== key), tab],
+    closedPages,
+    active: { key, lastEdit: lastPageEdit(agentPages(files)) },
+  };
 }
 
-/** The image or PDF the panel shows instead of a page; the agent's next page edit takes the panel back. */
-export function pagePanelFile(files: readonly TerminalFileChange[] | undefined, choice: PagePanelChoice | undefined): PanelFile | null {
-  if (!choice?.file || choice.closed || choice.file.lastEdit !== lastPageEdit(agentPages(files))) return null;
-  const shown = choice.file.path;
-  return choice.files?.find((file) => file.path === shown) ?? null;
+/** Closes one tab; the shown tab stays unless it was the one closed, then its neighbour shows. The last one hides the panel. */
+export function closeTab(
+  state: PagePanelState | undefined,
+  files: readonly TerminalFileChange[] | undefined,
+  folder: string,
+  tab: PanelTab,
+): PagePanelState {
+  const key = tabKey(tab);
+  const { tabs, active } = pagePanelView(files, folder, { ...state, hidden: false });
+  const page = tab.view === "page" ? agentPages(files).find((item) => item.path === tab.path) : undefined;
+  const next: PagePanelState = {
+    opened: (state?.opened ?? []).filter((item) => tabKey(item) !== key),
+    closedPages: page ? { ...state?.closedPages, [page.path]: pageEdit(page) } : { ...state?.closedPages },
+  };
+  const remaining = tabs.filter((item) => tabKey(item) !== key);
+  if (remaining.length === 0) return { ...next, hidden: true };
+  const index = tabs.findIndex((item) => tabKey(item) === key);
+  const shown = active && tabKey(active) !== key ? active : remaining[Math.min(Math.max(index, 0), remaining.length - 1)]!;
+  return { ...next, active: { key: tabKey(shown), lastEdit: lastPageEdit(agentPages(files)) }, ...(state?.hidden ? { hidden: true } : {}) };
 }
 
-export function openedFile(files: readonly TerminalFileChange[] | undefined, choice: PagePanelChoice | undefined, file: PanelFile): PagePanelChoice {
-  const opened = (choice?.closed ? [] : choice?.files ?? []).filter((item) => item.path !== file.path);
-  return { files: [...opened, file], file: { path: file.path, lastEdit: lastPageEdit(agentPages(files)) } };
+export function hidePanel(state: PagePanelState | undefined): PagePanelState {
+  return { ...state, hidden: true };
+}
+
+export function showPanel(state: PagePanelState | undefined): PagePanelState {
+  return { ...state, hidden: false };
 }
 
 export function fileName(filePath: string): string {

@@ -2,7 +2,7 @@ import { appendFile, readdir, readFile, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { expect, test } from "./support/electron-app";
-import { treeRow, openNewSession } from "./support/work-layout";
+import { treeRow, openNewSession, showDetailsTab } from "./support/work-layout";
 
 test("builds a hooked agent's history from its hooks and ignores the old screen it redraws", async ({ harness }, testInfo) => {
   const { app, page, paths } = harness;
@@ -40,7 +40,8 @@ test("builds a hooked agent's history from its hooks and ignores the old screen 
   await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: "/repo/src/app.tsx", old_string: "a", new_string: "b" } });
   await hook("Stop", { last_assistant_message: "Fixed the build." });
 
-  const activity = page.getByRole("complementary", { name: "Details" }).getByRole("region", { name: "Activity" });
+  await showDetailsTab(page);
+  const activity = page.getByRole("complementary", { name: "Tools" }).getByRole("region", { name: "Activity" });
   await expect(activity).not.toContainText("Run tests");
   await activity.getByRole("button", { name: "Show 2 tool calls" }).click();
   const order =["Fixed the build.", "Edited app.tsx", "Ran pnpm --filter @alfred/desktop typecheck", "Run tests"];
@@ -80,8 +81,12 @@ test("builds a hooked agent's history from its hooks and ignores the old screen 
     { toolUseResult: { type: "create", filePath: "/repo/src/new.ts", content: "one\n", structuredPatch: [] } },
   ].map((record) => `${JSON.stringify(record)}\n`).join(""));
   await hook("Stop", { last_assistant_message: "Fixed the build.", transcript_path: transcript });
-  const changedFiles = page.getByRole("complementary", { name: "Details" }).getByRole("region", { name: "Changed files" });
-  await expect(changedFiles.getByRole("listitem")).toHaveText(["app.tsx+2−1", "new.ts+1−0"]);
+  const tools = page.getByRole("complementary", { name: "Tools" });
+  await tools.getByRole("tab", { name: "Changes 2" }).click();
+  const changedFiles = tools.getByRole("region", { name: "Changed files" });
+  // Type, name, folder, the counts (a count of nothing is left out), then M or A for a file the agent created.
+  await expect(changedFiles.getByRole("listitem")).toHaveText(["TSapp.tsx/repo/src+2−1M", "TSnew.ts/repo/src+1A"]);
+  await expect(changedFiles).toContainText("This session+3−1");
   await expect(changedFiles.getByTitle("/repo/src/app.tsx")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("agent-history-1440x900.png") });
 });

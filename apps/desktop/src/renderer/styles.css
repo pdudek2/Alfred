@@ -540,11 +540,11 @@ button {
   padding-bottom: 16px;
 }
 
-/* The page panel (board A) takes Details' column at the width the user dragged it to; the terminal keeps 420px first. */
+/* The panel beside the terminal takes Details' column, flush against the terminal and the window edge. Until the user
+   drags it, the terminal keeps about 80 columns and the panel the rest (autoPageWidth in layout-ipc.ts); the terminal
+   keeps 420px first either way. */
 .workspace-layout.surface-work.page-visible {
-  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, 600px));
-  column-gap: 12px;
-  padding-right: 16px;
+  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, min(1400px, max(360px, 100% - 685px))));
 }
 
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */
@@ -1189,6 +1189,17 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 .workbench-actions .workbench-preview-toggle[aria-pressed="true"] {
   background: var(--surface-control-hover);
   color: var(--text-primary);
+}
+
+/* The open-files toggle names the file it shows or brings back. */
+.workbench-files-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workbench-files-more {
+  color: var(--text-muted);
 }
 
 /* Text tabs from the v4 canvas (side column, History): plain labels, the selected one brighter and medium. */
@@ -2486,6 +2497,15 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 .details-additions { color: var(--diff-added-text); }
 .details-deletions { color: var(--diff-removed-text); }
 .details-file-counts { display: flex; flex-shrink: 0; gap: 6px; font: 400 12px/18px var(--sans); font-variant-numeric: tabular-nums; }
+/* A changed file: its type, name, muted folder, then + and − in fixed columns; the whole row opens the code. */
+.details-file-list { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0; list-style: none; }
+.details-file-row { width: 100%; min-width: 0; height: 28px; display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto 12px; align-items: center; column-gap: 8px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: 400 13px/18px var(--sans); text-align: left; }
+button.details-file-row { cursor: pointer; }
+button.details-file-row:hover { background: rgba(255, 255, 255, 0.05); color: var(--text-primary); }
+button.details-file-row:focus-visible { outline: 2px solid var(--focus-border); outline-offset: -2px; }
+.details-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.details-file-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.details-file-row .details-file-counts { font-size: 12px; justify-content: flex-end; }
 /* One column as wide as Details, so a long step is cut instead of widening the list. */
 .context-drawer .agent-activity-list { grid-template-columns: minmax(0, 1fr); padding: 0; margin: 0; gap: 0; }
 .context-drawer .agent-activity-list li { display: flex; align-items: flex-start; gap: 9px; padding: 5px 10px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }

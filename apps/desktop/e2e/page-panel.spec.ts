@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/electron-app";
 import { resolveDesktopStateFilePath } from "../src/main/persisted-desktop-state";
+import { autoPageWidth } from "../src/shared/layout-ipc";
 import { openNewSession } from "./support/work-layout";
 
 const RED_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64");
@@ -158,7 +159,9 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await writeFile(transcript, "");
   await record({ filePath: path.join(project, "src", "app.ts"), structuredPatch: [{ lines: ["-a", "+b"] }] });
   await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: path.join(project, "src", "app.ts") }, transcript_path: transcript });
-  await expect(details.getByRole("region", { name: "Changed files" })).toContainText("app.ts");
+  await details.getByRole("tab", { name: "Changes 1" }).click();
+  await expect(details.getByRole("region", { name: "Changed files" }).getByRole("listitem")).toHaveText([/^TSapp\.ts.*src\+1−1M$/]);
+  await details.getByRole("tab", { name: "Details" }).click();
   await expect(details.getByRole("region", { name: "Pages" })).toHaveCount(0);
   await expect(anyPanel).toHaveCount(0);
   // The user hides Details; closing the page panel later must still leave a way back to it. Off macOS, Control I in a
@@ -177,7 +180,9 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   const panelBox = (await panel("chart ł.html").boundingBox())!;
   const terminalBox = (await tile.boundingBox())!;
   expect(panelBox.x).toBeGreaterThan(terminalBox.x + terminalBox.width - 1);
-  expect(panelBox.width).toBeCloseTo(600, -1);
+  // Until it is dragged the terminal keeps about 80 columns and the panel takes the rest.
+  const auto = Math.round(panelBox.width);
+  expect(auto).toBeCloseTo(autoPageWidth(panelBox.width + terminalBox.width), -1);
 
   // It edits the page; the panel shows the new version without a click.
   const chart = path.join(project, "out", "chart ł.html");
@@ -198,21 +203,23 @@ test("shows a page an agent writes live beside its terminal, away from local ser
     await page.mouse.up();
   };
   const widthOf = async (locator: typeof tile) => Math.round((await locator.boundingBox())!.width);
+  await expect(resizer).toHaveAttribute("aria-valuenow", String(auto));
   await dragBy(-100);
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(700);
-  await expect(resizer).toHaveAttribute("aria-valuenow", "700");
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto + 100);
+  await expect(resizer).toHaveAttribute("aria-valuenow", String(auto + 100));
   await dragBy(150);
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(550);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto - 50);
   // As wide as the window allows: the terminal keeps 420px, and the panel's width is what it shows.
   await dragBy(-2000);
   await expect.poll(() => widthOf(tile)).toBeGreaterThanOrEqual(420);
   expect(await widthOf(tile)).toBeLessThan(424);
   await expect(resizer).toHaveAttribute("aria-valuenow", String(await widthOf(panel("chart ł.html"))));
+  // A double click hands the width back to the window.
   await resizer.dblclick();
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(600);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto);
   await resizer.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(616);
+  await expect.poll(() => widthOf(panel("chart ł.html"))).toBe(auto + 16);
 
   // A page that grabs the keyboard on load does not keep it while the pointer is elsewhere.
   await tile.getByTestId("xterm-host").click();
@@ -235,10 +242,18 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await expect(draft).toHaveValue(/draft/);
   await page.keyboard.press("Escape");
 
-  // Close brings Details back with the pages; a new page does not reopen the panel; a row does.
-  await panel("focus.html").getByRole("button", { name: "Close page" }).click();
+  // Closing a tab shows the next one; the header's Files button hides the tabs and brings Details back with the
+  // pages; a new page does not reopen them; a row does.
+  await panel("focus.html").getByRole("tab", { name: "focus.html" }).press("Delete");
+  await expect(panel("chart ł.html")).toBeVisible();
+  const filesButton = page.getByRole("button", { name: /open files, / });
+  await expect(filesButton).toHaveAccessibleName(/^Hide open files, chart ł\.html/);
+  await expect(filesButton).toHaveAttribute("aria-pressed", "true");
+  await filesButton.click();
   await expect(anyPanel).toHaveCount(0);
+  await expect(filesButton).toHaveAttribute("aria-pressed", "false");
   await expect(details).toHaveClass(/open/);
+  await details.getByRole("tab", { name: "Details" }).click();
   const rows = details.getByRole("region", { name: "Pages" });
   await expect(rows.getByRole("button")).toHaveText(["focus.html", "chart ł.html"]);
   await record({ type: "create", filePath: path.join(project, "out", "gone.html"), content: "<p>gone</p>", structuredPatch: [] });
@@ -285,8 +300,41 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await page.keyboard.type("alive");
   await expect(tile).toContainText("alive");
   // Playwright's debugger waits on the stuck frame when it closes the app; Alfred alone quits past it.
-  await panel("loop.html").getByRole("button", { name: "Close page" }).click();
-  await expect(anyPanel).toHaveCount(0);
+  await panel("loop.html").getByRole("tab", { name: "loop.html" }).press("Delete");
+  await expect(panel("loop.html")).toHaveCount(0);
+
+  // A file opens read-only from the Files tree; a page the agent edits meanwhile does not take its place.
+  const source = path.join(project, "src", "app.ts");
+  await mkdir(path.dirname(source), { recursive: true });
+  await writeFile(source, "export const answer = 41;\n");
+  await filesButton.click();
+  await details.getByRole("tab", { name: "Files" }).click();
+  const tree = details.getByRole("tree", { name: "Files" });
+  // The page the panel showed last is revealed: its folder is open.
+  await expect(tree.getByRole("treeitem", { name: path.basename(project), exact: true })).toHaveAttribute("aria-expanded", "true");
+  await tree.getByRole("treeitem", { name: "src", exact: true }).click();
+  await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click();
+  const code = page.getByRole("region", { name: "Code app.ts", exact: true });
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 41;");
+  await expect(code.getByRole("tab", { name: "app.ts" })).toHaveAttribute("aria-selected", "true");
+  await writeFile(focus, focusPage("rgb(160, 0, 160)"));
+  await record({ filePath: focus, structuredPatch: [{ lines: ["-blue", "+purple"] }] });
+  await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: focus }, transcript_path: transcript });
+  await expect(code.getByRole("tab", { name: "focus.html" })).toBeVisible();
+  await expect(code.getByRole("tab", { name: "app.ts" })).toHaveAttribute("aria-selected", "true");
+  // The agent edits the file being read: it shows the new text in place.
+  await writeFile(source, "export const answer = 42;\n");
+  await record({ filePath: source, structuredPatch: [{ lines: ["-41", "+42"] }] });
+  await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: source }, transcript_path: transcript });
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
+  // Read-only, but it takes the keyboard for ⌘F.
+  await code.locator(".cm-content").click();
+  await page.keyboard.type("x");
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(code.getByRole("textbox", { name: "Find" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(code.locator(".cm-content")).toHaveText("export const answer = 42;");
 
   expect(hits).toEqual([]);
   expect(dialogs).toBe(0);
@@ -295,9 +343,9 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   harness.expectBlockedRequests(`https://localhost:${tlsPort}/`);  harness.assertNoRuntimeErrors();
   // The width outlives a restart.
   const stateFile = resolveDesktopStateFilePath({ userDataPath: paths.userData });
-  await expect.poll(async () => (JSON.parse(await readFile(stateFile, "utf8")) as { pageWidth?: number }).pageWidth).toBe(616);
+  await expect.poll(async () => (JSON.parse(await readFile(stateFile, "utf8")) as { pageWidth?: number }).pageWidth).toBe(auto + 16);
   const restarted = (await harness.restart()).page;
-  await expect.poll(() => restarted.locator(".desktop-frame").evaluate((frame) => getComputedStyle(frame).getPropertyValue("--page-width").trim())).toBe("616px");
+  await expect.poll(() => restarted.locator(".desktop-frame").evaluate((frame) => getComputedStyle(frame).getPropertyValue("--page-width").trim())).toBe(`${auto + 16}px`);
 
   await harness.closeActiveTerminals();
   await new Promise((resolve) => localServer.close(resolve));

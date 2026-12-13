@@ -2,7 +2,7 @@ import { appendFile } from "node:fs/promises";
 import { expect, test } from "./support/electron-app";
 import { setWindowSize } from "./support/app-state";
 import { fixtureAgentOutput, launchedAgent, paintedScreen, sendHook } from "./support/fixture-agents";
-import { openNewSession } from "./support/work-layout";
+import { openNewSession, showDetailsTab } from "./support/work-layout";
 
 const HOOKS_SCREEN = [
   "  Hooks need review",
@@ -94,7 +94,8 @@ test("asks for you while Claude asks to trust its folder, and keeps what it draw
   await expect(needsYou).toHaveCount(0);
 
   await sendHook(claude, "UserPromptSubmit", { prompt: "Fix the build" });
-  const activity = page.getByRole("complementary", { name: "Details" }).getByRole("region", { name: "Activity" });
+  await showDetailsTab(page);
+  const activity = page.getByRole("complementary", { name: "Tools" }).getByRole("region", { name: "Activity" });
   await expect(activity).toContainText("You asked: Fix the build");
   await expect(activity).not.toContainText("log an error");
 });

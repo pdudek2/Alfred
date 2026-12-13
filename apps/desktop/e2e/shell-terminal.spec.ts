@@ -133,7 +133,7 @@ test("proves the adaptive shell and preserves the first real xterm", async ({ ha
   await expect(page.getByTestId("context-drawer")).toHaveAttribute("aria-hidden", "false");
   await expect(page.getByTestId("workbench-shell")).toHaveClass(/context-visible/);
   await expect(page.getByLabel("Project preview")).toHaveCount(0);
-  await expect(page.getByRole("complementary", { name: "Details" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Tools" })).toBeVisible();
   identityTransitions["Work→Context"] = await isSameConnectedNode(firstScreenHandle, firstScreen);
   expect(identityTransitions["Work→Context"]).toBe(true);
 

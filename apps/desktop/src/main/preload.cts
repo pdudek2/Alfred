@@ -75,6 +75,9 @@ const workspaceChannels = {
   quickLookImage: "alfred:workspace:quick-look-image",
   openAgentPage: "alfred:workspace:open-agent-page",
   readFile: "alfred:workspace:read-file",
+  readTextFile: "alfred:workspace:read-text-file",
+  listDir: "alfred:workspace:list-dir",
+  fileMarks: "alfred:workspace:file-marks",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",
@@ -195,6 +198,9 @@ const workspace: WorkspaceApi = {
   openAgentPage: (request) =>
     ipcRenderer.invoke(workspaceChannels.openAgentPage, request) as ReturnType<WorkspaceApi["openAgentPage"]>,
   readFile: (request) => ipcRenderer.invoke(workspaceChannels.readFile, request) as ReturnType<WorkspaceApi["readFile"]>,
+  readTextFile: (request) => ipcRenderer.invoke(workspaceChannels.readTextFile, request) as ReturnType<WorkspaceApi["readTextFile"]>,
+  listDir: (request) => ipcRenderer.invoke(workspaceChannels.listDir, request) as ReturnType<WorkspaceApi["listDir"]>,
+  fileMarks: (request) => ipcRenderer.invoke(workspaceChannels.fileMarks, request) as ReturnType<WorkspaceApi["fileMarks"]>,
   imageSiblings: (request) =>
     ipcRenderer.invoke(workspaceChannels.imageSiblings, request) as ReturnType<WorkspaceApi["imageSiblings"]>,
   revealPath: (request) =>

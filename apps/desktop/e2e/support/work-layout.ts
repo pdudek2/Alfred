@@ -35,6 +35,14 @@ export async function openDetails(page: Page): Promise<void> {
     await page.getByRole("option", { name: /^Details/ }).click();
   }
   await expect(column).toHaveClass(/(^| )open( |$)/);
+  await showDetailsTab(page);
+}
+
+/** The Tools column opens on Files; Details is its third tab. */
+export async function showDetailsTab(page: Page): Promise<void> {
+  const tab = page.getByTestId("context-column").getByRole("tab", { name: "Details" });
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
 /** Opens the New session composer under the terminal, from the deck; an empty deck already shows it. */
