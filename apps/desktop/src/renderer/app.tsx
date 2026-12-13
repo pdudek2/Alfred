@@ -227,6 +227,7 @@ export function App() {
   const [detailsColumn, setDetailsColumn] = useState(
     () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
   );
+  const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
   const [newSessionOpen, setNewSessionOpen] = useState(false);
@@ -824,6 +825,19 @@ export function App() {
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
   }, [activeContextDrawerOpen, activeInspectedSession, activePage, activePreviewDockOpen, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn, threeColumns]);
+
+  // ⌘P: Tools on Files with its filter taking the keyboard; without room for three columns Tools takes the place back.
+  const handleFilterFiles = useCallback(() => {
+    if (!activeInspectedSession) return;
+    setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "files" }));
+    if (!threeColumns) {
+      if (activePage) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
+      if (activePreviewDockOpen) closePreviewIn(activeWorkspace.id);
+    }
+    setNeedsYouOpen(false);
+    setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
+    setFilterFocusKey((key) => key + 1);
+  }, [activeInspectedSession, activePage, activePreviewDockOpen, activeWorkspace.id, closePreviewIn, threeColumns]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
@@ -2276,6 +2290,12 @@ export function App() {
         return;
       }
 
+      if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        if (activeSurface === "work" && !workspaceMenuOpen) handleFilterFiles();
+        return;
+      }
+
       if (primary && !event.shiftKey && event.key.toLowerCase() === "j") {
         event.preventDefault();
         handleToggleNeedsYou();
@@ -2342,6 +2362,7 @@ export function App() {
     handleOpenSessionTerminal,
     handleSelectWorkspaceFromRail,
     handleToggleNeedsYou,
+    handleFilterFiles,
     handleToggleContextDrawer,
     handleToggleDrawer,
     workspaceMenuOpen,
@@ -2901,6 +2922,7 @@ export function App() {
               needsYouOpen
             }
             focusRequestKey={contextFocusRequestKeyRef.current}
+            filterFocusKey={filterFocusKey}
             shortcutModifier={shortcutModifier}
             tab={activeToolsTab}
             onSelectTab={(tab) => setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: tab }))}

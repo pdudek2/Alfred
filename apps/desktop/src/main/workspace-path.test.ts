@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PAGE_PATH } from "../shared/workspace-ipc.js";
 import { execFileSync } from "node:child_process";
-import { isAllowedWorkspacePath, listWorkspaceDir, parseGitStatus, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileMarks } from "./workspace-path.js";
+import { isAllowedWorkspacePath, listWorkspaceDir, parseGitStatus, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileList, workspaceFileMarks } from "./workspace-path.js";
 
 let temporaryDirectory = "";
 
@@ -296,6 +296,39 @@ describe("workspace-path", () => {
     });
     await expect(workspaceFileMarks({ path: temporaryDirectory }, { allowedRoots: [temporaryDirectory] })).resolves.toEqual({ ok: true, marks: {} });
     await expect(workspaceFileMarks({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
+  });
+
+  it("lists every file under a folder for the filter, without git's ignored files or a nested repository's config", async () => {
+    const root = path.join(temporaryDirectory, "repo");
+    await fs.mkdir(path.join(root, "src", "deep"), { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    git("init", "-q");
+    await fs.writeFile(path.join(root, ".gitignore"), "dist/\n");
+    await fs.writeFile(path.join(root, "src", "kept.ts"), "a\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "start");
+    await fs.writeFile(path.join(root, "src", "deep", "new.ts"), "b\n");
+    await fs.mkdir(path.join(root, "dist"));
+    await fs.writeFile(path.join(root, "dist", "out.js"), "");
+
+    await expect(workspaceFileList({ path: root }, { allowedRoots: [root] })).resolves.toEqual({
+      ok: true, files: [".gitignore", "src/deep/new.ts", "src/kept.ts"], truncated: false,
+    });
+    await expect(workspaceFileList({ path: "src", cwd: root }, { allowedRoots: [root] })).resolves.toEqual({
+      ok: true, files: ["deep/new.ts", "kept.ts"], truncated: false,
+    });
+    await expect(workspaceFileList({ path: root }, { allowedRoots: [root], maxFiles: 2 })).resolves.toEqual({
+      ok: true, files: [".gitignore", "src/deep/new.ts"], truncated: true,
+    });
+    // Without a repository at the registered root the folder is walked, past .git and node_modules.
+    const plain = path.join(temporaryDirectory, "plain");
+    await fs.mkdir(path.join(plain, "node_modules", "x"), { recursive: true });
+    await fs.mkdir(path.join(plain, "a"));
+    await fs.writeFile(path.join(plain, "node_modules", "x", "index.js"), "");
+    await fs.writeFile(path.join(plain, "a", "b.md"), "");
+    await fs.writeFile(path.join(plain, "c.txt"), "");
+    await expect(workspaceFileList({ path: plain }, { allowedRoots: [plain] })).resolves.toEqual({ ok: true, files: ["a/b.md", "c.txt"], truncated: false });
+    await expect(workspaceFileList({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
   });
 
   it("runs git only at the registered root, with repository commands off", async () => {

@@ -5,6 +5,7 @@ import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
 import { FileTree } from "./FileTree";
+import { FilesFilter } from "./FilesFilter";
 import "./tools-column.css";
 
 export type ToolsTab = "files" | "changes" | "details";
@@ -13,6 +14,8 @@ export type ContextColumnProps = {
   contextOpen: boolean;
   dismissalSuspended?: boolean;
   focusRequestKey: number;
+  /** ⌘P: the Files tab's filter takes the keyboard. */
+  filterFocusKey: number;
   shortcutModifier: "Cmd" | "Ctrl";
   tab: ToolsTab;
   onSelectTab: (tab: ToolsTab) => void;
@@ -37,6 +40,7 @@ export function ContextColumn({
   contextOpen,
   dismissalSuspended = false,
   focusRequestKey,
+  filterFocusKey,
   shortcutModifier,
   tab,
   onSelectTab,
@@ -46,6 +50,18 @@ export function ContextColumn({
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
   const [collapseRequest, setCollapseRequest] = useState(0);
+  const filterRef = useRef<HTMLInputElement | null>(null);
+  const handledFilterKeyRef = useRef(filterFocusKey);
+
+  useEffect(() => {
+    if (!contextOpen || tab !== "files" || filterFocusKey === handledFilterKeyRef.current) return;
+    handledFilterKeyRef.current = filterFocusKey;
+    const frame = requestAnimationFrame(() => {
+      filterRef.current?.focus();
+      filterRef.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [contextOpen, filterFocusKey, tab]);
 
   useEffect(() => {
     if (!contextOpen || focusRequestKey === handledFocusRequestKeyRef.current) return;
@@ -104,7 +120,17 @@ export function ContextColumn({
         <div id="tools-panel" className={`tools-panel tools-panel-${tab}`} role="tabpanel" aria-labelledby={`tools-tab-${tab}`}>
           {tab === "details" && <AgentTimelinePanel {...timelineProps} />}
           {tab === "files" && (session
-            ? <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} />
+            ? (
+              <FilesFilter
+                folder={session.folder}
+                refreshKey={changesSignature}
+                shortcut={shortcutModifier === "Cmd" ? "⌘P" : "Ctrl P"}
+                inputRef={filterRef}
+                onOpen={session.onOpen}
+              >
+                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} />
+              </FilesFilter>
+            )
             : <p className="tools-empty">No session is focused</p>)}
           {tab === "changes" && (session
             ? <ChangesList files={session.changedFiles} folder={session.folder} onOpen={session.onOpen} />

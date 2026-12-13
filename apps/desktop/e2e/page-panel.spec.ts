@@ -402,6 +402,24 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   await expect(tools).toHaveClass(/open/);
   await expect(tools.getByRole("tab", { name: "Changes 1" })).toHaveAttribute("aria-selected", "true");
   await expect(code).toHaveCount(0);
+
+  // ⌘P: Files with its filter taking the keyboard; Enter opens the best match, Escape empties the filter first.
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+p");
+  const filter = tools.getByRole("combobox", { name: "Filter files" });
+  await expect(filter).toBeFocused();
+  await expect(tools.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.type("APP");
+  await expect(tools.getByRole("listbox", { name: "Matching files" }).getByRole("option")).toHaveText([/^TSapp\.tssrc$/]);
+  await page.keyboard.press("Escape");
+  await expect(filter).toHaveValue("");
+  await expect(tools.getByRole("tree", { name: "Files" })).toBeVisible();
+  await page.keyboard.type("zzz");
+  await expect(tools.getByRole("status")).toHaveText("No file matches");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("ap");
+  await page.keyboard.press("Enter");
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
   harness.assertNoRuntimeErrors();
   await harness.closeActiveTerminals();
 });

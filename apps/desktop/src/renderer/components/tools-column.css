@@ -171,3 +171,66 @@
   color: var(--text-muted);
   font: 400 12px/16px var(--sans);
 }
+
+/* The Files tab's filter, drawn like History's search; ⌘P names it. */
+.files-filter {
+  flex: none;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--surface-control);
+  color: var(--text-muted);
+}
+
+.files-filter svg {
+  flex: none;
+  opacity: 0.7;
+}
+
+.files-filter input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 13px/18px var(--sans);
+  outline: none;
+}
+
+.files-filter input::placeholder {
+  color: var(--text-faint);
+}
+
+.files-filter kbd {
+  flex: none;
+  color: var(--text-faint);
+  font: 400 12px/16px var(--sans);
+}
+
+/* The field is the ring (focus-within); Tools' own input ring would draw a second box. */
+.context-drawer .files-filter input:focus-visible {
+  outline: none;
+}
+
+.files-filter:focus-within {
+  box-shadow: inset 0 0 0 1px var(--focus-border);
+}
+
+.files-filter-results [role="option"] {
+  cursor: pointer;
+}
+
+.files-filter-results [role="option"]:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.files-filter-results [role="option"][aria-selected="true"] {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}

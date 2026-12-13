@@ -8,6 +8,7 @@ import {
   compareDirEntries,
   type WorkspaceDirEntry,
   type WorkspaceFileMark,
+  type WorkspaceFileListResult,
   type WorkspaceFileMarksResult,
   type WorkspaceListDirResult,
   PDF_PATH,
@@ -127,6 +128,7 @@ export async function readWorkspaceTextFile(
 }
 
 const DIR_ENTRIES_MAX = 2000;
+const FILE_LIST_MAX = 20000;
 const GIT_STATUS_TIMEOUT_MS = 3000;
 const execFileAsync = promisify(execFile);
 
@@ -177,19 +179,10 @@ const HARDENED_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/n
 export async function workspaceFileMarks(request: unknown, { allowedRoots }: { allowedRoots: string[] }): Promise<WorkspaceFileMarksResult> {
   const allowed = await allowedFolder(request, allowedRoots);
   if (!allowed.ok) return allowed;
-  const roots = await Promise.all(allowedRoots.map((root) => canonicalWorkspacePath(root)));
-  const root = roots
-    .filter((item) => allowed.folder === item || allowed.folder.startsWith(`${item}${path.sep}`))
-    .sort((a, b) => b.length - a.length)[0];
-  if (!root) return { ok: true, marks: {} };
-  const git = (args: string[]) => execFileAsync("git", [...HARDENED_GIT, "-C", root, ...args], {
-    timeout: GIT_STATUS_TIMEOUT_MS,
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: path.dirname(root) },
-  });
+  const repo = await rootGit(allowed.folder, allowedRoots);
+  if (!repo) return { ok: true, marks: {} };
+  const { root, git } = repo;
   try {
-    const { stdout: top } = await git(["rev-parse", "--show-toplevel"]);
-    if (await fs.realpath(top.trim()) !== root) return { ok: true, marks: {} };
     const { stdout } = await git(["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal", "--ignore-submodules=all"]);
     const marks: Record<string, WorkspaceFileMark> = {};
     for (const [file, mark] of Object.entries(parseGitStatus(stdout))) {
@@ -199,6 +192,69 @@ export async function workspaceFileMarks(request: unknown, { allowedRoots }: { a
     return { ok: true, marks };
   } catch {
     return { ok: true, marks: {} };
+  }
+}
+
+/**
+ * Every file under a folder, for the files filter: git's tracked and untracked files without the ignored ones when the
+ * registered root is a repository (same rules as the marks), else a walk that skips .git and node_modules.
+ */
+export async function workspaceFileList(
+  request: unknown,
+  { allowedRoots, maxFiles = FILE_LIST_MAX }: { allowedRoots: string[]; maxFiles?: number },
+): Promise<WorkspaceFileListResult> {
+  const allowed = await allowedFolder(request, allowedRoots);
+  if (!allowed.ok) return allowed;
+  const repo = await rootGit(allowed.folder, allowedRoots);
+  let files: string[] | null = null;
+  if (repo) {
+    try {
+      const scope = path.relative(repo.root, allowed.folder) || ".";
+      const { stdout } = await repo.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", scope]);
+      files = stdout.split("\0").filter(Boolean).map((file) => path.relative(allowed.folder, path.join(repo.root, file)).split(path.sep).join("/"));
+    } catch {
+      files = null;
+    }
+  }
+  files ??= await walkFiles(allowed.folder, maxFiles + 1);
+  files.sort();
+  return { ok: true, files: files.slice(0, maxFiles), truncated: files.length > maxFiles };
+}
+
+/** Files under a folder, breadth first, up to `limit`; a symlink is never followed. */
+async function walkFiles(folder: string, limit: number): Promise<string[]> {
+  const files: string[] = [];
+  const queue = [""];
+  while (queue.length > 0 && files.length < limit) {
+    const dir = queue.shift()!;
+    const dirents = await fs.readdir(path.join(folder, dir), { withFileTypes: true }).catch(() => []);
+    for (const dirent of dirents) {
+      const relative = dir ? `${dir}/${dirent.name}` : dirent.name;
+      if (dirent.isDirectory()) {
+        if (dirent.name !== ".git" && dirent.name !== "node_modules") queue.push(relative);
+      } else if (files.push(relative) >= limit) break;
+    }
+  }
+  return files;
+}
+
+/** Git at the registered root that holds a folder, when that root is its repository's top level; else none. */
+async function rootGit(folder: string, allowedRoots: string[]) {
+  const roots = await Promise.all(allowedRoots.map((root) => canonicalWorkspacePath(root)));
+  const root = roots
+    .filter((item) => folder === item || folder.startsWith(`${item}${path.sep}`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!root) return null;
+  const git = (args: string[]) => execFileAsync("git", [...HARDENED_GIT, "-C", root, ...args], {
+    timeout: GIT_STATUS_TIMEOUT_MS,
+    maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CEILING_DIRECTORIES: path.dirname(root) },
+  });
+  try {
+    const { stdout: top } = await git(["rev-parse", "--show-toplevel"]);
+    return await fs.realpath(top.trim()) === root ? { root, git } : null;
+  } catch {
+    return null;
   }
 }
 
