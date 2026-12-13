@@ -7,6 +7,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/electron-app";
 import { resolveDesktopStateFilePath } from "../src/main/persisted-desktop-state";
 import { autoPageWidth } from "../src/shared/layout-ipc";
+import { setWindowSize } from "./support/app-state";
 import { openNewSession } from "./support/work-layout";
 
 const RED_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==", "base64");
@@ -352,6 +353,72 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await new Promise((resolve) => tlsServer.close(resolve));
   udp.close();
 });
+
+test("keeps Tools beside the code in a window with room for three columns, and brings it back from the panel in one without", async ({ harness }) => {
+  const { app, page, paths } = harness;
+  await setWindowSize(app, page, 1920, 1000);
+  await openNewSession(page);
+  const sheet = page.getByRole("form", { name: "New session", exact: true });
+  await sheet.getByRole("radio", { name: /^Claude/ }).click();
+  await sheet.getByRole("button", { name: "Start", exact: true }).click();
+  const tile = page.locator('[data-testid="terminal-tile"]:visible');
+  await expect(tile).toContainText("claude fixture ready");
+  const hook = await claudeHook(paths.root);
+  const source = path.join(paths.workspaceA, "src", "app.ts");
+  await mkdir(path.dirname(source), { recursive: true });
+  await writeFile(source, "export const answer = 42;\n");
+  const transcript = path.join(paths.root, "conversation.jsonl");
+  await writeFile(transcript, `${JSON.stringify({ toolUseResult: { filePath: source, structuredPatch: [{ lines: ["-41", "+42"] }] } })}\n`);
+  await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: source }, transcript_path: transcript });
+
+  const tools = page.getByTestId("context-column");
+  await tools.getByRole("tab", { name: "Files" }).click();
+  const tree = tools.getByRole("tree", { name: "Files" });
+  await tree.getByRole("treeitem", { name: "src", exact: true }).click();
+  await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click();
+  const code = page.getByRole("region", { name: "Code app.ts", exact: true });
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
+  // Terminal, code and Tools side by side; the panel has no way back to Tools, as Tools is there.
+  await expect(tools).toHaveClass(/open/);
+  const [terminalBox, codeBox, toolsBox] = [(await tile.boundingBox())!, (await code.boundingBox())!, (await tools.boundingBox())!];
+  expect(codeBox.x).toBeGreaterThanOrEqual(terminalBox.x + terminalBox.width - 1);
+  expect(toolsBox.x).toBeGreaterThanOrEqual(codeBox.x + codeBox.width - 1);
+  await expect(code.getByRole("button", { name: /^Changes/ })).toHaveCount(0);
+  // ⌘I hides and shows Tools alone. Off macOS, Control I in a focused terminal is Tab, so it is pressed from Alfred's controls.
+  const settings = page.getByTestId("project-navigator").getByRole("button", { name: "Settings", exact: true });
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(tools).toHaveClass(/closed/);
+  await expect(code).toBeVisible();
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(tools).toHaveClass(/open/);
+  await expect(code).toBeVisible();
+
+  // Without the room the code takes Tools' place, and the panel brings Tools back on the tab asked for.
+  await setWindowSize(app, page, 1440, 900);
+  await expect(tools).toHaveClass(/closed/);
+  await code.getByRole("button", { name: "Changes 1" }).click();
+  await expect(tools).toHaveClass(/open/);
+  await expect(tools.getByRole("tab", { name: "Changes 1" })).toHaveAttribute("aria-selected", "true");
+  await expect(code).toHaveCount(0);
+  harness.assertNoRuntimeErrors();
+  await harness.closeActiveTerminals();
+});
+
+/** Sends a hook event as the Claude session started last would. */
+async function claudeHook(root: string): Promise<(event: string, payload: Record<string, unknown>) => Promise<void>> {
+  const files = await readdir(root);
+  const [socketPath, hookSessionId] = (await readFile(path.join(root, files.find((name) => name.startsWith("alfred-claude-hook-"))!), "utf8"))
+    .trim()
+    .split("\n");
+  return (event, payload) => new Promise<void>((resolve, reject) => {
+    const message = JSON.stringify({ sessionId: hookSessionId, event, payload: JSON.stringify({ hook_event_name: event, ...payload }) });
+    const socket = net.connect(socketPath!, () => socket.end(`${message}\n`));
+    socket.on("error", reject);
+    socket.on("close", () => resolve());
+  });
+}
 
 /** The colour at the middle of a panel's page on screen, as one name: red, green, blue or other. */
 async function pageColour(page: Page, panel: Locator): Promise<string> {

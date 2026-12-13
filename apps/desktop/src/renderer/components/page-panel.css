@@ -143,6 +143,42 @@
   color: var(--text-primary);
 }
 
+/* Where the panel takes Tools' place, Tools comes back from its right end; the words match Tools' tabs. */
+.page-panel-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.page-panel-tools button {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 13px/16px var(--sans);
+  cursor: pointer;
+}
+
+.page-panel-tools button:hover {
+  color: var(--text-primary);
+}
+
+.page-panel-tools button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+
+.page-panel-tools kbd {
+  font: 400 12px/16px var(--sans);
+  color: var(--text-faint);
+}
+
 .page-panel-body {
   flex: 1 1 auto;
   min-height: 0;

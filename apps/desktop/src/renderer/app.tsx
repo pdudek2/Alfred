@@ -33,6 +33,7 @@ import {
   initialDetailsColumnState,
   isDetailsOpen,
   NARROW_WINDOW_QUERY,
+  THREE_COLUMN_QUERY,
   withDetailsOpen,
   withNarrowWindow,
   withoutWorkspace,
@@ -225,6 +226,7 @@ export function App() {
   const [detailsColumn, setDetailsColumn] = useState(
     () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
   );
+  const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] = useState<Record<string, string>>({});
@@ -337,7 +339,8 @@ export function App() {
   // Preview opens in the same column, in front of a page; with no session to sit beside, it takes the deck's place.
   const previewInColumn = activePreviewDockOpen && activeInspectedSession !== null;
   const columnOpen = pageInColumn || previewInColumn;
-  const detailsVisible = !columnOpen && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
+  // A window wide enough for three columns keeps Tools beside the panel; a narrower one swaps them.
+  const detailsVisible = (threeColumns || !columnOpen) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
   const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "files";
   // The tree highlights the tab the panel shows, or showed before Tools took its place.
   const panelFile = activeInspectedSession
@@ -731,8 +734,8 @@ export function App() {
     contextReturnFocusRef.current = null;
     if (focusDetails) contextFocusRequestKeyRef.current += 1;
     else setTerminalFocusRequestKey((key) => key + 1);
-    setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeWorkspace.id]);
+    if (!threeColumns || focusDetails) setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
+  }, [activeWorkspace.id, threeColumns]);
 
   // A page, an image or PDF a terminal links to, or code from Details opens as a tab beside the terminal.
   const handleOpenTab = useCallback((sessionId: string, tab: PanelTab) => {
@@ -789,12 +792,12 @@ export function App() {
   }, []);
 
   const handleToggleContextDrawer = useCallback(() => {
-    if (previewInColumn) closePreviewIn(activeWorkspace.id);
-    if (activePage && activeInspectedSession) {
+    if (previewInColumn && !threeColumns) closePreviewIn(activeWorkspace.id);
+    if (activePage && activeInspectedSession && !threeColumns) {
       handleHidePagePanel(activeInspectedSession.id, true);
       return;
     }
-    if (previewInColumn) {
+    if (previewInColumn && !threeColumns) {
       contextReturnFocusRef.current = null;
       contextFocusRequestKeyRef.current += 1;
       setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
@@ -813,18 +816,27 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn]);
+  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn, threeColumns]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
-    if (activeInspectedSession) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
-    closePreviewIn(activeWorkspace.id);
+    if (!threeColumns) {
+      if (activeInspectedSession) setPagePanelStates((current) => ({ ...current, [activeInspectedSession.id]: hidePanel(current[activeInspectedSession.id]) }));
+      closePreviewIn(activeWorkspace.id);
+    }
     setActiveSurface("work");
     contextReturnFocusRef.current = commandPaletteTriggerRef.current;
     setNeedsYouOpen(false);
     contextFocusRequestKeyRef.current += 1;
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeInspectedSession, activeWorkspace.id, closePreviewIn]);
+  }, [activeInspectedSession, activeWorkspace.id, closePreviewIn, threeColumns]);
+
+  useEffect(() => {
+    const wide = window.matchMedia(THREE_COLUMN_QUERY);
+    const handleChange = () => setThreeColumns(wide.matches);
+    wide.addEventListener("change", handleChange);
+    return () => wide.removeEventListener("change", handleChange);
+  }, []);
 
   useEffect(() => {
     const narrowWindow = window.matchMedia(NARROW_WINDOW_QUERY);
@@ -2488,6 +2500,14 @@ export function App() {
       }}
       onPastePath={(path) => handlePastePath(pageSession.id, path)}
       onFocusTerminal={focusPageTerminal}
+      tools={pageInColumn && !threeColumns ? {
+        changes: pageSession.changedFiles?.length ?? 0,
+        shortcut: shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I",
+        onShow: (tab) => {
+          setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: tab }));
+          handleHidePagePanel(pageSession.id, true);
+        },
+      } : undefined}
     />
   ) : null;
   const pointSession = activeSelectedSession && activeDeckAgents.includes(activeSelectedSession) ? activeSelectedSession : null;
