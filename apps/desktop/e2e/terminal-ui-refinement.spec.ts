@@ -19,6 +19,8 @@ test("each session names its kind in the top bar and the deck keeps one terminal
   const manualTile = page.locator('.terminal-tile[data-session-id="manual-1"]');
   await expect(manualTile).toHaveClass(/in-drawer/);
   const manualInput = manualTile.getByRole("textbox", { name: "Terminal input" });
+  // A session started from New session takes the keyboard once it connects; text typed before that lands in its terminal.
+  await expect(page.locator(".terminal-tile.kind-claude").getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   await manualInput.fill("codex");
   await manualInput.press("Enter");
   await expect(kind).toHaveText("Codex");
