@@ -79,6 +79,7 @@ const workspaceChannels = {
   listDir: "alfred:workspace:list-dir",
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
+  fileMenu: "alfred:workspace:file-menu",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",
@@ -203,6 +204,7 @@ const workspace: WorkspaceApi = {
   listDir: (request) => ipcRenderer.invoke(workspaceChannels.listDir, request) as ReturnType<WorkspaceApi["listDir"]>,
   fileMarks: (request) => ipcRenderer.invoke(workspaceChannels.fileMarks, request) as ReturnType<WorkspaceApi["fileMarks"]>,
   listFiles: (request) => ipcRenderer.invoke(workspaceChannels.listFiles, request) as ReturnType<WorkspaceApi["listFiles"]>,
+  fileMenu: (request) => ipcRenderer.invoke(workspaceChannels.fileMenu, request) as ReturnType<WorkspaceApi["fileMenu"]>,
   imageSiblings: (request) =>
     ipcRenderer.invoke(workspaceChannels.imageSiblings, request) as ReturnType<WorkspaceApi["imageSiblings"]>,
   revealPath: (request) =>

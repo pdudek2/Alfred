@@ -2936,6 +2936,7 @@ export function App() {
                 path,
                 cwd: sessionFolder(activeInspectedSession),
               }),
+              onPastePath: (path: string) => handlePastePath(activeInspectedSession.id, path),
             } : null}
             timelineProps={{
               session: activeInspectedSession,

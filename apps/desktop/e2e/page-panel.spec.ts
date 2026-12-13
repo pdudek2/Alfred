@@ -420,6 +420,24 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   await page.keyboard.type("ap");
   await page.keyboard.press("Enter");
   await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
+
+  // A tree row's menu is native; the test picks its item as the user would.
+  const pick = (label: string) => app.evaluate(({ Menu }, wanted) => {
+    Menu.prototype.popup = function popup(this: Electron.Menu) {
+      this.items.find((item) => item.label === wanted)!.click();
+    };
+  }, label);
+  await settings.focus();
+  await page.keyboard.press("ControlOrMeta+p");
+  // The filter keeps what was typed, as ⌘P left it.
+  await expect(filter).toHaveValue("ap");
+  await page.keyboard.press("Escape");
+  await pick("Paste Path into Terminal");
+  await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click({ button: "right" });
+  await expect(tile).toContainText(`${source}`);
+  await pick("Open");
+  await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click({ button: "right" });
+  await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
   harness.assertNoRuntimeErrors();
   await harness.closeActiveTerminals();
 });

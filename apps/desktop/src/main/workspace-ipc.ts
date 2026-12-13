@@ -1,5 +1,5 @@
 import { trustedIpc } from "./trusted-ipc.js";
-import { BrowserWindow, dialog, nativeImage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { BrowserWindow, Menu, dialog, nativeImage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   workspaceChannels,
   type WorkspaceBindFolderRequest,
   type WorkspaceClaudeTrustRequest,
+  type WorkspaceFileMenuChoice,
   type WorkspaceImageThumbnailResult,
   type WorkspaceQuickLookImageResult,
   type WorkspaceImageSiblingsResult,
@@ -128,6 +129,20 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
       return { ok: false, error: "Folder does not exist." };
     }
   });
+  trustedIpc.handle(workspaceChannels.fileMenu, (event, request) => new Promise<WorkspaceFileMenuChoice>((resolve) => {
+    const file = (request as { kind?: unknown } | null)?.kind !== "dir";
+    const item = (label: string, choice: WorkspaceFileMenuChoice) => ({ label, click: () => resolve(choice) });
+    const menu = Menu.buildFromTemplate([
+      ...(file ? [item("Open", "open"), { type: "separator" as const }] : []),
+      item("Paste Path into Terminal", "paste"),
+      item("Copy Path", "copy"),
+      item("Copy Relative Path", "copy-relative"),
+      { type: "separator" },
+      item("Show in Finder", "reveal"),
+    ]);
+    // The menu closes before its item's click runs; a pick made by then wins.
+    menu.popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined, callback: () => setTimeout(() => resolve(null)) });
+  }));
   trustedIpc.handle(workspaceChannels.revealPath, async (_event, request) => {
     const result = await resolveWorkspacePathForReveal(request, { allowedRoots: await allowedWorkspaceRoots(store, options) });
     if (result.ok) {

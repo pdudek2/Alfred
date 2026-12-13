@@ -26,6 +26,7 @@ export type ContextColumnProps = {
     /** The file showing in the panel beside the terminal. */
     activePath: string | null;
     onOpen: (path: string) => void;
+    onPastePath: (path: string) => void;
   } | null;
   timelineProps: AgentTimelinePanelProps;
 };
@@ -127,8 +128,9 @@ export function ContextColumn({
                 shortcut={shortcutModifier === "Cmd" ? "⌘P" : "Ctrl P"}
                 inputRef={filterRef}
                 onOpen={session.onOpen}
+                onPastePath={session.onPastePath}
               >
-                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} />
+                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
               </FilesFilter>
             )
             : <p className="tools-empty">No session is focused</p>)}

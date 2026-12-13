@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { VIEWABLE_FILE_PATH } from "../../shared/workspace-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { filterFiles } from "../file-filter";
+import { showFileMenu } from "./FileTree";
 import { TabMark } from "./PagePanel";
 
 export type FilesFilterProps = {
@@ -12,12 +13,13 @@ export type FilesFilterProps = {
   shortcut: string;
   inputRef: RefObject<HTMLInputElement | null>;
   onOpen: (path: string) => void;
+  onPastePath: (path: string) => void;
   /** The tree, shown while nothing is typed. */
   children: ReactNode;
 };
 
 /** The Files tab's filter: typing lists the folder's files that match, best first; Enter opens the one picked. */
-export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, children }: FilesFilterProps) {
+export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, onPastePath, children }: FilesFilterProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
   const [list, setList] = useState<{ folder: string; key: string; files: string[]; truncated: boolean } | null>(null);
@@ -38,8 +40,9 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, ch
 
   const matches = typed && list?.folder === folder ? filterFiles(list.files, query) : [];
   const shown = Math.min(picked, Math.max(0, matches.length - 1));
+  const absolute = (file: string) => `${folder.replace(/\/+$/, "")}/${file}`;
   const open = (file: string | undefined) => {
-    if (file) onOpen(`${folder.replace(/\/+$/, "")}/${file}`);
+    if (file) onOpen(absolute(file));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -96,6 +99,10 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, ch
                 title={file}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => open(file)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  showFileMenu({ folder, path: absolute(file), kind: "file", onOpen, onPastePath });
+                }}
               >
                 <TabMark tab={{ view: VIEWABLE_FILE_PATH.test(file) ? "file" : "code", path: file, cwd: folder }} />
                 <span className="details-file-name">{file.slice(slash + 1)}</span>
