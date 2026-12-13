@@ -222,6 +222,7 @@ export function App() {
   const [selectedPreviewUrlsByWorkspace, setSelectedPreviewUrlsByWorkspace] = useState<Record<string, string>>({});
   const [previewRefreshKeysByWorkspace, setPreviewRefreshKeysByWorkspace] = useState<Record<string, number>>({});
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
+  const [previewBehindByWorkspace, setPreviewBehindByWorkspace] = useState<Record<string, boolean>>({});
   const [toolsTabs, setToolsTabs] = useState<Record<string, ToolsTab>>({});
   const [detailsColumn, setDetailsColumn] = useState(
     () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
@@ -336,8 +337,10 @@ export function App() {
     : { tabs: [], active: null };
   const activePage = pageView.active;
   const pageInColumn = activePage !== null && activeInspectedSession !== null;
-  // Preview opens in the same column, in front of a page; with no session to sit beside, it takes the deck's place.
-  const previewInColumn = activePreviewDockOpen && activeInspectedSession !== null;
+  // Preview and the files share one place and hide each other without closing; with the files gone Preview shows
+  // again. With no session to sit beside, the place is the deck's.
+  const previewInFront = activePreviewDockOpen && !(activePage !== null && previewBehindByWorkspace[activeWorkspace.id]);
+  const previewInColumn = previewInFront && activeInspectedSession !== null;
   const columnOpen = pageInColumn || previewInColumn;
   // A window wide enough for three columns keeps Tools beside the panel; a narrower one swaps them.
   const detailsVisible = (threeColumns || !columnOpen) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
@@ -722,7 +725,10 @@ export function App() {
     });
   }, [activeSelectedSessionId, activeWorkspace.id]);
 
-  // Preview shares its place with pages and files: the one opened last comes first.
+  const putPreviewBehind = useCallback((workspaceId: string, behind: boolean) => {
+    setPreviewBehindByWorkspace((current) => (Boolean(current[workspaceId]) === behind ? current : { ...current, [workspaceId]: behind }));
+  }, []);
+
   const closePreviewIn = useCallback((workspaceId: string) => {
     setPreviewDockOpenByWorkspace((current) => (current[workspaceId] ? { ...current, [workspaceId]: false } : current));
     void getDesktopLayoutApi()?.setWorkspaceViewState({ workspaceId, viewState: { previewDockOpen: false } });
@@ -741,8 +747,8 @@ export function App() {
   const handleOpenTab = useCallback((sessionId: string, tab: PanelTab) => {
     const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
     setPagePanelStates((current) => ({ ...current, [sessionId]: openTab(current[sessionId], session?.changedFiles, tab) }));
-    if (session) closePreviewIn(session.workspaceId);
-  }, [closePreviewIn]);
+    if (session) putPreviewBehind(session.workspaceId, true);
+  }, [putPreviewBehind]);
 
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
     handleOpenTab(sessionId, { ...file, view: "file" });
@@ -763,9 +769,9 @@ export function App() {
       handleHidePagePanel(pageSession.id, false);
       return;
     }
-    closePreviewIn(activeWorkspace.id);
+    putPreviewBehind(activeWorkspace.id, true);
     setPagePanelStates((current) => ({ ...current, [pageSession.id]: showPanel(current[pageSession.id]) }));
-  }, [activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, pageSession, previewInColumn]);
+  }, [activePage, activeWorkspace.id, handleHidePagePanel, pageSession, previewInColumn, putPreviewBehind]);
 
   const [terminalPasteRequest, setTerminalPasteRequest] = useState<TerminalPasteRequest | null>(null);
   const handlePastePath = useCallback((sessionId: string, path: string) => {
@@ -792,7 +798,8 @@ export function App() {
   }, []);
 
   const handleToggleContextDrawer = useCallback(() => {
-    if (previewInColumn && !threeColumns) closePreviewIn(activeWorkspace.id);
+    // Tools takes the place Preview shares with the files, so Preview closes even from behind them.
+    if (activePreviewDockOpen && activeInspectedSession && !threeColumns) closePreviewIn(activeWorkspace.id);
     if (activePage && activeInspectedSession && !threeColumns) {
       handleHidePagePanel(activeInspectedSession.id, true);
       return;
@@ -816,7 +823,7 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn, threeColumns]);
+  }, [activeContextDrawerOpen, activeInspectedSession, activePage, activePreviewDockOpen, activeWorkspace.id, closePreviewIn, handleHidePagePanel, previewInColumn, threeColumns]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
@@ -1021,7 +1028,8 @@ export function App() {
 
   const handleTogglePreviewDock = useCallback(() => {
     if (!previewVisible) return;
-    if (activePreviewDockOpen) {
+    putPreviewBehind(activeWorkspace.id, false);
+    if (previewInFront) {
       handleClosePreviewDock();
       return;
     }
@@ -1031,7 +1039,7 @@ export function App() {
       [activeWorkspace.id]: true,
     }));
     persistActiveWorkspaceViewState({ previewDockOpen: true });
-  }, [activePreviewDockOpen, activeWorkspace.id, handleClosePreviewDock, persistActiveWorkspaceViewState, previewVisible]);
+  }, [activeWorkspace.id, handleClosePreviewDock, persistActiveWorkspaceViewState, previewInFront, previewVisible, putPreviewBehind]);
 
   // Picking an agent ends a typed agent's turn as the focus; picking that shell keeps your pick for when it returns.
   const takeFocusFromPromotedShell = useCallback((workspaceId: string, sessionId: string): boolean => {
@@ -2519,6 +2527,7 @@ export function App() {
         kind: sessionTileKind(pointSession),
       } : null}
       onPointSent={() => setTerminalFocusRequestKey((key) => key + 1)}
+      behind={!previewInFront}
       candidates={activePreviewCandidates}
       refreshKey={activePreviewRefreshKey}
       selectedUrl={activeSelectedPreviewUrl}
@@ -2637,7 +2646,7 @@ export function App() {
             needsYouTriggerRef={needsYouTriggerRef}
             now={now}
             previewAvailable={previewVisible}
-            previewOpen={activePreviewDockOpen}
+            previewOpen={previewInFront}
             openFiles={panelFile && pageView.tabs.length > 0 ? { active: panelFile, more: pageView.tabs.length - 1 } : null}
             filesOpen={pageInColumn && !previewInColumn}
             onToggleFiles={handleToggleFiles}
@@ -2757,7 +2766,7 @@ export function App() {
                   sessionMetaSlot={sessionMetaSlot}
                   armedRecoverySessionIds={armedRecoverySessionIds}
                   now={now}
-                  previewPane={previewInColumn ? null : previewPanel}
+                  previewPane={activeInspectedSession ? null : previewPanel}
                   drawerOpen={activeDrawerOpen}
                   drawerSessionId={activeDrawerShell?.id ?? null}
                   drawerHeight={drawerHeight}
@@ -2766,7 +2775,7 @@ export function App() {
                   onNewShell={() => handleAddManualSession()}
                   onHideDrawer={handleToggleDrawer}
                   onSelectDrawerSession={handleSelectDrawerSession}
-                  filePane={pageInColumn ? null : pagePanel}
+                  filePane={pageInColumn || previewInFront ? null : pagePanel}
                   pinnedSessionId={activePinnedSessionId}
                   pinBeside={pinBeside}
                   onTogglePinBeside={() => setPinBeside((current) => !current)}
@@ -2934,7 +2943,8 @@ export function App() {
                 onChange={handlePageWidthChange}
                 onReset={handlePageWidthReset}
               />
-              {previewInColumn ? previewPanel : pagePanel}
+              {activeInspectedSession && previewPanel}
+              {!previewInColumn && pagePanel}
             </div>
           )}
         </div>
