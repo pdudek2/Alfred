@@ -1,6 +1,9 @@
 /** Below 1200 CSS px Details starts hidden, so the terminal keeps its width. */
 export const NARROW_WINDOW_QUERY = "(max-width: 1199.98px)";
 
+/** From here Tools stays beside the panel: rail 264 + terminal of 80 columns 685 + code 560 + Tools 320. */
+export const THREE_COLUMN_QUERY = "(min-width: 1840px)";
+
 /**
  * Whether each project shows Details. A wide window keeps the user's ⌘I choice (open by default); a narrow one keeps
  * its own choices (hidden by default), which last until the window crosses the threshold, so they never overwrite

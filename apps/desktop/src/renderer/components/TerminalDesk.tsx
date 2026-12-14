@@ -278,10 +278,8 @@ export function TerminalDesk({
           {hasDrafts && planLine}
           <div className={`terminal-grid ${pinnedSession ? "has-pin" : ""} ${pinnedSession && pinBeside ? "pin-beside" : ""} ${drawerOpen ? "has-drawer" : ""}`} data-testid="terminal-grid" ref={gridRef}>
           {/* With no agent, Preview or an open file takes the deck's place above the drawer. */}
-          {sessionsLoaded && liveSessions.length === 0 && (previewPane ? (
-            <div className="terminal-deck-pane">{previewPane}</div>
-          ) : filePane ? (
-            <div className="terminal-deck-pane">{filePane}</div>
+          {sessionsLoaded && liveSessions.length === 0 && (previewPane || filePane ? (
+            <div className="terminal-deck-pane">{previewPane}{filePane}</div>
           ) : (
             <EmptyWorkspaceState
               armedSessionIds={armedRecoverySessionIds}

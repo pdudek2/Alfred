@@ -479,6 +479,8 @@ function installDesktopBridge(
       readTextFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       listDir: vi.fn().mockResolvedValue({ ok: true, entries: [], truncated: false }),
       fileMarks: vi.fn().mockResolvedValue({ ok: true, marks: {} }),
+      listFiles: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
+      fileMenu: vi.fn().mockResolvedValue(null),
       imageSiblings: vi.fn().mockResolvedValue({ ok: true, images: [] }),
       revealPath,
       setWorkspaceState,
@@ -4415,7 +4417,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("workbench-shell")).not.toHaveClass("context-visible");
 
     await selectSurface(user, "Details");
-    expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Project preview")).not.toBeVisible();
     expect(screen.getByTestId("workbench-shell")).toHaveClass("context-visible");
     expect(screen.getByRole("complementary", { name: "Tools" })).toBeVisible();
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);

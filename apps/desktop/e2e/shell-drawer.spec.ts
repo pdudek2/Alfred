@@ -133,6 +133,9 @@ test("shows Preview and an opened file above the drawer in a project with no age
     const preview = page.locator(".terminal-deck-pane").getByLabel("Project preview");
     await expect(preview).toBeVisible();
     await expect(page.frameLocator(`iframe[title="Preview of ${url}"]`).getByText("Drawer preview ready")).toBeVisible();
+    // A mark in the loaded page tells a page kept alive from one loaded again.
+    const previewDocument = () => page.frames().find((frame) => frame.url() === url)!;
+    await previewDocument().evaluate(() => { (window as { kept?: boolean }).kept = true; });
     await expect(page.getByRole("form", { name: "New session", exact: true })).toHaveCount(0);
     await expectAbove(preview, drawerHead);
     await expect(shell).toHaveClass(/in-drawer/);
@@ -145,6 +148,12 @@ test("shows Preview and an opened file above the drawer in a project with no age
     await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expectAbove(file, drawerHead);
     await expect(page.getByRole("complementary", { name: "Tools" })).toHaveCount(0);
+
+    // Preview comes back as it was left: the files only covered it.
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(preview).toBeVisible();
+    await expect(file).toHaveCount(0);
+    expect(await previewDocument().evaluate(() => (window as { kept?: boolean }).kept)).toBe(true);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

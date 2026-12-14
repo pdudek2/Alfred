@@ -21,6 +21,8 @@ export type PagePanelProps = {
   onCloseTab: (tab: PanelTab) => void;
   onFocusTerminal: () => void;
   onPastePath: (path: string) => void;
+  /** Where the panel takes Tools' place: buttons that bring Tools back on a tab. */
+  tools?: { changes: number; shortcut: string; onShow: (tab: "files" | "changes") => void } | undefined;
 };
 
 // File types named by a coloured letter, as in the tree; pages, images and PDFs get a drawn mark.
@@ -43,7 +45,7 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
-export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
+export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs, tools, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
   const [content, setContent] = useState<PageContent | null>(null);
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
   const page = active.view === "page" ? change(active) ?? null : null;
@@ -128,6 +130,16 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs,
           >
             <ExternalLink aria-hidden="true" size={13} />
           </button>
+        )}
+        {tools && (
+          <div className="page-panel-tools">
+            <button type="button" onClick={() => tools.onShow("files")}>
+              Files <kbd>{tools.shortcut}</kbd>
+            </button>
+            <button type="button" onClick={() => tools.onShow("changes")}>
+              Changes{tools.changes > 0 && <>{" "}<span className="tools-tab-count">{tools.changes}</span></>}
+            </button>
+          </div>
         )}
       </header>
       {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}

@@ -33,6 +33,8 @@ export type WorkspacePreviewPanelProps = {
   onSelectUrl: (url: string) => void;
   pointTarget: PreviewPointTarget | null;
   onPointSent: () => void;
+  /** Files are in front: the page stays loaded, with its history and console, until Preview comes back. */
+  behind?: boolean;
 };
 
 /** The v5 Browser board's panel: Back, Forward, Reload, an address you can type, Desktop or Phone, then the local app. */
@@ -46,6 +48,7 @@ export function WorkspacePreviewPanel({
   onSelectUrl,
   pointTarget,
   onPointSent,
+  behind = false,
 }: WorkspacePreviewPanelProps) {
   const selected = candidates.find((candidate) => candidate.url === selectedUrl) ?? candidates[0] ?? null;
   const [reachability, setReachability] = useState<PreviewReachability>("checking");
@@ -199,6 +202,7 @@ export function WorkspacePreviewPanel({
   return (
     <section
       className="workspace-preview-panel"
+      hidden={behind || undefined}
       aria-label="Project preview"
       aria-busy={reachability === "checking"}
       onKeyDown={handleKeyDown}

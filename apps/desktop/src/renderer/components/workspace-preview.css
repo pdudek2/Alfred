@@ -6,6 +6,10 @@
   flex-direction: column;
 }
 
+.workspace-preview-panel[hidden] {
+  display: none;
+}
+
 .workspace-preview-toolbar {
   flex: none;
   height: 44px;

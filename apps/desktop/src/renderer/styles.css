@@ -547,6 +547,24 @@ button {
   grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, min(1400px, max(360px, 100% - 685px))));
 }
 
+/* With room for three columns (THREE_COLUMN_QUERY) Tools stays at the window edge, past the panel's edge line. */
+.workspace-layout.surface-work.page-visible.context-visible {
+  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, min(1400px, max(360px, 100% - 1021px)))) 336px;
+  column-gap: 0;
+}
+
+/* Tools comes before the panel in the page, so both name their row or the panel drops below. */
+.workspace-layout.surface-work.page-visible.context-visible .page-column {
+  grid-row: 1;
+}
+
+.workspace-layout.surface-work.page-visible.context-visible .context-column {
+  grid-row: 1;
+  grid-column: 3;
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */
 .project-navigator {
   grid-column: 1;

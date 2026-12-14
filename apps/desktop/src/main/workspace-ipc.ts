@@ -1,5 +1,5 @@
 import { trustedIpc } from "./trusted-ipc.js";
-import { BrowserWindow, dialog, nativeImage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
+import { BrowserWindow, Menu, dialog, nativeImage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   workspaceChannels,
   type WorkspaceBindFolderRequest,
   type WorkspaceClaudeTrustRequest,
+  type WorkspaceFileMenuChoice,
   type WorkspaceImageThumbnailResult,
   type WorkspaceQuickLookImageResult,
   type WorkspaceImageSiblingsResult,
@@ -20,7 +21,7 @@ import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
 import type { AgentPages } from "./agent-pages.js";
-import { IMAGE_OR_PAGE_PATH, listWorkspaceDir, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileMarks } from "./workspace-path.js";
+import { IMAGE_OR_PAGE_PATH, listWorkspaceDir, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileMarks, workspaceFileList } from "./workspace-path.js";
 import { scratchWorkspacePath } from "./codex-scratch.js";
 import { worktreesOf } from "./git-work-tree.js";
 import { claudeTrustsFolder } from "./claude-trust.js";
@@ -114,6 +115,9 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
   trustedIpc.handle(workspaceChannels.fileMarks, async (_event, request) =>
     workspaceFileMarks(request, { allowedRoots: await allowedWorkspaceRoots(store, options) }),
   );
+  trustedIpc.handle(workspaceChannels.listFiles, async (_event, request) =>
+    workspaceFileList(request, { allowedRoots: await allowedWorkspaceRoots(store, options) }),
+  );
   trustedIpc.handle(workspaceChannels.imageSiblings, async (_event, request): Promise<WorkspaceImageSiblingsResult> => {
     const result = await resolveLinkedImage(request);
     if (!result.ok) return result;
@@ -125,6 +129,21 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
       return { ok: false, error: "Folder does not exist." };
     }
   });
+  trustedIpc.handle(workspaceChannels.fileMenu, (event, request) => new Promise<WorkspaceFileMenuChoice>((resolve) => {
+    const file = (request as { kind?: unknown } | null)?.kind !== "dir";
+    const item = (label: string, choice: WorkspaceFileMenuChoice) => ({ label, click: () => resolve(choice) });
+    const menu = Menu.buildFromTemplate([
+      ...(file ? [item("Open", "open"), { type: "separator" as const }] : []),
+      item("Paste Path into Terminal", "paste"),
+      item("Copy Path", "copy"),
+      item("Copy Relative Path", "copy-relative"),
+      { type: "separator" },
+      item("Show in Finder", "reveal"),
+    ]);
+    // The menu closes before its item's click runs; a pick made by then wins.
+    const window = BrowserWindow.fromWebContents(event.sender);
+    menu.popup({ ...(window ? { window } : {}), callback: () => setTimeout(() => resolve(null)) });
+  }));
   trustedIpc.handle(workspaceChannels.revealPath, async (_event, request) => {
     const result = await resolveWorkspacePathForReveal(request, { allowedRoots: await allowedWorkspaceRoots(store, options) });
     if (result.ok) {
