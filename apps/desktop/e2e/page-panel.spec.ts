@@ -1,4 +1,5 @@
 import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import dgram from "node:dgram";
 import http from "node:http";
 import net from "node:net";
@@ -361,6 +362,61 @@ test("shows a page an agent writes live beside its terminal, away from local ser
   await new Promise((resolve) => localServer.close(resolve));
   await new Promise((resolve) => tlsServer.close(resolve));
   udp.close();
+});
+
+test("marks the lines an agent changed since its session started, and steps through them", async ({ harness }) => {
+  const { page, paths } = harness;
+  const project = paths.workspaceA;
+  const source = path.join(project, "src", "list.ts");
+  await mkdir(path.dirname(source), { recursive: true });
+  await writeFile(source, "a\nb\nc\nd\ne\n");
+  // The commit was there an hour before the session.
+  const committed = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const git = (...args: string[]) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+    env: { ...process.env, GIT_COMMITTER_DATE: committed, GIT_AUTHOR_DATE: committed },
+  });
+  git("init", "-q");
+  git("add", "src/list.ts");
+  git("commit", "-q", "-m", "start");
+  await openNewSession(page);
+  const sheet = page.getByRole("form", { name: "New session", exact: true });
+  await sheet.getByRole("radio", { name: /^Claude/ }).click();
+  await sheet.getByRole("button", { name: "Start", exact: true }).click();
+  const tile = page.locator('[data-testid="terminal-tile"]:visible');
+  await expect(tile).toContainText("claude fixture ready");
+  const hook = await claudeHook(paths.root);
+  const transcript = path.join(paths.root, "conversation.jsonl");
+  const edit = async (text: string, lines: string[]) => {
+    await writeFile(source, text);
+    await appendFile(transcript, `${JSON.stringify({ toolUseResult: { filePath: source, structuredPatch: [{ lines }] } })}\n`);
+    await hook("PostToolUse", { tool_name: "Edit", tool_input: { file_path: source }, transcript_path: transcript });
+  };
+  await writeFile(transcript, "");
+  // b rewritten, d removed, f added.
+  await edit("a\nB\nc\ne\nf\n", ["-b", "+B", "-d", "+f"]);
+
+  const tools = page.getByTestId("context-column");
+  await tools.getByRole("tab", { name: "Files" }).click();
+  const tree = tools.getByRole("tree", { name: "Files" });
+  await tree.getByRole("treeitem", { name: "src", exact: true }).click();
+  await tree.getByRole("treeitem", { name: /^list\.ts/ }).click();
+  const code = page.getByRole("region", { name: "Code list.ts", exact: true });
+  const view = code.getByTestId("code-view");
+  await expect(view.locator(".cm-line.cm-changed-line")).toHaveText(["B", "f"]);
+  await expect(view.locator(".cm-line.cm-removed-above")).toHaveText(["e"]);
+  await expect(view.locator(".cm-gutterElement.cm-changed-line")).toHaveText(["2", "5"]);
+  await expect(code.getByText("3 changes")).toBeVisible();
+  await code.getByRole("button", { name: "Next change" }).click();
+  await expect(code.getByText("Change 1 of 3")).toBeVisible();
+  await code.getByRole("button", { name: "Previous change" }).click();
+  await expect(code.getByText("Change 3 of 3")).toBeVisible();
+
+  // An edit back to the start leaves nothing to mark.
+  await edit("a\nb\nc\nd\ne\n", ["-B", "+b", "-f", "+d"]);
+  await expect(view).toContainText("d");
+  await expect(view.locator(".cm-changed-line, .cm-removed-above, .cm-removed-below")).toHaveCount(0);
+  await expect(code.getByRole("button", { name: "Next change" })).toHaveCount(0);
+  harness.assertNoRuntimeErrors();
 });
 
 test("keeps Tools beside the code in a window with room for three columns, and brings it back from the panel in one without", async ({ harness }) => {
