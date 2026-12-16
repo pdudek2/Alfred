@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ElementHandle, Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/electron-app";
 import { requiredHandle } from "./support/app-state";
-import { openPlan } from "./support/plan-line";
+import { launchReadyDrafts, openPlan } from "./support/plan-line";
 import { neutralScreenshotPointer, privacySafeScreenshotStyle } from "./support/privacy-safe-screenshot";
 import { settleTerminalTileAnimations, openNewSession } from "./support/work-layout";
 
@@ -79,7 +79,7 @@ test("launches and discards drafts from the plan line without touching live term
   await expectSameNode(hostBefore, xtermHost, "launching a draft replaced the live xterm host");
 
   await page.keyboard.press("Escape");
-  await planLine.getByRole("button", { name: "Launch 1 ready draft" }).click();
+  await launchReadyDrafts(page, "Launch 1 ready draft");
   await expect(page.locator('[data-session-id="fixture-item-3"] .xterm-screen')).toBeAttached();
   await expect(trigger).toContainText("0 ready");
   await expect(planLine.getByRole("button", { name: "Launch ready drafts" })).toBeDisabled();

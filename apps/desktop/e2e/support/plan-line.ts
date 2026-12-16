@@ -9,3 +9,11 @@ export async function openPlan(page: Page): Promise<Locator> {
   await expect(drafts).toBeVisible();
   return drafts;
 }
+
+// From a closed list, Launch first shows the drafts; the second press starts them.
+export async function launchReadyDrafts(page: Page, name: string): Promise<void> {
+  const launch = page.locator(".plan-line").getByRole("button", { name });
+  await launch.click();
+  await expect(page.getByRole("list", { name: /^Drafts in / })).toBeVisible();
+  await launch.click();
+}

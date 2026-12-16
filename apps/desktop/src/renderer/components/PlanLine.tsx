@@ -16,7 +16,8 @@ type PlanLineProps = {
 };
 
 export function PlanLine({ drafts, name, needsYouIds, onDiscard, onEdit, onLaunch, onLaunchAll }: PlanLineProps) {
-  const [open, setOpen] = useState(false);
+  // Opened from Launch, the list shows what Launch would start and focus stays on Launch for the second press.
+  const [open, setOpen] = useState<"list" | "launch" | null>(null);
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -26,16 +27,16 @@ export function PlanLine({ drafts, name, needsYouIds, onDiscard, onEdit, onLaunc
 
   useEffect(() => {
     if (!open) return;
-    const frame = requestAnimationFrame(() => rowButtons(rootRef.current)[0]?.focus());
+    const frame = open === "list" ? requestAnimationFrame(() => rowButtons(rootRef.current)[0]?.focus()) : 0;
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
+      setOpen(null);
       triggerRef.current?.focus();
     };
     const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(null);
     };
     window.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("pointerdown", handlePointerDown);
@@ -73,9 +74,9 @@ export function PlanLine({ drafts, name, needsYouIds, onDiscard, onEdit, onLaunc
           type="button"
           className="plan-line__disclose"
           ref={triggerRef}
-          aria-expanded={open}
+          aria-expanded={open !== null}
           aria-controls={open ? listId : undefined}
-          onClick={() => setOpen((current) => !current)}
+          onClick={() => setOpen((current) => (current ? null : "list"))}
         >
           <DraftGlyph />
           <span className="plan-line__name">{name}</span>
@@ -88,7 +89,12 @@ export function PlanLine({ drafts, name, needsYouIds, onDiscard, onEdit, onLaunc
           disabled={readyIds.length === 0}
           title={readyIds.length === 0 ? "No draft is ready to launch" : undefined}
           aria-label={readyIds.length === 0 ? "Launch ready drafts" : `Launch ${readyIds.length} ready draft${readyIds.length === 1 ? "" : "s"}`}
-          onClick={() => onLaunchAll(readyIds)}
+          onClick={() => {
+            if (!open) return setOpen("launch");
+            onLaunchAll(readyIds);
+            setOpen(null);
+            triggerRef.current?.focus();
+          }}
         >
           {readyIds.length > 0 && readyIds.length < drafts.length ? `Launch ${readyIds.length}` : "Launch"}
         </button>
@@ -111,14 +117,18 @@ export function PlanLine({ drafts, name, needsYouIds, onDiscard, onEdit, onLaunc
                 needsYou={needsYouIds.has(draft.id)}
                 onDiscard={onDiscard}
                 onEdit={(sessionId) => {
-                  setOpen(false);
+                  setOpen(null);
                   onEdit(sessionId);
                 }}
                 onLaunch={onLaunch}
               />
             ))}
           </ul>
-          <footer aria-hidden="true">↑↓ moves between actions. Enter runs the focused one. Esc closes.</footer>
+          <footer aria-hidden="true">
+            {open === "launch" && readyIds.length > 0
+              ? `Launch again starts the ${readyIds.length === 1 ? "ready draft" : `${readyIds.length} ready drafts`}. Esc closes.`
+              : "↑↓ moves between actions. Enter runs the focused one. Esc closes."}
+          </footer>
         </div>
       )}
     </div>
