@@ -21,6 +21,8 @@ export type PagePanelProps = {
   onCloseTab: (tab: PanelTab) => void;
   onFocusTerminal: () => void;
   onPastePath: (path: string) => void;
+  /** When the session started; code marks the lines changed since. */
+  since?: number | undefined;
   /** Where the panel takes Tools' place: buttons that bring Tools back on a tab. */
   tools?: { changes: number; shortcut: string; onShow: (tab: "files" | "changes") => void } | undefined;
 };
@@ -45,7 +47,7 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
-export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs, tools, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
+export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
   const [content, setContent] = useState<PageContent | null>(null);
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
   const page = active.view === "page" ? change(active) ?? null : null;
@@ -145,7 +147,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, tabs,
       {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}
       {active.view === "code" && (
         <div className="page-panel-body">
-          <CodeView file={active} folder={folder} change={codeChange} onPastePath={onPastePath} />
+          <CodeView file={active} folder={folder} since={since} change={codeChange} onPastePath={onPastePath} />
         </div>
       )}
       {page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}

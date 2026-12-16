@@ -2530,6 +2530,7 @@ export function App() {
       agentLabel={tileKindMeta(sessionTileKind(pageSession)).label}
       folder={sessionFolder(pageSession)}
       now={now}
+      since={pageSession.createdAt}
       tabs={pageView.tabs}
       active={activePage}
       changedFiles={pageSession.changedFiles}

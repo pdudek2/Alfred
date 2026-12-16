@@ -7,6 +7,7 @@ import {
   ATTACHABLE_IMAGE_PATH,
   compareDirEntries,
   type WorkspaceDirEntry,
+  type WorkspaceFileBaseResult,
   type WorkspaceFileMark,
   type WorkspaceFileListResult,
   type WorkspaceFileMarksResult,
@@ -97,20 +98,9 @@ export async function readWorkspaceTextFile(
   request: unknown,
   { allowedRoots, maxBytes = TEXT_FILE_MAX_BYTES }: { allowedRoots: string[]; maxBytes?: number },
 ): Promise<WorkspaceReadTextFileResult> {
-  const { path: rawPath, cwd } = typeof request === "object" && request !== null ? request as Record<string, unknown> : {};
-  const base = typeof cwd === "string" && path.isAbsolute(cwd) ? cwd : undefined;
-  if (typeof rawPath !== "string" || !rawPath.trim() || (!path.isAbsolute(rawPath) && !rawPath.startsWith("~/") && !base)) {
-    return { ok: false, error: "Invalid file path." };
-  }
-  let canonicalPath: string;
-  try {
-    canonicalPath = await fs.realpath(resolveWorkspacePath(rawPath, base));
-  } catch {
-    return { ok: false, error: "File does not exist." };
-  }
-  if (!await isAllowedWorkspacePath(canonicalPath, allowedRoots)) {
-    return { ok: false, error: "File is outside registered projects." };
-  }
+  const requested = await requestedFile(request, allowedRoots);
+  if (!requested.ok) return requested;
+  const canonicalPath = requested.path;
   let handle: fs.FileHandle | undefined;
   try {
     handle = await fs.open(canonicalPath, "r");
@@ -165,6 +155,49 @@ export async function listWorkspaceDir(
     return { ok: true, entries: entries.slice(0, maxEntries), truncated: entries.length > maxEntries };
   } catch {
     return { ok: false, error: "Not a folder." };
+  }
+}
+
+/** The file a request names, resolved against its cwd and real path, when it lies inside a registered root. */
+async function requestedFile(request: unknown, allowedRoots: string[]): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const { path: rawPath, cwd } = typeof request === "object" && request !== null ? request as Record<string, unknown> : {};
+  const base = typeof cwd === "string" && path.isAbsolute(cwd) ? cwd : undefined;
+  if (typeof rawPath !== "string" || !rawPath.trim() || (!path.isAbsolute(rawPath) && !rawPath.startsWith("~/") && !base)) {
+    return { ok: false, error: "Invalid file path." };
+  }
+  let canonicalPath: string;
+  try {
+    canonicalPath = await fs.realpath(resolveWorkspacePath(rawPath, base));
+  } catch {
+    return { ok: false, error: "File does not exist." };
+  }
+  if (!await isAllowedWorkspacePath(canonicalPath, allowedRoots)) {
+    return { ok: false, error: "File is outside registered projects." };
+  }
+  return { ok: true, path: canonicalPath };
+}
+
+/**
+ * A file as it was in the commit checked out at `since` (ms), found in HEAD's reflog, for the code view's change marks.
+ * Null when the registered root is not a repository's top level, the reflog has nothing, or the file was not in it.
+ */
+export async function workspaceFileBase(
+  request: unknown,
+  { allowedRoots, maxBytes = TEXT_FILE_MAX_BYTES }: { allowedRoots: string[]; maxBytes?: number },
+): Promise<WorkspaceFileBaseResult> {
+  const since = typeof request === "object" && request !== null ? (request as { since?: unknown }).since : undefined;
+  if (typeof since !== "number" || !Number.isFinite(since)) return { ok: false, error: "Invalid time." };
+  const requested = await requestedFile(request, allowedRoots);
+  if (!requested.ok) return requested;
+  const repo = await rootGit(path.dirname(requested.path), allowedRoots);
+  if (!repo) return { ok: true, text: null };
+  try {
+    const { stdout: commit } = await repo.git(["rev-parse", "--verify", "--quiet", `HEAD@{${new Date(since).toISOString()}}`]);
+    const file = path.relative(repo.root, requested.path).split(path.sep).join("/");
+    const { stdout } = await repo.git(["cat-file", "blob", `${commit.trim()}:${file}`]);
+    return { ok: true, text: Buffer.byteLength(stdout) > maxBytes ? null : stdout };
+  } catch {
+    return { ok: true, text: null };
   }
 }
 

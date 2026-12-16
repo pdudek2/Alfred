@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PAGE_PATH } from "../shared/workspace-ipc.js";
 import { execFileSync } from "node:child_process";
-import { isAllowedWorkspacePath, listWorkspaceDir, parseGitStatus, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileList, workspaceFileMarks } from "./workspace-path.js";
+import { isAllowedWorkspacePath, listWorkspaceDir, parseGitStatus, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileBase, workspaceFileList, workspaceFileMarks } from "./workspace-path.js";
 
 let temporaryDirectory = "";
 
@@ -329,6 +329,37 @@ describe("workspace-path", () => {
     await fs.writeFile(path.join(plain, "c.txt"), "");
     await expect(workspaceFileList({ path: plain }, { allowedRoots: [plain] })).resolves.toEqual({ ok: true, files: ["a/b.md", "c.txt"], truncated: false });
     await expect(workspaceFileList({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
+  });
+
+  it("reads a file as it was in the commit checked out when a session started", async () => {
+    const root = path.join(temporaryDirectory, "repo");
+    await fs.mkdir(path.join(root, "src"), { recursive: true });
+    const git = (date: string, ...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+    });
+    git("2026-01-01T10:00:00Z", "init", "-q");
+    await fs.writeFile(path.join(root, "src", "app.ts"), "one\n");
+    git("2026-01-01T10:00:00Z", "add", ".");
+    git("2026-01-01T10:00:00Z", "commit", "-q", "-m", "start");
+    const since = Date.parse("2026-01-02T10:00:00Z");
+    // The agent commits and keeps editing; the marks still count from the session's start.
+    await fs.writeFile(path.join(root, "src", "app.ts"), "two\n");
+    await fs.writeFile(path.join(root, "src", "new.ts"), "new\n");
+    git("2026-01-03T10:00:00Z", "add", ".");
+    git("2026-01-03T10:00:00Z", "commit", "-q", "-m", "agent");
+    await fs.writeFile(path.join(root, "src", "app.ts"), "three\n");
+
+    await expect(workspaceFileBase({ path: "src/app.ts", cwd: root, since }, { allowedRoots: [root] })).resolves.toEqual({ ok: true, text: "one\n" });
+    await expect(workspaceFileBase({ path: path.join(root, "src", "app.ts"), since: Date.parse("2026-01-04T10:00:00Z") }, { allowedRoots: [root] }))
+      .resolves.toEqual({ ok: true, text: "two\n" });
+    await expect(workspaceFileBase({ path: path.join(root, "src", "new.ts"), since }, { allowedRoots: [root] })).resolves.toEqual({ ok: true, text: null });
+    await expect(workspaceFileBase({ path: path.join(root, "src", "app.ts"), since }, { allowedRoots: [] }))
+      .resolves.toEqual({ ok: false, error: "File is outside registered projects." });
+    await expect(workspaceFileBase({ path: path.join(root, "src", "app.ts") }, { allowedRoots: [root] })).resolves.toEqual({ ok: false, error: "Invalid time." });
+    const plain = path.join(temporaryDirectory, "plain");
+    await fs.mkdir(plain);
+    await fs.writeFile(path.join(plain, "a.ts"), "a\n");
+    await expect(workspaceFileBase({ path: path.join(plain, "a.ts"), since }, { allowedRoots: [plain] })).resolves.toEqual({ ok: true, text: null });
   });
 
   it("runs git only at the registered root, with repository commands off", async () => {
