@@ -21,7 +21,7 @@ import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
 import type { AgentPages } from "./agent-pages.js";
-import { IMAGE_OR_PAGE_PATH, listWorkspaceDir, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileMarks, workspaceFileList } from "./workspace-path.js";
+import { IMAGE_OR_PAGE_PATH, listWorkspaceDir, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileBase, workspaceFileList, workspaceFileMarks } from "./workspace-path.js";
 import { scratchWorkspacePath } from "./codex-scratch.js";
 import { worktreesOf } from "./git-work-tree.js";
 import { claudeTrustsFolder } from "./claude-trust.js";
@@ -117,6 +117,9 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
   );
   trustedIpc.handle(workspaceChannels.listFiles, async (_event, request) =>
     workspaceFileList(request, { allowedRoots: await allowedWorkspaceRoots(store, options) }),
+  );
+  trustedIpc.handle(workspaceChannels.fileBase, async (_event, request) =>
+    workspaceFileBase(request, { allowedRoots: await allowedWorkspaceRoots(store, options) }),
   );
   trustedIpc.handle(workspaceChannels.imageSiblings, async (_event, request): Promise<WorkspaceImageSiblingsResult> => {
     const result = await resolveLinkedImage(request);

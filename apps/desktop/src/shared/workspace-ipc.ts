@@ -76,6 +76,9 @@ export type WorkspaceFileMenuChoice = "open" | "paste" | "copy" | "copy-relative
 /** Every file under a folder for the files filter, relative to it, sorted; git's ignored files are left out. */
 export type WorkspaceFileListResult = { ok: true; files: string[]; truncated: boolean } | { ok: false; error: string };
 
+export type WorkspaceFileBaseRequest = { path: string; cwd?: string; since: number };
+export type WorkspaceFileBaseResult = { ok: true; text: string | null } | { ok: false; error: string };
+
 export function compareDirEntries(a: WorkspaceDirEntry, b: WorkspaceDirEntry): number {
   if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
   return a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }) || a.name.localeCompare(b.name);
@@ -139,6 +142,7 @@ export type WorkspaceApi = {
   listDir(request: WorkspaceImageRequest): Promise<WorkspaceListDirResult>;
   fileMarks(request: WorkspaceImageRequest): Promise<WorkspaceFileMarksResult>;
   listFiles(request: WorkspaceImageRequest): Promise<WorkspaceFileListResult>;
+  fileBase(request: WorkspaceFileBaseRequest): Promise<WorkspaceFileBaseResult>;
   fileMenu(request: WorkspaceFileMenuRequest): Promise<WorkspaceFileMenuChoice>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
   revealPath(request: WorkspaceRevealPathRequest): Promise<WorkspaceRevealPathResult>;
@@ -160,6 +164,7 @@ export const workspaceChannels = {
   listDir: "alfred:workspace:list-dir",
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
+  fileBase: "alfred:workspace:file-base",
   fileMenu: "alfred:workspace:file-menu",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",

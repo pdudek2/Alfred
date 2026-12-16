@@ -1,12 +1,13 @@
-import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { Compartment, EditorState, RangeSet, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { tags } from "@lezer/highlight";
+import type { LineChanges } from "../line-changes";
 import { ghosttyVesperTerminalProfile as profile } from "../terminal-visual-profile";
 
-export type CodeEditor = { setText(text: string): void; destroy(): void };
+export type CodeEditor = { setText(text: string): void; setChanges(changes: LineChanges | null): void; showLine(line: number): void; destroy(): void };
 
 // The terminal's Vesper colours, so code beside it reads as the same screen.
 const vesper = HighlightStyle.define([
@@ -35,7 +36,51 @@ const theme = EditorView.theme({
   ".cm-search input, .cm-search button": { fontSize: "12px" },
   ".cm-textfield": { backgroundColor: "#151518", border: "1px solid rgba(255, 255, 255, 0.10)", borderRadius: "6px", color: "#F0F0F2" },
   ".cm-button": { backgroundImage: "none", backgroundColor: "#1C1C20", border: "0", borderRadius: "6px", color: "#C9C9CF" },
+  // A line and its number tint alike; a hairline stands where lines went away.
+  ".cm-changed-line": { backgroundColor: "color-mix(in oklab, #7FC79A 13%, transparent)" },
+  ".cm-removed-above": { boxShadow: "inset 0 2px 0 color-mix(in oklab, #F28B82 85%, transparent)" },
+  ".cm-removed-below": { boxShadow: "inset 0 -2px 0 color-mix(in oklab, #F28B82 85%, transparent)" },
 }, { dark: true });
+
+const setChanges = StateEffect.define<LineChanges | null>();
+
+class LineClassMarker extends GutterMarker {
+  constructor(readonly elementClass: string) {
+    super();
+  }
+}
+
+type ChangeMarks = { lines: DecorationSet; gutter: RangeSet<GutterMarker> };
+
+function changeMarks(doc: Text, changes: LineChanges | null): ChangeMarks {
+  const classes = new Map<number, string[]>();
+  const add = (line: number, name: string) => {
+    if (line >= 1 && line <= doc.lines) classes.set(line, [...classes.get(line) ?? [], name]);
+  };
+  for (const line of changes?.changed ?? []) add(line, "cm-changed-line");
+  for (const line of changes?.removedBefore ?? []) {
+    if (line > doc.lines) add(doc.lines, "cm-removed-below");
+    else add(line, "cm-removed-above");
+  }
+  const lines = new RangeSetBuilder<Decoration>();
+  const gutter = new RangeSetBuilder<GutterMarker>();
+  for (const line of [...classes.keys()].sort((x, y) => x - y)) {
+    const name = classes.get(line)!.join(" ");
+    const from = doc.line(line).from;
+    lines.add(from, from, Decoration.line({ class: name }));
+    gutter.add(from, from, new LineClassMarker(name));
+  }
+  return { lines: lines.finish(), gutter: gutter.finish() };
+}
+
+const changeMarksField = StateField.define<ChangeMarks>({
+  create: () => ({ lines: Decoration.none, gutter: RangeSet.empty }),
+  update(marks, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setChanges)) return changeMarks(transaction.state.doc, effect.value);
+    return transaction.docChanged ? { lines: marks.lines.map(transaction.changes), gutter: marks.gutter.map(transaction.changes) } : marks;
+  },
+  provide: (field) => [EditorView.decorations.from(field, (marks) => marks.lines), gutterLineClass.from(field, (marks) => marks.gutter)],
+});
 
 /** A wrapped line's further rows start under its code, two columns in from its own indent. */
 export function hangingIndent(lineText: string): number {
@@ -82,6 +127,7 @@ export function createCodeEditor(parent: HTMLElement, filePath: string, text: st
         // An explicit tab stop: axe and screen readers do not count a contenteditable as one.
         EditorView.contentAttributes.of({ "aria-label": `Code of ${filePath.split("/").at(-1)}`, "aria-readonly": "true", tabindex: "0" }),
         lineNumbers(),
+        changeMarksField,
         wrapWithHangingIndent,
         search({ top: true }),
         highlightSelectionMatches(),
@@ -103,6 +149,13 @@ export function createCodeEditor(parent: HTMLElement, filePath: string, text: st
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
       view.scrollDOM.scrollTop = scrollTop;
       view.scrollDOM.scrollLeft = scrollLeft;
+    },
+    setChanges(changes) {
+      view.dispatch({ effects: setChanges.of(changes) });
+    },
+    showLine(line) {
+      const { doc } = view.state;
+      view.dispatch({ effects: EditorView.scrollIntoView(doc.line(Math.min(Math.max(line, 1), doc.lines)).from, { y: "center" }) });
     },
     destroy() {
       destroyed = true;
