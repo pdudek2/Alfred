@@ -95,6 +95,7 @@ const sessionsChannels = {
 } as const satisfies SessionsChannels;
 
 const analyticsChannels = {
+  planLimits: "alfred:analytics:plan-limits",
   summary: "alfred:analytics:summary",
 } as const satisfies AnalyticsChannels;
 
@@ -230,6 +231,7 @@ const sessions: SessionsApi = {
 };
 
 const analytics: AnalyticsApi = {
+  planLimits: (provider) => ipcRenderer.invoke(analyticsChannels.planLimits, provider) as ReturnType<AnalyticsApi["planLimits"]>,
   summary: (request) => ipcRenderer.invoke(analyticsChannels.summary, request) as ReturnType<AnalyticsApi["summary"]>,
 };
 

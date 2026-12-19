@@ -28,9 +28,27 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await mkdir(path.join(paths.userData, "agent-events"), { recursive: true });
   for (const [day, dayLines] of byDay) await writeFile(path.join(paths.userData, "agent-events", `${day}.jsonl`), dayLines.join("\n") + "\n");
 
+  // Gemini answers with its limits, Claude without a plan, and Codex fails.
+  const cli = (name: string, body: string) => writeFile(path.join(paths.home, "bin", name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const buckets = [
+    { id: "gemini-weekly", remaining_fraction: 0.04, reset_time: new Date(Date.now() + 50 * 3_600_000 + 30_000).toISOString() },
+    { id: "gemini-5h", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" },
+  ];
+  await Promise.all([
+    cli("agy", `echo '${JSON.stringify({ command: { data: { groups: [{ buckets }] } } })}'`),
+    cli("claude", `echo '{"result":"You are using an API key."}'`),
+    cli("codex", "exit 1"),
+  ]);
+
   await surfaceButton(page, "Analytics").click();
   const analytics = page.getByRole("region", { name: "Analytics" });
   await expect(analytics.getByRole("heading", { name: "Analytics", level: 1 })).toBeFocused();
+  const limits = analytics.getByRole("region", { name: "Plan limits" });
+  await expect(limits.getByRole("meter", { name: "Gemini, Week, left" })).toHaveAttribute("aria-valuenow", "4");
+  await expect(limits.getByText("Resets in 2 d 2 h")).toBeVisible();
+  await expect(limits.getByRole("region", { name: "Claude plan" })).toContainText("No plan limits reported.");
+  await expect(limits.getByRole("region", { name: "Codex plan" })).toContainText("Codex did not report its limits.");
+  harness.expectMainError("Codex ended without its limits.");
   const spend = analytics.getByRole("region", { name: "Spend" });
   await expect(spend.getByText("$1.75", { exact: true })).toBeVisible();
   await expect(spend.getByText("Opus 5.5")).toBeVisible();
