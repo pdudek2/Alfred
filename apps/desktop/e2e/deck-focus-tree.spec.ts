@@ -1,6 +1,7 @@
 import type { ElementHandle, Page } from "@playwright/test";
 import { expect, test } from "./support/electron-app";
 import { requiredHandle } from "./support/app-state";
+import { launchReadyDrafts } from "./support/plan-line";
 import { sessionTree, startAgent, surfaceButton, treeRow } from "./support/work-layout";
 
 test("swaps the focused terminal from the rail's tree without remounting any xterm", async ({ harness }) => {
@@ -55,7 +56,7 @@ test.describe("draft plan line", () => {
     await expect(page.locator(".plan-line")).toBeVisible();
     await expect(page.getByTestId("terminal-grid").locator('[data-session-id="fixture-item-1"]')).toHaveCount(0);
 
-    await page.locator(".plan-line").getByRole("button", { name: "Launch 1 ready draft" }).click();
+    await launchReadyDrafts(page, "Launch 1 ready draft");
     // Launching does not take focus; the launched shell joins the drawer's tabs, not the rail's tree.
     await expect(page.getByRole("tablist", { name: "Shells" }).getByRole("tab", { name: /Fixture item 1/ })).toBeVisible();
     await expect(treeRow(page, "fixture-item-1")).toHaveCount(0);

@@ -3,6 +3,7 @@ import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./support/electron-app";
 import { requiredHandle, setWindowSize } from "./support/app-state";
+import { launchReadyDrafts } from "./support/plan-line";
 import { openDetails, openNewTerminalSheet, sessionTree, startAgent, surfaceButton, openNewSession } from "./support/work-layout";
 
 test.use({
@@ -23,7 +24,7 @@ test("keeps the production Work story trustworthy across every utility surface",
   await expect(planLine).toBeVisible();
   await expect(page.getByTestId("terminal-tile")).toHaveCount(0);
   await captureAuditScreenshot(page, "work-staged-wide");
-  await planLine.getByRole("button", { name: "Launch 1 ready draft" }).click();
+  await launchReadyDrafts(page, "Launch 1 ready draft");
   await expect(planLine).toHaveCount(0);
   // The fixture's draft is a shell, so it runs in the drawer under the empty deck.
   const screen = page.locator('.terminal-tile[data-session-id="fixture-item-1"] .xterm-screen');

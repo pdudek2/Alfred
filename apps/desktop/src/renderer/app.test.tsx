@@ -9474,7 +9474,15 @@ showDetailsTab();
     expect(await within(terminals).findByRole("button", { name: "Launch 2 ready drafts" })).toHaveTextContent(/^Launch 2$/);
     expect(screen.getByRole("button", { name: /Mixed plan/ })).toHaveTextContent(/2 ready, 1 blocked$/);
 
+    // From a closed list, Launch first shows the drafts it would start and keeps focus for the second press.
     await user.click(await screen.findByRole("button", { name: "Launch 2 ready drafts" }));
+    const shown = screen.getByRole("list", { name: "Drafts in Mixed plan" });
+    expect(within(shown).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText("Launch again starts the 2 ready drafts. Esc closes.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Launch 2 ready drafts" })).toHaveFocus();
+    expect(createTerminal.mock.calls.length).toBe(createsBefore);
+
+    await user.keyboard("{Enter}");
 
     await waitFor(() => expect(createTerminal.mock.calls.length - createsBefore).toBe(2));
     expect(await screen.findByRole("button", { name: /Mixed plan.*0 ready, 1 blocked$/ })).toBeInTheDocument();
