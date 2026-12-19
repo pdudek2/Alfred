@@ -2041,7 +2041,8 @@ describe("App integration", () => {
     installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);
     render(<App />);
 
-    const workbench = await screen.findByTestId("workbench-surface");
+    await screen.findByRole("article", { name: "Codex · codex-1" });
+    const workbench = screen.getByTestId("workbench-surface");
     expect(screen.getByTestId("context-column")).toHaveClass("open");
     expect(screen.getByTestId("workbench-shell")).toHaveClass("context-visible");
 
@@ -2058,7 +2059,7 @@ describe("App integration", () => {
     installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);
     render(<App />);
 
-    await screen.findByTestId("project-navigator");
+    await screen.findByRole("article", { name: "Codex · codex-1" });
     await selectSurface(user, "Details");
     await user.click(screen.getByRole("button", { name: "Open command palette" }));
 
@@ -2209,11 +2210,10 @@ describe("App integration", () => {
     });
     render(<App />);
 
-    await screen.findByTestId("project-navigator");
+    const clientWorkspace = await screen.findByRole("button", { name: "ClientApp project" });
     // Details is open or closed per project: closed here, open in ClientApp, which starts with it open.
     await closeDetails(user);
     const alfredWorkspace = screen.getByRole("button", { name: "Alfred project" });
-    const clientWorkspace = screen.getByRole("button", { name: "ClientApp project" });
 
     await user.click(clientWorkspace);
 
