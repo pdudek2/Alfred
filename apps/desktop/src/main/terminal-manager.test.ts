@@ -3525,6 +3525,86 @@ describe("terminal-manager IPC", () => {
       expect(signals()).toHaveLength(afterStop);
     });
 
+    it("follows Gemini's turns, title and conversation through its status reports", async () => {
+      const conversation = "affd4071-9160-4a90-9ab2-daf87e2fbe01";
+      const pty = Object.assign(new FakePty(), { pid: 4242 });
+      const inspectGeminiConversation = vi.fn(async () => conversation);
+      registerTerminalIpc({ inspectGeminiConversation, loadNodePty: async () => ({ spawn: () => pty }) as never });
+      const session = await invoke<{ id: string }>(terminalChannels.create, {
+        agentKind: "gemini", args: ["-i", "Fix it"], clientId: "gemini-1", cols: 80, command: "agy", cwd: "/repo", rows: 24,
+      });
+      const base64 = (text: string) => Buffer.from(text).toString("base64");
+      const report = (fields: string) => pty.onDataHandler?.(`\x1b]7501;${fields}:app=antigravity\x1b\\`);
+      const signals = () => sentEvents.filter((event) => event.channel === terminalChannels.data)
+        .map((event) => (event.payload as { agentSignal?: { state: string; detail?: string } | null }).agentSignal)
+        .filter((signal) => signal !== undefined)
+        .map((signal) => signal && [signal.state, signal.detail]);
+
+      // Reading the saved login is not a wait; a folder to trust is, and trusting it ends no turn.
+      report(`state=blocked:kind=auth:msg=${base64("Sign in required")}`);
+      report("state=idle");
+      expect(signals()).toEqual([]);
+      report(`state=blocked:kind=permission:msg=${base64("Trust this folder?")}`);
+      report("state=idle");
+      expect(signals()).toEqual([["needs-you", "Trust this folder?"], null]);
+
+      const before = signals().length;
+      report(`state=working:title=${base64("Fix the build")}`);
+      report(`state=blocked:kind=question:msg=${base64("Which file?")}`);
+      report("state=working");
+      report(`state=done:msg=${base64("Fixed [a.ts](file:///repo/a.ts) and `b`.")}`);
+      // Back at its prompt after the turn: the answer stays.
+      report("state=idle");
+      expect(signals().slice(before)).toEqual([
+        ["working", undefined], ["needs-you", "Which file?"], ["working", undefined], ["your-turn", "Fixed a.ts and b."],
+      ]);
+
+      // Esc ends a turn with idle alone.
+      report("state=working");
+      report("state=idle");
+      expect(signals().at(-1)).toEqual(["your-turn", undefined]);
+
+      await vi.waitFor(() => expect(sentEvents.map((event) => event.payload)).toContainEqual(expect.objectContaining({
+        resumeTarget: { agentKind: "gemini", sessionId: conversation, source: "agent-hook" },
+      })));
+      expect(inspectGeminiConversation).toHaveBeenCalledWith(4242);
+      expect(sentEvents.map((event) => event.payload)).toContainEqual(expect.objectContaining({ id: session.id, agentTitle: "Fix the build" }));
+    });
+
+    it("starts Gemini in a worktree Alfred makes, and resumes it there", async () => {
+      const folder = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "alfred-gemini-launch-")));
+      try {
+        const project = path.join(folder, "project");
+        const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+        git("init", "-q", "-b", "main", project);
+        git("-C", project, "commit", "-q", "--allow-empty", "-m", "first");
+        const ptys: FakePty[] = [];
+        const spawn = vi.fn(() => ptys[ptys.push(new FakePty()) - 1]!);
+        registerTerminalIpc({ allowedCwdRoots: async () => [project], loadNodePty: async () => ({ spawn }) as never, workTreesPath: path.join(folder, "worktrees") });
+        const launch = { agentKind: "gemini", clientId: "gemini-1", cols: 80, command: "agy", cwd: project, rows: 24, source: "manual" };
+        const started = await invoke<{ cwd: string }>(terminalChannels.create, { ...launch, args: ["--worktree", "-i", "Fix it"] });
+        const call = (index: number) => spawn.mock.calls[index] as unknown as [string, string[], { cwd: string }];
+
+        expect(call(0).slice(0, 2)).toEqual(["agy", ["-i", "Fix it"]]);
+        ptys[0]!.onDataHandler?.("\x1b[c\x1b[?2026$p\x1b]11;?\x07\x1b[1mready\x1b[m");
+        expect(call(0)[2].cwd).toMatch(new RegExp(`^${path.join(folder, "worktrees", "project")}/gemini-`));
+        expect(started.cwd).toBe(project);
+
+        ptys[0]!.onExitHandler?.({ exitCode: 0 });
+        await invoke(terminalChannels.create, { ...launch, args: ["--continue"] });
+        // The old process's questions are gone from what the window draws again, or the terminal would answer them to the new one.
+        const { sessions } = await invoke<{ sessions: Array<{ buffer: string }> }>(terminalChannels.list);
+        expect(sessions[0]!.buffer).toBe("\x1b[1mready\x1b[m");
+        // Resumed without a message, it waits for yours as soon as its prompt is drawn.
+        ptys[1]!.onDataHandler?.("\x1b]7501;state=idle:app=antigravity\x1b\\");
+        expect(lastDataEvent()).toMatchObject({ agentSignal: { state: "your-turn" } });
+        expect(call(1)[1]).toEqual(["--continue"]);
+        expect(call(1)[2].cwd).toBe(call(0)[2].cwd);
+      } finally {
+        await fs.rm(folder, { recursive: true, force: true });
+      }
+    });
+
     it("leaves Codex and a Claude without hooks to their own signals when they report through OSC 7501", async () => {
       const { bridge, fire } = fakeBridge();
       const ptys: FakePty[] = [];

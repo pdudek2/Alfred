@@ -8,7 +8,7 @@ const UNSAFE_PATTERNS: Array<{ re: RegExp; reason: string }> = [
 
 const SHELL_METACHARS = /[&;|<>`$()\s'"]/;
 // An agent's arguments are its options and the prompt written for it: text it reads, not a command line to run.
-const AGENT_COMMANDS = new Set(["codex", "claude"]);
+const AGENT_COMMANDS = new Set(["codex", "claude", "agy"]);
 
 export function checkSafety(
   command: string,

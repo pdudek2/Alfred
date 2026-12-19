@@ -12,6 +12,8 @@ export async function agentConversationTitle(
   cwd: string,
   transcriptPath?: string,
 ): Promise<string> {
+  // Gemini reports its title in the terminal and keeps no file Alfred reads it from.
+  if (target.agentKind === "gemini") return "";
   const title = target.agentKind === "codex"
     ? (await readCodexSessionTitleIndex(defaultCodexHome())).get(target.sessionId)
     : await claudeConversationTitle(transcriptPath ?? claudeTranscriptPath(cwd, target.sessionId));

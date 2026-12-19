@@ -12,7 +12,7 @@ import type { SessionTile } from "../session-state";
 import { isRestartable, sessionState } from "../session-status";
 import { isShellSession } from "../session-scope";
 import type { AttentionProjection } from "../attention-projection";
-import type { AgentKind } from "../../shared/alfred-ipc";
+import type { CodingAgentKind } from "../../shared/agent-command";
 import type { ProjectNavigatorWorkspace } from "./ProjectNavigator";
 import { shortenPath } from "../path-display";
 import { externalTerminalApp } from "./WorkspaceActionsMenu";
@@ -46,7 +46,8 @@ type CommandPaletteProps = {
   shortcutModifier: string;
   workspaces: ProjectNavigatorWorkspace[];
   canCloseWorkspace: boolean;
-  onAddAgentSession: (kind: Extract<AgentKind, "claude" | "codex">) => void;
+  geminiAvailable?: boolean;
+  onAddAgentSession: (kind: CodingAgentKind) => void;
   onAddManualSession: () => void;
   onOpenPlan?: (() => void) | undefined;
   onAddWorkspace: () => void;
@@ -86,6 +87,7 @@ export function CommandPalette({
   shortcutModifier,
   workspaces,
   canCloseWorkspace,
+  geminiAvailable = false,
   onAddAgentSession,
   onAddManualSession,
   onOpenPlan,
@@ -184,6 +186,13 @@ export function CommandPalette({
         disabled: !activeWorkspaceAvailable,
         run: () => onAddAgentSession("claude"),
       },
+      ...(geminiAvailable ? [{
+        id: "new-gemini-session",
+        label: "New Gemini session",
+        ...(launchBlocked && { detail: launchBlocked }),
+        disabled: !activeWorkspaceAvailable,
+        run: () => onAddAgentSession("gemini"),
+      }] : []),
       ...(onOpenPlan ? [{ id: "new-plan", label: "Plan with Alfred", run: onOpenPlan }] : []),
       {
         id: "add-project",
@@ -363,6 +372,7 @@ export function CommandPalette({
       launchBlocked,
       canCloseWorkspace,
       now,
+      geminiAvailable,
       onAddAgentSession,
       onAddManualSession,
       onOpenPlan,

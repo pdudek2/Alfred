@@ -205,6 +205,7 @@ function installDesktopBridge(
     model: "anthropic/claude-sonnet-4-6",
     openRouterConfigured: true,
     deepSeekConfigured: true,
+    geminiInstalled: true,
   },
   layouts: WorkspaceLayoutsSnapshot = {
     viewStateByWorkspace: { A: {  } },
@@ -4566,6 +4567,7 @@ describe("App integration", () => {
     expect(within(composer).getAllByRole("radio").map((radio) => radio.closest("label")?.textContent)).toEqual([
       "Codex",
       "Claude",
+      "Gemini",
       "DeepSeek",
       "Terminal",
       "Plan with Alfred",
@@ -7761,7 +7763,7 @@ showDetailsTab();
   });
 
   it.each([
-    ["without an OpenRouter key", { model: "anthropic/claude-sonnet-4-6", openRouterConfigured: false, deepSeekConfigured: false }],
+    ["without an OpenRouter key", { model: "anthropic/claude-sonnet-4-6", openRouterConfigured: false, deepSeekConfigured: false, geminiInstalled: false }],
     ["while the runtime status is unknown", null],
   ] as const)("does not offer Plan with Alfred %s", async (_name, runtimeStatus) => {
     const user = userEvent.setup();
@@ -7773,6 +7775,7 @@ showDetailsTab();
     await openComposer(user);
     expect(screen.queryByRole("radio", { name: /^Plan with Alfred/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /^DeepSeek/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^Gemini/ })).not.toBeInTheDocument();
     expect(screen.queryByText("Set OPENROUTER_API_KEY in repo .env to use Alfred.")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Open command palette" }));
@@ -9836,10 +9839,11 @@ showDetailsTab();
   });
 
   it.each([
-    ["Codex", "codex", []],
-    ["Claude", "claude", []],
-    ["DeepSeek", "claude", ["--model", "deepseek-flash[1m]"]],
-  ])("launches %s in the picked project with a literal first prompt", async (kind, agentKind, model) => {
+    ["Codex", "codex", "codex", [], "--"],
+    ["Claude", "claude", "claude", [], "--"],
+    ["Gemini", "gemini", "agy", [], "-i"],
+    ["DeepSeek", "claude", "claude", ["--model", "deepseek-flash[1m]"], "--"],
+  ])("launches %s in the picked project with a literal first prompt", async (kind, agentKind, command, model, promptFlag) => {
     const user = userEvent.setup();
     const { claudeTrustsProject, createTerminal } = installDesktopBridge(undefined, null, [], undefined, undefined, {
       workspaces: [
@@ -9856,7 +9860,7 @@ showDetailsTab();
     await user.type(screen.getByLabelText("First prompt"), "--prompt=keep this literal");
     await user.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(createTerminal).toHaveBeenCalledWith(expect.objectContaining({
-      agentKind, command: agentKind, workspaceId: "B", cwd: "/project-b", args: [...model, "--", "--prompt=keep this literal"],
+      agentKind, command, workspaceId: "B", cwd: "/project-b", args: [...model, promptFlag, "--prompt=keep this literal"],
     })));
     expect(screen.getAllByTitle(kind).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Beta project" })).toHaveAttribute("aria-current", "location");

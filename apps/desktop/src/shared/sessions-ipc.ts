@@ -1,3 +1,5 @@
+import type { CodingAgentKind } from "./agent-command.js";
+
 export const SESSIONS_PAGE_SIZE = 80;
 export const TRANSCRIPT_BLOCK_LIMIT = 50;
 export const TRANSCRIPT_TEXT_LIMIT = 256 * 1024;
@@ -18,7 +20,7 @@ export type SessionSummary = {
   parentContentSessionKey?: string | null;
   delegatedRunCount?: number;
   source: "managed" | ExternalSessionSource;
-  kind: "codex" | "claude" | "manual";
+  kind: CodingAgentKind | "manual";
   title: string;
   project: SessionProjectRef;
   locationLabel: string;

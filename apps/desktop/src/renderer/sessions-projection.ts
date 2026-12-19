@@ -9,7 +9,7 @@ import {
 import { sessionPresentationText, sessionPresentationTitle } from "../shared/session-presentation";
 import { isFreeChatScope } from "./session-scope";
 import { canRelaunchRestoredSession, type SessionTile } from "./session-state";
-import { isDeepSeekLaunch } from "../shared/agent-command";
+import { AGENT_LABELS, isDeepSeekLaunch, launchedAgent } from "../shared/agent-command";
 
 export type ManagedSessionTarget = { workspaceId: string; sessionId: string };
 export type SessionsPrimaryAction =
@@ -224,7 +224,7 @@ function normalizeManagedSession(
     kind,
     title: sessionPresentationTitle(
       session.title,
-      kind === "codex" ? "Codex" : isDeepSeekLaunch(session.command, session.args) ? "DeepSeek" : kind === "claude" ? "Claude" : "Terminal",
+      isDeepSeekLaunch(session.command, session.args) ? "DeepSeek" : kind === "manual" ? "Terminal" : AGENT_LABELS[kind],
     ),
     project,
     locationLabel: displayLocation(session),
@@ -257,9 +257,7 @@ function agentLineageKey(contentSessionKey: string | null): string | null {
 }
 
 function managedKind(session: SessionTile): SessionSummary["kind"] {
-  if (session.agentKind === "codex" || session.command === "codex") return "codex";
-  if (session.agentKind === "claude" || session.command === "claude") return "claude";
-  return "manual";
+  return launchedAgent(session) ?? "manual";
 }
 
 function managedLifecycle(session: SessionTile): SessionLifecycle {

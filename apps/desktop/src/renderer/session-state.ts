@@ -21,7 +21,7 @@ import type {
 } from "../shared/terminal-ipc";
 import { normalizeSessionTitle, titleFromPrompt } from "../shared/session-title";
 import { extractLocalPreviewUrls } from "./preview-state";
-import { DEEPSEEK_MODEL } from "../shared/agent-command";
+import { AGENT_COMMANDS, AGENT_LABELS, DEEPSEEK_MODEL, isCodingAgentKind, launchedAgent, type CodingAgentKind } from "../shared/agent-command";
 
 export type SessionTile = {
   id: string;
@@ -43,7 +43,7 @@ export type SessionTile = {
   resumeTarget?: TerminalResumeTarget;
   resumeMode?: "exact" | "latest";
   agentKind?: AgentKind;
-  detectedAgentKind?: Extract<AgentKind, "codex" | "claude"> | undefined;
+  detectedAgentKind?: CodingAgentKind | undefined;
   safetyNote?: string;
   launchPreflight?: AlfredLaunchPreflight;
   initialBuffer?: string;
@@ -82,7 +82,7 @@ const OUTPUT_AT_RESOLUTION_MS = 1_000;
 // Titles Alfred gives, which a detected agent or the first prompt may replace: "zsh", "Codex 2". Builds before
 // 2026-10-20 wrote "Manual · zsh 3" and "Codex · session 3", which a main process still running can hand over.
 // ponytail: a session you named exactly "Codex" or "zsh" reads as generated too.
-const GENERATED_TERMINAL_TITLE = /^(?:(?:zsh|Codex|Claude)(?: (\d+))?|(?:Manual · zsh|Codex · session|Claude · session) (\d+))$/;
+const GENERATED_TERMINAL_TITLE = /^(?:(?:zsh|Codex|Claude|Gemini)(?: (\d+))?|(?:Manual · zsh|Codex · session|Claude · session) (\d+))$/;
 
 export function isGeneratedSessionTitle(title: string): boolean {
   return GENERATED_TERMINAL_TITLE.test(title);
@@ -96,7 +96,7 @@ export function generatedTitleForDetectedAgent(
   // A shell going by its program ("pnpm dev") is judged by its own title.
   const title = session.shellTitle ?? session.title;
   if (!kind || !GENERATED_TERMINAL_TITLE.test(title)) return session.title;
-  const base = kind === "codex" ? "Codex" : "Claude";
+  const base = AGENT_LABELS[kind];
   if (new RegExp(`^${base}(?: \\d+)?$`).test(title)) return title;
   return nextGeneratedTitle(sessions.filter((other) => other.id !== session.id), session.workspaceId, base);
 }
@@ -123,9 +123,8 @@ type SessionTitleFallbackInput = {
 };
 
 function fallbackSessionTitle({ agentKind, command }: SessionTitleFallbackInput): string {
-  if (agentKind === "codex" || command === "codex") return "Codex";
-  if (agentKind === "claude" || command === "claude") return "Claude";
-  return "Terminal";
+  const agent = launchedAgent({ agentKind, command });
+  return agent ? AGENT_LABELS[agent] : "Terminal";
 }
 
 function normalizedSessionTitleWithFallback(title: string, fallback: SessionTitleFallbackInput): string {
@@ -150,7 +149,7 @@ export function addManualSession(
 
 export function addAgentSession(
   sessions: SessionTile[],
-  kind: Extract<AgentKind, "claude" | "codex"> | "deepseek",
+  kind: CodingAgentKind | "deepseek",
   cwd: string,
   workspaceId = "A",
   prompt = "",
@@ -161,7 +160,7 @@ export function addAgentSession(
   const agentKind = kind === "deepseek" ? "claude" : kind;
   const nextIndex = nextPrefixedSessionIndex(sessions, `${agentKind}-`, reservedIds);
   // A first prompt names the session; without one it keeps a generated title until you type one.
-  const title = titleFromPrompt(prompt) || nextGeneratedTitle(sessions, workspaceId, kind === "codex" ? "Codex" : kind === "deepseek" ? "DeepSeek" : "Claude");
+  const title = titleFromPrompt(prompt) || nextGeneratedTitle(sessions, workspaceId, kind === "deepseek" ? "DeepSeek" : AGENT_LABELS[kind]);
   return [
     ...sessions,
     {
@@ -173,8 +172,8 @@ export function addAgentSession(
       stage: "live",
       runtimeStatus: "starting",
       agentKind,
-      command: agentKind,
-      args: [...(kind === "deepseek" ? ["--model", DEEPSEEK_MODEL] : []), ...(worktree ? ["--worktree"] : []), ...(prompt ? ["--", prompt] : [])],
+      command: AGENT_COMMANDS[agentKind],
+      args: [...(kind === "deepseek" ? ["--model", DEEPSEEK_MODEL] : []), ...(worktree ? ["--worktree"] : []), ...(prompt ? [kind === "gemini" ? "-i" : "--", prompt] : [])],
       ...(parentSessionId ? { parentSessionId } : {}),
     },
   ];
@@ -315,9 +314,7 @@ export function canRelaunchRestoredSession(
   >,
 ): boolean {
   if (session.runtimeStatus !== "restored" || !session.cwd) return false;
-  if (session.agentKind === "codex" || session.agentKind === "claude") {
-    return session.command === session.agentKind;
-  }
+  if (isCodingAgentKind(session.agentKind)) return session.command === AGENT_COMMANDS[session.agentKind];
   if (session.source === "manual" && !session.agentKind) return true;
   return Boolean(session.command);
 }
@@ -441,6 +438,12 @@ function resumeLaunchForRestoredAgent(
     return { command: "claude", args: [...flags, "--continue"], resumeMode: "latest" };
   }
 
+  if (agentKind === "gemini") {
+    return session.resumeTarget?.agentKind === "gemini"
+      ? { command: "agy", args: [`--conversation=${session.resumeTarget.sessionId}`], resumeMode: "exact" }
+      : { command: "agy", args: ["--continue"], resumeMode: "latest" };
+  }
+
   return {};
 }
 
@@ -475,14 +478,14 @@ function resumeModeForRestoredAgent(
     ...(session.command === undefined ? {} : { command: session.command }),
   })) return {};
   const agentKind = restoredAgentKind(session);
-  if (agentKind !== "codex" && agentKind !== "claude") return {};
+  if (!isCodingAgentKind(agentKind)) return {};
   return { resumeMode: session.resumeTarget?.agentKind === agentKind ? "exact" : "latest" };
 }
 
 function restoredAgentKind(
   session: Pick<SessionTile, "agentKind" | "command">,
 ): AgentKind | undefined {
-  return session.agentKind ?? (session.command === "codex" || session.command === "claude" ? session.command : undefined);
+  return session.agentKind ?? launchedAgent(session);
 }
 
 // ponytail: names the shell zsh whatever $SHELL is, as titles always have; the created session's resolved shell

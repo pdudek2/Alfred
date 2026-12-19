@@ -1,3 +1,4 @@
+import { AGENT_LABELS } from "../shared/agent-command";
 import type { ExternalSessionSource, SessionSummary } from "../shared/sessions-ipc";
 import type { SessionDisplayStatus, SessionStateKind } from "./session-status";
 import { sessionAgeWords } from "./session-time";
@@ -11,7 +12,7 @@ export const EXTERNAL_SOURCE_LABELS: Record<ExternalSessionSource, string> = {
 /** Contract vocabulary for a session's kind. */
 export function historyKindLabel(summary: Pick<SessionSummary, "kind" | "source">): string {
   if (summary.source !== "managed") return EXTERNAL_SOURCE_LABELS[summary.source];
-  return summary.kind === "codex" ? "Codex" : summary.kind === "claude" ? "Claude" : "Terminal";
+  return summary.kind === "manual" ? "Terminal" : AGENT_LABELS[summary.kind];
 }
 
 /** What the top bar shows after "History": the selected session and its state glyph. */

@@ -1,4 +1,5 @@
 import type { SessionTile } from "./session-state";
+import { launchedAgent } from "../shared/agent-command";
 import { pendingRuntimeBlocker, SIGNALLED_WORKING_STALE_MS } from "../shared/session-activity";
 
 export type LocalTerminalStatus = "connecting" | "ready" | "browser" | "exited" | "error" | "restored";
@@ -81,9 +82,7 @@ function needsYou(reason: NeedsYouReason): SessionDisplayStatus {
 
 /** Kind comes from the launch or the typed command, never from the PTY process name. */
 export function isAgentSession(session: Pick<SessionTile, "agentKind" | "command" | "detectedAgentKind">): boolean {
-  return session.detectedAgentKind !== undefined
-    || session.agentKind === "codex" || session.agentKind === "claude"
-    || session.command === "codex" || session.command === "claude";
+  return session.detectedAgentKind !== undefined || launchedAgent(session) !== undefined;
 }
 
 export function sessionState(
@@ -156,14 +155,12 @@ export function sessionState(
 
 /**
  * An agent Alfred launched waits for your first message, so what it draws before then (its start screen, the
- * conversation --continue brings back) is not work. One launched with its first message ("--", prompt) works at once.
+ * conversation --continue brings back) is not work. One launched with its first message ("--" or "-i", prompt) works at once.
  * An agent typed in a shell runs without Alfred's hooks, so its output stays the only clue.
  */
 function awaitsFirstMessage(session: Pick<SessionTile, "agentKind" | "args" | "command" | "promptSubmitted">): boolean {
-  const launched = session.agentKind === "codex" || session.agentKind === "claude"
-    || session.command === "codex" || session.command === "claude";
-  const launchedWithMessage = session.args?.[0] === "--" && Boolean(session.args[1]);
-  return launched && !launchedWithMessage && !session.promptSubmitted;
+  const launchedWithMessage = (session.args?.[0] === "--" || session.args?.at(-2) === "-i") && Boolean(session.args.at(-1));
+  return launchedAgent(session) !== undefined && !launchedWithMessage && !session.promptSubmitted;
 }
 
 /** Ended sessions offer Resume, also one whose runtime blocker outlived its process; a live one cannot resume. */

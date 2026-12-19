@@ -2,7 +2,7 @@
 import type { WorkspaceMissionBrief } from "./workspace-ipc.js";
 import type { DispatchTargetSnapshot } from "./layout-ipc.js";
 
-export type AgentKind = "codex" | "claude" | "dev-server" | "shell";
+export type AgentKind = "codex" | "claude" | "gemini" | "dev-server" | "shell";
 
 export type AlfredLaunchPreflight =
   | {
@@ -124,6 +124,8 @@ export type AlfredRuntimeStatus = {
   model: string;
   openRouterConfigured: boolean;
   deepSeekConfigured: boolean;
+  /** Google's `agy`, which runs Gemini, is on the PATH. */
+  geminiInstalled: boolean;
 };
 
 export type AlfredApi = {
