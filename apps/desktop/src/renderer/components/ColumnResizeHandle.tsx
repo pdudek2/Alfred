@@ -37,6 +37,9 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width: set, min, 
   const vertical = edge === "top";
   const pointerAt = (event: PointerEvent) => (vertical ? event.clientY : event.clientX);
   const widest = (handle: HTMLElement) => Math.max(min, Math.min(max, Math.floor(room?.(handle) ?? max)));
+  // The measured width can trail the layout by a frame, so a drag or a key starts from the column itself.
+  const shownWidth = (handle: HTMLElement) =>
+    Math.min(set ?? Math.round(handle.parentElement!.getBoundingClientRect().width), widest(handle));
   const clamp = (next: number, upTo: number) => Math.min(upTo, Math.max(min, Math.round(next)));
   const frame = (element: Element) => element.closest<HTMLElement>(".desktop-frame");
 
@@ -45,9 +48,8 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width: set, min, 
     event.currentTarget.setPointerCapture(event.pointerId);
     // A page frame under the pointer would take the moves for itself.
     frame(event.currentTarget)?.classList.add("column-resizing");
-    // A column the window already narrowed starts from the width it shows.
-    const upTo = widest(event.currentTarget);
-    drag.current = { startAt: pointerAt(event), start: Math.min(width, upTo), width: Math.min(width, upTo), max: upTo };
+    const start = shownWidth(event.currentTarget);
+    drag.current = { startAt: pointerAt(event), start, width: start, max: widest(event.currentTarget) };
   };
   // The column moves directly during a drag: rendering the whole app on every pointer move would stall the terminals.
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -66,7 +68,7 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width: set, min, 
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const upTo = widest(event.currentTarget);
-    const shown = Math.min(width, upTo);
+    const shown = shownWidth(event.currentTarget);
     const steps: Record<string, number> = vertical
       ? { ArrowUp: shown + KEY_STEP, ArrowDown: shown - KEY_STEP, Home: min, End: upTo }
       : { ArrowLeft: shown - KEY_STEP * outward, ArrowRight: shown + KEY_STEP * outward, Home: min, End: upTo };
