@@ -239,7 +239,12 @@ test.describe("New session composer layout", () => {
     await sheet.getByRole("radio", { name: /^Terminal/ }).click();
     await picker.click();
     const menu = sheet.getByRole("menu", { name: "Projects" });
-    await expect(menu.getByRole("menuitemradio", { name: "Fixture Beta" })).toBeFocused();
+    const selected = menu.getByRole("menuitemradio", { name: "Fixture Beta" });
+    await expect(selected).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitemradio", { name: "Project 0", exact: true })).toBeFocused();
+    await expect(selected).toBeChecked();
+    await page.screenshot({ path: info.outputPath("selected-project.png") });
     const bounds = (await menu.boundingBox())!;
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight));
@@ -260,12 +265,13 @@ test.describe("New session composer layout", () => {
     await page.evaluate(() => document.documentElement.style.removeProperty("color-scheme"));
   });
 
-  test("opens over the terminal without resizing it", async ({ harness }) => {
+  test("opens over the terminal without resizing it", async ({ harness }, info) => {
     const { page } = harness;
     await startAgent(page, "codex-1");
     const host = page.locator('[data-testid="terminal-tile"]:visible').getByTestId("xterm-host");
     await expect(host).toBeVisible();
     await expect(page.getByRole("form", { name: "New session", exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("tools-header.png") });
     const closed = await host.boundingBox();
     const composer = await openNewSession(page);
     await composer.getByRole("radio", { name: /^Claude/ }).click();

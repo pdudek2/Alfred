@@ -70,6 +70,26 @@
   max-height: min(40vh, 360px);
   max-width: min(385px, 50vw);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-faint) transparent;
+}
+.new-session-composer [role="menuitemradio"] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  border-radius: 5px;
+  outline-offset: -2px;
+}
+.new-session-composer [role="menuitemradio"][aria-checked="true"]::after {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 10px;
+  margin: 0 2px 2px auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
 }
 .new-session-dock[data-open] .new-session-composer .chrome-menu-popover,
 .desk-surface-panel:has(.terminal-grid.has-drawer) .new-session-composer .chrome-menu-popover {
