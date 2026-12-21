@@ -13,7 +13,7 @@ type Run = { env: NodeJS.ProcessEnv; cwd: string; signal: AbortSignal };
 
 /**
  * What each plan has left, as its own CLI reports it. None of these calls reaches a model, and the CLI signs itself in:
- * Alfred never reads a login. null means the CLI is not installed.
+ * Alfred never reads a login. A missing CLI or shutdown leaves no reading.
  */
 const READERS: Record<LimitsProvider, (run: Run) => Promise<PlanLimits>> = {
   claude: async (run) => {
@@ -39,10 +39,12 @@ async function ask(command: string, args: string[], run: Run): Promise<string> {
 export function createPlanLimitsReader(run: Run, now: () => number = Date.now) {
   const readings = new Map<LimitsProvider, { at: number; reading: Promise<PlanLimits | null> }>();
   return (provider: LimitsProvider): Promise<PlanLimits | null> => {
+    if (run.signal.aborted) return Promise.resolve(null);
     const last = readings.get(provider);
     if (last && now() - last.at < FRESH_MS) return last.reading;
     const reading = READERS[provider](run).catch((error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || (run.signal.aborted && code === "ABORT_ERR")) return null;
       readings.delete(provider);
       throw error;
     });

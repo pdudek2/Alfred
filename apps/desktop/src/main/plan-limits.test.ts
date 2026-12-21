@@ -44,7 +44,7 @@ describe("plan limits", () => {
     expect(geminiLimits({ command: { data: { groups: [{ buckets: [bucket("gemini-5h", undefined, "")] }] } } })).toEqual([]);
   });
 
-  it("asks a CLI once a minute, again after a failure, and knows one that is not installed", async () => {
+  it("caches CLI readings, retries errors and cancels outstanding reads at shutdown", async () => {
     const bin = await mkdtemp(path.join(tmpdir(), "alfred-limits-"));
     onTestFinished(() => rm(bin, { recursive: true, force: true }));
     const install = async (body: string) => {
@@ -52,7 +52,8 @@ describe("plan limits", () => {
       await chmod(path.join(bin, "agy"), 0o755);
     };
     let now = 0;
-    const read = createPlanLimitsReader({ cwd: bin, env: { PATH: `${bin}:/usr/bin:/bin` }, signal: new AbortController().signal }, () => now);
+    const shutdown = new AbortController();
+    const read = createPlanLimitsReader({ cwd: bin, env: { PATH: `${bin}:/usr/bin:/bin` }, signal: shutdown.signal }, () => now);
 
     await expect(read("codex")).resolves.toBeNull();
     await install("exit 1");
@@ -63,5 +64,11 @@ describe("plan limits", () => {
     expect(await read("gemini")).toBe(first);
     now = 61_000;
     expect(await read("gemini")).not.toBe(first);
+
+    await writeFile(path.join(bin, "codex"), "#!/bin/sh\nexec /bin/cat >/dev/null\n", { mode: 0o755 });
+    const pending = read("codex");
+    shutdown.abort();
+    await expect(pending).resolves.toBeNull();
+    await expect(read("gemini")).resolves.toBeNull();
   });
 });
