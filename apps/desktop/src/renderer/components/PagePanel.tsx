@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, RotateCw, X } from "lucide-react";
+import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, RotateCw, Table2, X } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { fileName, filePathOf, tabKey, type PanelTab } from "../page-panel-state";
 import { PAGE_CSP, PDF_PATH } from "../../shared/workspace-ipc";
 import { CodeView } from "./CodeView";
+import { CSV_PATH } from "./csv-table";
+import { CSV_VIEW_START, CsvView, type CsvViewState } from "./CsvView";
 import { FileView } from "./FileView";
 import "./page-panel.css";
 
@@ -38,6 +40,7 @@ const TYPE_MARKS: Record<string, [string, string]> = {
 /** A file's type as the panel's tabs and Details' Changed files show it. */
 export function TabMark({ tab }: { tab: PanelTab }) {
   if (tab.view === "file") return PDF_PATH.test(tab.path) ? <FileText aria-hidden="true" size={13} /> : <ImageIcon aria-hidden="true" size={13} />;
+  if (tab.view === "code" && CSV_PATH.test(tab.path)) return <Table2 aria-hidden="true" size={13} />;
   const mark = TYPE_MARKS[tab.path.split(".").at(-1)?.toLowerCase() ?? ""];
   if (tab.view === "page" || !mark) return <span className="page-panel-mark" aria-hidden="true">{tab.view === "page" ? "<>" : ""}</span>;
   return <span className="page-panel-mark" aria-hidden="true" style={{ color: mark[1] }}>{mark[0]}</span>;
@@ -49,6 +52,7 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  */
 export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
   const [content, setContent] = useState<PageContent | null>(null);
+  const [csvStates, setCsvStates] = useState<Record<string, CsvViewState>>({});
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
   const page = active.view === "page" ? change(active) ?? null : null;
 
@@ -147,7 +151,18 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
       {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}
       {active.view === "code" && (
         <div className="page-panel-body">
-          <CodeView file={active} folder={folder} since={since} change={codeChange} onPastePath={onPastePath} />
+          {CSV_PATH.test(active.path) ? (
+            <CsvView
+              key={activeKey}
+              file={active}
+              folder={folder}
+              since={since}
+              change={codeChange}
+              state={csvStates[activeKey] ?? CSV_VIEW_START}
+              onStateChange={(state) => setCsvStates((current) => ({ ...current, [activeKey]: state }))}
+              onPastePath={onPastePath}
+            />
+          ) : <CodeView file={active} folder={folder} since={since} change={codeChange} onPastePath={onPastePath} />}
         </div>
       )}
       {page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}
