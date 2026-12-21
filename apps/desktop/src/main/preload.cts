@@ -61,6 +61,7 @@ const layoutChannels = {
   setWorkspaceViewState: "alfred:layout:set-workspace-view-state",
   setRailWidth: "alfred:layout:set-rail-width",
   setPageWidth: "alfred:layout:set-page-width",
+  setPaneLayout: "alfred:layout:set-pane-layout",
   setDrawerHeight: "alfred:layout:set-drawer-height",
 } as const;
 
@@ -182,6 +183,7 @@ const layout: LayoutApi = {
     ipcRenderer.invoke(layoutChannels.setWorkspaceViewState, request) as ReturnType<LayoutApi["setWorkspaceViewState"]>,
   setRailWidth: (width) => ipcRenderer.invoke(layoutChannels.setRailWidth, width) as ReturnType<LayoutApi["setRailWidth"]>,
   setPageWidth: (width) => ipcRenderer.invoke(layoutChannels.setPageWidth, width) as ReturnType<LayoutApi["setPageWidth"]>,
+  setPaneLayout: (layout) => ipcRenderer.invoke(layoutChannels.setPaneLayout, layout) as Promise<void>,
   setDrawerHeight: (height) =>
     ipcRenderer.invoke(layoutChannels.setDrawerHeight, height) as ReturnType<LayoutApi["setDrawerHeight"]>,
 };

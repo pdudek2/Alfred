@@ -8,6 +8,7 @@ import {
   getLayoutsSnapshot,
   resetLayoutPersistence,
   setDrawerHeightSnapshot,
+  setPaneLayoutSnapshot,
   setPageWidthSnapshot,
   setRailWidthSnapshot,
   setWorkspaceViewStateSnapshot,
@@ -99,8 +100,14 @@ describe("layout-store", () => {
     await setDrawerHeightSnapshot(9000);
     await expect(getLayoutsSnapshot()).resolves.toMatchObject({ drawerHeight: MAX_DRAWER_HEIGHT });
     await setDrawerHeightSnapshot(310);
+    await setPaneLayoutSnapshot({ ids: ["a", "b", "b", null], pinned: ["b", "alien"], focus: "stale", x: 900, y: .35, input: "private" });
     configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
     await expect(getLayoutsSnapshot()).resolves.toMatchObject({ pageWidth: 812, drawerHeight: 310 });
+    expect((await getLayoutsSnapshot()).paneLayout).toEqual({
+      ids: ["a", "b"], pinned: ["b"], focus: "a", x: .8, y: .35, stacked: false, maximized: false,
+    });
+    await setPaneLayoutSnapshot(null);
+    await expect(getLayoutsSnapshot()).resolves.not.toHaveProperty("paneLayout");
   });
 
   it("does not expose a retired context drawer value from persisted layout state", async () => {

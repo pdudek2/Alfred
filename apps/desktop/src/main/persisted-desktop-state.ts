@@ -1,3 +1,4 @@
+import { readPaneLayout, type PaneLayout } from "../shared/pane-layout.js";
 import { link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -57,6 +58,7 @@ export type DesktopStateSnapshot = WorkspaceStateSnapshot & {
   railWidth?: number;
   pageWidth?: number;
   drawerHeight?: number;
+  paneLayout?: PaneLayout;
   stagedPlans: Record<string, AlfredStagedPlanSnapshot>;
   restoredTerminalSessions: PersistedTerminalSessionSnapshot[];
   windowState: DesktopWindowState;
@@ -267,6 +269,7 @@ export function normalizeDesktopState(value: unknown): DesktopStateSnapshot {
     ? value.activeWorkspaceId
     : workspaces[0]?.id ?? DEFAULT_WORKSPACE.id;
 
+  const paneLayout = readPaneLayout(value.paneLayout);
   const privacySettings = normalizeDesktopPrivacySettings(value.privacySettings);
   const openIds = new Set(workspaces.map((workspace) => workspace.id));
   const closedWorkspaces = Array.isArray(value.closedWorkspaces)
@@ -281,6 +284,7 @@ export function normalizeDesktopState(value: unknown): DesktopStateSnapshot {
     viewStateByWorkspace: normalizeViewStateByWorkspace(value.viewStateByWorkspace),
     ...(typeof value.railWidth === "number" ? { railWidth: clampRailWidth(value.railWidth) } : {}),
     ...(typeof value.pageWidth === "number" ? { pageWidth: clampPageWidth(value.pageWidth) } : {}),
+    ...(paneLayout ? { paneLayout } : {}),
     ...(typeof value.drawerHeight === "number" ? { drawerHeight: clampDrawerHeight(value.drawerHeight) } : {}),
     stagedPlans: normalizeStagedPlans(value.stagedPlans, value.stagedPlan, activeWorkspaceId),
     restoredTerminalSessions: normalizeRestoredTerminalSessions(value.restoredTerminalSessions, privacySettings),
@@ -837,6 +841,7 @@ function cloneDesktopState(state: DesktopStateSnapshot): DesktopStateSnapshot {
     ),
     ...(state.railWidth === undefined ? {} : { railWidth: state.railWidth }),
     ...(state.pageWidth === undefined ? {} : { pageWidth: state.pageWidth }),
+    ...(state.paneLayout ? { paneLayout: structuredClone(state.paneLayout) } : {}),
     ...(state.drawerHeight === undefined ? {} : { drawerHeight: state.drawerHeight }),
     stagedPlans: Object.fromEntries(Object.entries(state.stagedPlans).map(([id, plan]) => [id, cloneStagedPlan(plan)])),
     restoredTerminalSessions: state.restoredTerminalSessions.map((session) => cloneRestoredTerminalSession(session)),
