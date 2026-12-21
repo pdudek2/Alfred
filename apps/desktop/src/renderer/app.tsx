@@ -588,17 +588,22 @@ export function App() {
   }, [focusPane]);
 
   const visitSession = useCallback((target: SessionTile) => {
-    const from = focusedPane ?? lastVisibleTerminal ?? activeSelectedSession ?? activeDrawerShell;
-    if (from && from.id !== target.id && (from.runtimeId || visibleLayout)) {
+    const from = paneFocus ?? lastVisibleTerminal ?? activeSelectedSession ?? activeDrawerShell;
+    if (from && from.id !== target.id && (from.runtimeId || currentLayout)) {
       const origin = visit?.origin ?? {
         focusedRuntime: from.runtimeId ?? "",
-        layout: visibleLayout,
-        runtimes: new Map((split ?? [from]).map(s => [s.id, s.runtimeId])),
+        layout: currentLayout,
+        runtimes: new Map(terminalSessionsRef.current
+          .filter(s => currentLayout ? currentLayout.ids.includes(s.id) : s.id === from.id)
+          .map(s => [s.id, s.runtimeId])),
       };
       setVisit({ targetId: target.id, origin });
+    } else if (!visit && !currentLayout && startsInDrawer(target)) {
+      revealShell(target.workspaceId, target.id);
+      return;
     }
     focusPane(target);
-  }, [focusedPane, lastVisibleTerminal, activeSelectedSession, activeDrawerShell, visibleLayout, visit, split, focusPane]);
+  }, [paneFocus, lastVisibleTerminal, activeSelectedSession, activeDrawerShell, currentLayout, visit, focusPane, revealShell]);
 
   const showSession = useCallback((session: SessionTile) => {
     if (layout && session.stage === "live" && !isAsleepOrEnded(session)) {
@@ -2139,7 +2144,7 @@ export function App() {
     const target = terminalSessions.find(session => session.id === item.sessionId);
     if (target && isSplitCandidate(target)) {
       closeNewSession();
-      if (visibleLayout?.ids.includes(target.id)) applyLayout({ ...visibleLayout, focus: target.id });
+      if (currentLayout?.ids.includes(target.id)) applyLayout({ ...currentLayout, focus: target.id });
       else visitSession(target);
       return;
     }

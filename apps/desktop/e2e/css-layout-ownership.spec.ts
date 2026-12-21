@@ -296,9 +296,8 @@ test.describe("work session and project identity", () => {
     for (let index = 2; index <= 5; index += 1) await startAgent(page, `codex-${index}`);
     await expect(page.locator(".xterm-host")).toHaveCount(6);
 
-    // One agent holds focus; all five are listed in the rail's tree, none hidden silently, and the shell has the drawer.
     const treeRows = sessionTree(page).locator(".session-tree-row");
-    await expect(treeRows).toHaveCount(5);
+    await expect(treeRows).toHaveCount(6);
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Fixture Alpha");
     await expect(page.locator(".session-location-meta")).toHaveCount(0);
 
@@ -336,8 +335,9 @@ test.describe("work session and project identity", () => {
     await expect(activeProject.locator(".project-row-state")).toHaveCount(0);
 
     await setWindowSize(app, page, 1120, 720);
-    await expect(treeRows).toHaveCount(5);
+    await expect(treeRows).toHaveCount(6);
     await expect(treeRows.last()).toBeInViewport();
+    await expect(treeRows.locator(".kind-manual")).toBeInViewport();
     await page.screenshot({
       path: testInfo.outputPath("session-and-project-identity-1120x720.png"),
       style: identityScreenshotStyle,
