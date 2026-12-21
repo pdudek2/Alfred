@@ -45,6 +45,8 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width: set, min, 
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
+    // Chromium can start a native drag on the session row that expands under the original press.
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     // A page frame under the pointer would take the moves for itself.
     frame(event.currentTarget)?.classList.add("column-resizing");
