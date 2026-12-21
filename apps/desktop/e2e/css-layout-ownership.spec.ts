@@ -220,10 +220,12 @@ test.describe("draft plan layout", () => {
 });
 
 test.describe("New session composer layout", () => {
-  test.use({ fixtureOptions: {} });
+  test.use({ fixtureOptions: { extraProjects: Array.from({ length: 12 }, (_, i) => "Project " + i) } });
 
-  test("aligns the picker and inherits native control schemes", async ({ harness }) => {
-    const { page } = harness;
+  test("aligns the picker, keeps projects in reach and inherits native control schemes", async ({ harness }, info) => {
+    const { app, page } = harness;
+    await setWindowSize(app, page, 1120, 720);
+    await page.getByRole("button", { name: "Fixture Beta project" }).click();
     const sheet = await openNewSession(page);
     const title = sheet.locator("header > span");
     const picker = sheet.getByRole("button", { name: "Choose project", exact: true });
@@ -232,7 +234,22 @@ test.describe("New session composer layout", () => {
     const chevronBounds = await picker.locator("svg").boundingBox();
     expect(titleBounds && labelBounds && chevronBounds).toBeTruthy();
     expect(Math.abs(titleBounds!.y + titleBounds!.height / 2 - (labelBounds!.y + labelBounds!.height / 2))).toBeLessThanOrEqual(1);
+    expect(labelBounds!.width).toBeGreaterThan(0);
     expect(chevronBounds!.x).toBeGreaterThanOrEqual(labelBounds!.x + labelBounds!.width);
+    await sheet.getByRole("radio", { name: /^Terminal/ }).click();
+    await picker.click();
+    const menu = sheet.getByRole("menu", { name: "Projects" });
+    await expect(menu.getByRole("menuitemradio", { name: "Fixture Beta" })).toBeFocused();
+    const bounds = (await menu.boundingBox())!;
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight));
+    await page.keyboard.press("End");
+    const scratch = menu.getByRole("menuitemradio", { name: "Scratch project" });
+    await expect(scratch).toBeFocused();
+    await expect(scratch).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("project-menu.png") });
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveText("Scratch project");
     await expect(sheet).toHaveCSS("color-scheme", "dark");
     // The app currently ships a dark palette; verify inheritance for a light-theme owner too.
     for (const scheme of ["light", "dark"]) {

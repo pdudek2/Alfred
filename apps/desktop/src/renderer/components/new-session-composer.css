@@ -60,7 +60,8 @@
 .new-session-composer .chrome-menu-trigger:hover { background: var(--border-strong); }
 .new-session-composer .chrome-menu-trigger svg { flex: none; color: var(--text-muted); }
 .new-session-composer .chrome-menu-popover {
-  top: calc(100% + 5px);
+  top: auto;
+  bottom: calc(100% + 6px);
   right: 0;
   left: auto;
   width: max-content;
@@ -68,6 +69,11 @@
   max-height: min(40vh, 360px);
   max-width: min(385px, 50vw);
   overflow: auto;
+}
+.new-session-dock[data-open] .new-session-composer .chrome-menu-popover,
+.desk-surface-panel:has(.terminal-grid.has-drawer) .new-session-composer .chrome-menu-popover {
+  top: calc(100% + 6px);
+  bottom: auto;
 }
 .new-session-path, .new-session-shell, .new-session-status, .new-session-hint {
   margin: 0;
