@@ -1785,20 +1785,93 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 }
 
 /* v5 Split board: the pinned session beside the focus, half and half. */
-.terminal-grid.has-pin.pin-beside {
+.terminal-grid.has-pin.pin-beside,
+.terminal-grid.has-pair {
   --deck-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   column-gap: 12px;
 }
 
+.terminal-grid > [data-pane="left"],
 .terminal-grid.has-pin.pin-beside > .terminal-tile:not(.pinned, .in-drawer) {
   grid-row: 1;
   grid-column: 1;
 }
 
+.terminal-grid > [data-pane="right"],
 .terminal-grid.has-pin.pin-beside > .terminal-tile.pinned {
   grid-row: 1;
   grid-column: 2;
+}
+
+.terminal-grid.has-pair {
+  column-gap: 1px;
+  background: var(--border-strong);
+}
+
+.terminal-tile[data-pane] {
+  grid-template-rows: 36px minmax(0, 1fr) auto;
+}
+
+.terminal-pane-head {
+  display: flex;
+  align-items: center;
+  padding: 3px 9px;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.terminal-pane-head button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: 400 12px/16px var(--sans);
+  cursor: pointer;
+}
+
+.terminal-pane-head button:hover {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.pane-label {
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+}
+
+.pane-label :is(span, strong) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pane-label strong {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.terminal-tile.selected .terminal-pane-head {
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+}
+
+.pane-label[aria-pressed="true"] strong {
+  color: var(--text-primary);
+}
+
+.terminal-tile[data-pane] > :is(.xterm-host, .terminal-drop-overlay) {
+  grid-area: 2 / 1;
+}
+
+.terminal-tile[data-pane] > .session-strip {
+  grid-row: 3;
 }
 
 /* The pinned tile names itself in a header row instead of the session strip. */

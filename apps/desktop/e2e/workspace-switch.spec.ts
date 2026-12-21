@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import type {
   TerminalApi,
   TerminalSnapshotResult,
 } from "../src/shared/terminal-ipc";
 import { expect, test } from "./support/electron-app";
-import { listMainProcessTerminals } from "./support/app-state";
+import { listMainProcessTerminals, requiredHandle, setWindowSize } from "./support/app-state";
+import { addManualTerminal, surfaceButton } from "./support/work-layout";
 
 type DesktopTerminalWindow = Window & {
   alfredDesktop?: { terminal: TerminalApi };
@@ -20,6 +21,118 @@ type DesktopTerminalWindow = Window & {
 };
 
 test.use({ fixtureOptions: { activeWorkspaceId: "A" } });
+
+test("two project terminals keep separate input, file targets and processes across a split", async ({ harness }, info) => {
+  const { app, page, paths } = harness;
+  await setWindowSize(app, page, 1520, 960);
+  await writeFile(paths.workspaceA + "/shared.txt", "Alpha contents");
+  await writeFile(paths.workspaceB + "/shared.txt", "Beta contents");
+  const alpha = page.locator('article[data-session-id="manual-1"]');
+  const beta = page.locator('article[data-session-id="manual-2"]');
+  const input = (tile: typeof alpha) => tile.locator(".xterm-helper-textarea");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const ids = async () => (await listMainProcessTerminals(page)).sessions.map(s => s.id).sort();
+  await expect(alpha).toHaveClass(/\bready\b/);
+  await alpha.locator(".xterm-screen").click();
+  await page.keyboard.type("echo alpha-");
+  await expect(alpha).toContainText("alpha-");
+  await button("Fixture Beta project").click();
+  await addManualTerminal(page);
+  await expect(beta).toHaveClass(/\bready\b/);
+  await beta.locator(".xterm-screen").click();
+  await page.keyboard.type("echo beta-");
+  await expect(beta).toContainText("beta-");
+  const runtimes = await ids();
+  expect(runtimes).toHaveLength(2);
+  const screens = await Promise.all([alpha, beta].map(tile => requiredHandle(tile.locator(".xterm-screen"), "terminal")));
+  await page.screenshot({ path: info.outputPath("single.png") });
+  await expect(button("Split terminal")).toBeVisible();
+  await button("Split terminal").click();
+  await page.getByRole("option", { name: /Fixture Alpha/ }).click();
+  await expect(input(alpha)).toBeFocused();
+  await expect(beta).toBeVisible();
+  expect((await beta.boundingBox())!.x).toBeLessThan((await alpha.boundingBox())!.x);
+  await page.screenshot({ path: info.outputPath("pair.png") });
+  await page.keyboard.type("done");
+  await page.keyboard.press("Enter");
+  await expect(alpha).toContainText("alpha-done");
+  await beta.locator(".xterm-screen").click();
+  await expect(button("Fixture Beta project")).toHaveAttribute("aria-current", "location");
+  await page.keyboard.type("ready");
+  await page.keyboard.press("Enter");
+  await expect(beta).toContainText("beta-ready");
+  await expect(alpha).not.toContainText("beta-ready");
+  const openFile = async (contents: string) => {
+    await page.keyboard.press("ControlOrMeta+p");
+    const filter = page.getByRole("combobox", { name: "Filter files" });
+    await expect(filter).toBeFocused();
+    await filter.fill("shared.txt");
+    await page.getByRole("option", { name: /shared.txt/ }).click();
+    await expect(page.getByTestId("code-view")).toContainText(contents);
+  };
+  await openFile("Beta contents");
+  await button("Paste path").click();
+  await expect(input(beta)).toBeFocused();
+  await expect(beta).toContainText("workspace-b/shared.txt");
+  await expect(alpha).not.toContainText("shared.txt");
+  await page.keyboard.press("Control+u");
+  await alpha.locator(".xterm-screen").click();
+  await openFile("Alpha contents");
+  await beta.locator(".xterm-screen").click();
+  await expect(page.getByTestId("code-view")).toContainText("Beta contents");
+  await button("Swap panes").click();
+  expect((await beta.boundingBox())!.x).toBeGreaterThan((await alpha.boundingBox())!.x);
+  await expect(input(beta)).toBeFocused();
+  await surfaceButton(page, "History").click();
+  await surfaceButton(page, "Work").click();
+  await expect(alpha).toBeVisible();
+  await expect(beta).toBeVisible();
+  await page.getByRole("button", { name: /Remove Fixture Alpha .* from split/ }).click();
+  await expect(input(beta)).toBeFocused();
+  await expect(alpha).toBeHidden();
+  expect(await ids()).toEqual(runtimes);
+  for (const screen of screens) expect(await screen.evaluate(node => node.isConnected)).toBe(true);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("textbox", { name: "Search commands" }).fill("Open beside");
+  await page.getByRole("option", { name: /Open beside · Fixture Alpha/ }).click();
+  await expect(input(alpha)).toBeFocused();
+  const background = (await listMainProcessTerminals(page)).sessions.find(s => s.workspaceId === "B");
+  if (!background) throw new Error("Missing background terminal");
+  await writeMainProcessTerminal(page, background.id, "exit\r");
+  await expect(button("Swap panes")).toHaveCount(0);
+  await expect(input(alpha)).toBeFocused();
+  await page.keyboard.type("echo survivor");
+  await page.keyboard.press("Enter");
+  await expect(alpha).toContainText("survivor");
+  harness.assertNoRuntimeErrors();
+  await harness.closeActiveTerminals();
+});
+
+test.describe("saved desktop before Ink", () => {
+  test.use({ fixtureOptions: {
+    activeWorkspaceId: "A", restoredSessions: 1, stagedItems: 1, missingWorkspaceId: "B",
+    terminalScrollbackRetention: "off",
+  } });
+
+  test("keeps plans and asleep sessions separate from running targets with recording off", async ({ harness }, info) => {
+    const { page } = harness;
+    await expect(page.locator(".plan-line")).toBeVisible();
+    await addManualTerminal(page);
+    await expect(page.getByTestId("drawer-terminal-tile").first()).toHaveClass(/\bready\b/);
+    const listed = await listMainProcessTerminals(page);
+    expect(listed.restoredSessions).toMatchObject([{ clientId: "restored-1" }]);
+    expect(listed.restoredSessions?.[0]?.buffer).toBeUndefined();
+    await page.screenshot({ path: info.outputPath("saved-desktop.png") });
+    await page.getByRole("button", { name: "Split terminal" }).click();
+    const picker = page.getByRole("dialog", { name: "Open beside" });
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("option", { name: /Restored|Fixture item/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Fixture Beta project" }).click();
+    await expect(page.getByRole("status", { name: "Unavailable project folder" })).toBeVisible();
+    await harness.closeActiveTerminals();
+  });
+});
 
 test("workspace switch keeps the same xterm node and streams background output", async ({
   harness,

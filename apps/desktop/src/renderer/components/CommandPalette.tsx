@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { SessionTile } from "../session-state";
 import { isRestartable, sessionState } from "../session-status";
-import { isShellSession } from "../session-scope";
+import { isShellSession, isSplitCandidate } from "../session-scope";
 import type { AttentionProjection } from "../attention-projection";
 import type { AgentKind } from "../../shared/alfred-ipc";
 import type { ProjectNavigatorWorkspace } from "./ProjectNavigator";
@@ -37,6 +37,7 @@ function shortcutKey(modifier: string, keys: string): string {
 type CommandPaletteProps = {
   activeWorkspaceId: string;
   allSessions: SessionTile[];
+  split?: { anchor: SessionTile; picking: boolean; open: (id: string) => void } | undefined;
   now: number;
   pinnedSessionId: string | null;
   query: string;
@@ -77,6 +78,7 @@ type CommandPaletteProps = {
 export function CommandPalette({
   activeWorkspaceId,
   allSessions,
+  split,
   now,
   pinnedSessionId,
   query,
@@ -160,7 +162,7 @@ export function CommandPalette({
   );
   const searchableSessions = normalizedQuery ? globalSearchableSessions : activeSearchableSessions;
 
-  const commands: CommandPaletteItem[] = useMemo(
+  const standardCommands: CommandPaletteItem[] = useMemo(
     () => [
       {
         id: "new-terminal",
@@ -399,6 +401,18 @@ export function CommandPalette({
       workspaces,
     ],
   );
+  const beside = split && (split.picking || normalizedQuery) ? globalSearchableSessions
+    .filter(session => isSplitCandidate(session) && session.id !== split.anchor.id)
+    .map(session => {
+      const project = workspaceById.get(session.workspaceId)?.label ?? session.workspaceId;
+      return {
+        id: "beside-" + session.id,
+        label: (split.picking ? "" : "Open beside · ") + project + " / " + session.title,
+        detail: shortenPath(session.cwd),
+        run: () => split.open(session.id),
+      };
+    }) : [];
+  const commands: CommandPaletteItem[] = split?.picking ? beside : standardCommands.concat(beside);
   const filteredCommands = filterCommands(commands, normalizedQuery);
   const paletteRows = groupPaletteCommands(filteredCommands, normalizedQuery !== "");
   // The rows in the order they are drawn, which the arrows walk and Enter falls back to.
@@ -455,7 +469,7 @@ export function CommandPalette({
         className="command-palette"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={split?.picking ? "Open beside" : "Command palette"}
         onKeyDown={handleKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -464,7 +478,7 @@ export function CommandPalette({
           <input
             ref={inputRef}
             value={query}
-            placeholder="Type a command..."
+            placeholder={split?.picking ? "Find a running terminal by project or session…" : "Type a command..."}
             aria-label="Search commands"
             onChange={(event) => {
               queryRef.current = event.target.value;
@@ -477,7 +491,7 @@ export function CommandPalette({
           {paletteRows.map((row) =>
             row.type === "group" ? (
               <div className="command-palette-group" key={row.id} role="presentation">
-                {row.label}
+                {split?.picking ? "Open beside " + split.anchor.title : row.label}
               </div>
             ) : (
               <button
@@ -500,7 +514,9 @@ export function CommandPalette({
             ),
           )}
           {filteredCommands.length === 0 && (
-            <div className="command-palette-empty" role="status">No matching command.</div>
+            <div className="command-palette-empty" role="status">
+              {split?.picking ? normalizedQuery ? "No matching terminals." : "Start another session in this or another project first." : "No matching command."}
+            </div>
           )}
         </div>
       </div>

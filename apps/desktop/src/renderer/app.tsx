@@ -92,7 +92,7 @@ import {
 import { shortenPath } from "./path-display";
 import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
-import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isWorkSession } from "./session-scope";
+import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, resolveTerminalPair, terminalPairFocus, type TerminalPairIds } from "./session-scope";
 import type { AgentStartScreen } from "./agent-start-screen";
 import { sessionExitSentence } from "../shared/activity-presentation";
 import { normalizeSessionTitle } from "../shared/session-title";
@@ -167,6 +167,9 @@ export function App() {
   // At most one session per project kept under the focus (contract: Pin). It lasts for this run of the app.
   const [pinnedSessionIdsByWorkspace, setPinnedSessionIdsByWorkspace] = useState<Record<string, string>>({});
   const [pinBeside, setPinBeside] = useState(false);
+  const [splitIds, setSplitIds] = useState<TerminalPairIds | null>(null);
+  const [lastTerminalId, setLastTerminalId] = useState<string | null>(null);
+  const [splitSource, setSplitSource] = useState<string | null>(null);
   const [alfredStatus, setAlfredStatus] = useState<AlfredStatus>(idle());
   const [shellActionError, setShellActionError] = useState<string | null>(null);
   const [pendingPlans, setPendingPlans] = useState<Record<string, SquadPlan>>({});
@@ -296,7 +299,12 @@ export function App() {
     externalSessions: [],
   }).total;
   const activeWorkSessionsById = new Map(activeWorkSessions.map((session) => [session.id, session]));
+  const activeSelectedSessionId = selectedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
+  const { split, focusedPane, survivor } = terminalPairFocus(
+    terminalSessions, splitIds, activeWorkspace.id, activeSelectedSessionId,
+  );
   const activePreviewCandidates = previewCandidates.flatMap((candidate) => {
+    if (focusedPane && candidate.sessionId !== focusedPane.id) return [];
     const source = candidate.workspaceId === activeWorkspace.id ? activeWorkSessionsById.get(candidate.sessionId) : undefined;
     // Named as the session is now: a shell takes its program's name after that program has printed its address.
     return source ? [{ ...candidate, sessionTitle: source.title }] : [];
@@ -309,24 +317,49 @@ export function App() {
   const activePreviewRefreshKey = previewRefreshKeysByWorkspace[activeWorkspace.id] ?? 0;
   const previewVisible = activePreviewCandidates.length > 0;
   const activePreviewDockOpen = previewVisible && (previewDockOpenByWorkspace[activeWorkspace.id] ?? false);
-  const activeSelectedSessionId = selectedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
-  const activePinnedSessionId = pinnedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
+  const activePinnedSessionId = split ? null : pinnedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
   const newSessionParent = newSessionParentId === null || !newSessionOpen ? null : terminalSessions.find((session) => session.id === newSessionParentId) ?? null;
   const activeDeckAgents = deckAgentSessions(terminalSessions, activeWorkspace.id);
   const activeDrawerShells = drawerSessions(terminalSessions, activeWorkspace.id);
-  const activeDrawerOpen = drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0;
+  const activeDrawerOpen = !split && (drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0);
   const activeDrawerShell =
     activeDrawerShells.find((session) => session.id === drawerSessionIdsByWorkspace[activeWorkspace.id]) ?? activeDrawerShells[0] ?? null;
-  const activePromotedShellId = promotedShellIdsByWorkspace[activeWorkspace.id];
+  const activePromotedShellId = split ? undefined : promotedShellIdsByWorkspace[activeWorkspace.id];
   // The deck's focus: a shell you started an agent in, while the agent runs; else your pick.
   const activeFocusSessionId = activePromotedShellId && activeDeckAgents.some((session) => session.id === activePromotedShellId)
     ? activePromotedShellId
     : activeSelectedSessionId;
-  // Drawer shells never take the focus, the breadcrumb or Details; an opened draft does.
-  const activeFocusableSessions = activeWorkSessions.filter((session) => session.stage === "staged" || activeDeckAgents.includes(session));
+  const activeFocusableSessions = activeWorkSessions.filter((session) =>
+    session === focusedPane || session.stage === "staged" || activeDeckAgents.includes(session),
+  );
   const activeSelectedSession =
     activeFocusableSessions.find((session) => session.id === activeFocusSessionId) ?? activeDeckAgents[0] ?? null;
   const activeInspectedSession = activeSelectedSession;
+  const lastVisibleTerminal = lastTerminalId && (lastTerminalId === activePinnedSessionId
+    || (activeDrawerOpen && lastTerminalId === activeDrawerShell?.id))
+    ? activeWorkSessionsById.get(lastTerminalId)
+    : undefined;
+  const splitAnchor = splitSource
+    ? terminalSessions.find(session => session.id === splitSource)
+    : [lastVisibleTerminal, activeSelectedSession, activeDrawerShell].find(session => session && isSplitCandidate(session));
+  const canSplit = !split && activeSurface === "work" && splitAnchor && isSplitCandidate(splitAnchor);
+  if (splitSource && !canSplit) {
+    setSplitSource(null);
+    setCommandPaletteOpen(false);
+    setCommandQuery("");
+  }
+  if (splitIds && !split) {
+    setSplitIds(null);
+    if (survivor) {
+      setActiveWorkspaceId(survivor.workspaceId);
+      setSelectedSessionIdsByWorkspace({ ...selectedSessionIdsByWorkspace, [survivor.workspaceId]: survivor.id });
+      if (isShellSession(survivor)) {
+        setDrawerSessionIdsByWorkspace({ ...drawerSessionIdsByWorkspace, [survivor.workspaceId]: survivor.id });
+        setDrawerOpenByWorkspace({ ...drawerOpenByWorkspace, [survivor.workspaceId]: true });
+        setDrawerFocusRequestKey(drawerFocusRequestKey + 1);
+      }
+    }
+  }
   // Details holds the column the session stack had, so it starts open in a wide window; ⌘I hides it.
   const activeContextDrawerOpen = isDetailsOpen(detailsColumn, activeWorkspace.id);
   // Details describes the deck's focused session. History has its own reader and no side column, and a project with
@@ -355,7 +388,7 @@ export function App() {
   // An empty deck shows the composer expanded but unfocused, unless Preview or a file fills it; elsewhere it opens only
   // on ⌘N or a click.
   const composerExpanded = workspacesReady && (newSessionOpen
-    || (activeSurface === "work" && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
+    || (activeSurface === "work" && !split && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
   // Asked on every opening: you may have trusted the folder in Claude since.
   useEffect(() => {
     const workspaceApi = getDesktopWorkspaceApi();
@@ -501,6 +534,7 @@ export function App() {
 
   // A shell shows in the drawer, on its tab and with the keyboard; the deck's focus and Preview stay as they are.
   const revealShell = useCallback((workspaceId: string, sessionId: string) => {
+    setSplitIds(null);
     setNeedsYouOpen(false);
     setActiveSurface("work");
     setActiveWorkspaceId(workspaceId);
@@ -791,6 +825,7 @@ export function App() {
   }, []);
 
   const handleToggleDrawer = useCallback(() => {
+    setSplitIds(null);
     const open = !activeDrawerOpen;
     setDrawerOpenByWorkspace((current) => ({ ...current, [activeWorkspace.id]: open }));
     if (open) setDrawerFocusRequestKey((key) => key + 1);
@@ -1104,6 +1139,7 @@ export function App() {
   ]);
 
   const handlePinSession = useCallback((sessionId: string | null) => {
+    setSplitIds(null);
     setPinnedSessionIdsByWorkspace((current) => {
       const { [activeWorkspace.id]: _previous, ...others } = current;
       return sessionId === null ? others : { ...others, [activeWorkspace.id]: sessionId };
@@ -1888,12 +1924,42 @@ export function App() {
     setPendingPlans(pendingPlansRef.current);
   }, [workspaces]);
 
+  function focusPane(session: SessionTile) {
+    setActiveWorkspaceId(session.workspaceId);
+    setSelectedSessionIdsByWorkspace(current => ({ ...current, [session.workspaceId]: session.id }));
+    setActiveSurface("work");
+    setTerminalFocusRequestKey(key => key + 1);
+  }
+
+  function openBeside(id: string) {
+    if (!splitAnchor) return;
+    const ids: TerminalPairIds = [splitAnchor.id, id];
+    const next = resolveTerminalPair(terminalSessionsRef.current, ids);
+    if (!next || next[0].runtimeId !== splitAnchor.runtimeId) return;
+    closeNewSession();
+    setSplitIds(ids);
+    setSelectedSessionIdsByWorkspace(current => ({ ...current, [next[0].workspaceId]: next[0].id }));
+    focusPane(next[1]);
+  }
+
+  function keepPane(session: SessionTile) {
+    setSplitIds(null);
+    if (isShellSession(session)) {
+      revealShell(session.workspaceId, session.id);
+    } else {
+      takeFocusFromPromotedShell(session.workspaceId, session.id);
+      focusPane(session);
+    }
+  }
+
   const handleOpenCommandPalette = useCallback(() => {
+    setSplitSource(null);
     setCommandQuery("");
     setCommandPaletteOpen(true);
   }, []);
 
   const handleCloseCommandPalette = useCallback(() => {
+    setSplitSource(null);
     setCommandPaletteOpen(false);
     setCommandQuery("");
   }, []);
@@ -2582,6 +2648,8 @@ export function App() {
           document.activeElement === event.target
           && event.target.closest("[data-testid='workbench-shell']")
         ) {
+          const terminalId = event.target.closest<HTMLElement>("article.terminal-tile")?.dataset.sessionId;
+          if (terminalId) setLastTerminalId(terminalId);
           workReturnFocusRef.current = event.target;
           workReturnFocusLabelRef.current = event.target.getAttribute("aria-label");
         }
@@ -2690,6 +2758,15 @@ export function App() {
             selectedSession={activeSelectedSession}
             sessionMetaRef={setSessionMetaSlot}
             shortcutModifier={shortcutModifier}
+            onSplit={canSplit && splitAnchor ? () => {
+              setSplitSource(splitAnchor.id);
+              setCommandQuery("");
+              setCommandPaletteOpen(true);
+            } : undefined}
+            onSwap={split ? () => {
+              setSplitIds([split[1].id, split[0].id]);
+              setTerminalFocusRequestKey(key => key + 1);
+            } : undefined}
             onOpenCommandPalette={handleOpenCommandPalette}
             onToggleNeedsYou={handleToggleNeedsYou}
             onTogglePreview={handleTogglePreviewDock}
@@ -2796,6 +2873,7 @@ export function App() {
               inert={workSurfaceHidden || undefined}
             >
                 <TerminalDesk
+                  split={split ? { panes: split, workspaces, focus: focusPane, keep: keepPane } : null}
                   activeWorkspaceId={activeWorkspace.id}
                   sessionsLoaded={workspacesReady}
                   sessionMetaSlot={sessionMetaSlot}
@@ -2997,6 +3075,7 @@ export function App() {
         )}
         {commandPaletteOpen && (
           <CommandPalette
+            split={canSplit && splitAnchor ? { anchor: splitAnchor, picking: splitSource !== null, open: openBeside } : undefined}
             activeWorkspaceId={activeWorkspace.id}
             allSessions={workSessions}
             now={now}

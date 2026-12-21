@@ -950,6 +950,32 @@ describe("App integration", () => {
     expect(search).toHaveFocus();
   });
 
+  it("keeps a late shell out of a split and leaves its keyboard with the chosen agent", async () => {
+    const user = userEvent.setup();
+    const bridge = installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), liveSnapshot("codex-2")]);
+    const pending = deferred<Awaited<ReturnType<TerminalApi["create"]>>>();
+    bridge.createTerminal.mockImplementationOnce(() => pending.promise);
+    render(<App />);
+    await screen.findByRole("button", { name: "Split terminal" });
+    await openNewTerminal(user);
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(bridge.createTerminal).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Split terminal" }));
+    const target = screen.getByRole("option");
+    expect(target).toHaveTextContent("codex-2");
+    await user.click(target);
+    await screen.findByRole("button", { name: "Swap panes" });
+    const focusCalls = terminalFocusSessionIds.length;
+    await act(async () => {
+      pending.resolve(manualLiveSnapshot("manual-1", "zsh"));
+      await pending.promise;
+    });
+    expect(terminalFocusSessionIds).toHaveLength(focusCalls);
+    expect(document.querySelectorAll("article[data-pane]")).toHaveLength(2);
+    expect(document.querySelector('article[data-session-id="manual-1"]')).toHaveAttribute("inert");
+    expect(bridge.createTerminal).toHaveBeenCalledOnce();
+  });
+
   it("releases a rejected pending start after close, and the next terminal takes a new client ID", async () => {
     const user = userEvent.setup();
     const bridge = installDesktopBridge();

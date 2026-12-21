@@ -22,6 +22,7 @@ export type DesktopStateFixtureOptions = {
   projectShell?: boolean;
   restoredScratchSessions?: number;
   restoredSessions?: number;
+  terminalScrollbackRetention?: DesktopStateFile["privacySettings"]["terminalScrollbackRetention"];
   unsafeRecoveryItem?: number;
   externalSessionFixture?: "mixed";
   externalSessionSummaryCount?: number;
@@ -226,7 +227,7 @@ export async function createDesktopFixture(
       stagedPlans,
       restoredTerminalSessions,
       privacySettings: {
-        terminalScrollbackRetention: "redactedTail",
+        terminalScrollbackRetention: options.terminalScrollbackRetention ?? "redactedTail",
       },
     };
 

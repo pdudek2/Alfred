@@ -113,6 +113,19 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     await expect(input).toBeFocused();
     await expectSameNode(xtermHandle, xterm);
 
+    await page.getByRole("button", { name: "Fixture Beta project" }).click();
+    const codex = await startAgent(page, "codex-1");
+    await page.getByRole("button", { name: "Split terminal" }).click();
+    await page.getByRole("option", { name: /Fixture Alpha.*Claude/i }).click();
+    await expect(input).toBeFocused();
+    await expect(toggle).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("agents.png") });
+    await codex.locator(".xterm-screen").click();
+    await expect(toggle).toHaveCount(0);
+    await agent.locator(".xterm-screen").click();
+    await expect(toggle).toBeVisible();
+    await expectSameNode(xtermHandle, xterm);
+
     harness.assertNoRuntimeErrors();
   } finally {
     if (server) await new Promise<void>((resolve) => server?.close(() => resolve()));

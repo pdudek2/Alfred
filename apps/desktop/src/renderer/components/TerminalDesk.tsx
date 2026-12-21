@@ -1,6 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { Check, ChevronDown, Ellipsis, Plus } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, Plus, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -103,7 +103,15 @@ function captureAgentTitleInput(state: AgentTitleInputCapture, data: string): Ag
 
 export type TerminalStartAttempt = { readonly workspaceId: string };
 
+type TerminalSplit = {
+  panes: readonly [SessionTile, SessionTile];
+  workspaces: readonly { id: string; label: string; rootPath?: string | undefined; gitBranch?: string | undefined }[];
+  focus: (session: SessionTile) => void;
+  keep: (session: SessionTile) => void;
+};
+
 type TerminalDeskProps = {
+  split?: TerminalSplit | null;
   activeWorkspaceId: string;
   armedRecoverySessionIds: Set<string>;
   /** The app's one session clock, shared with every other surface. */
@@ -163,6 +171,7 @@ type TerminalDeskProps = {
 };
 
 export function TerminalDesk({
+  split,
   activeWorkspaceId,
   armedRecoverySessionIds,
   now,
@@ -227,12 +236,12 @@ export function TerminalDesk({
   const hasDrafts = !workspaceUnavailable && activeSessions.some((session) => session.stage === "staged");
   const draftSelected = activeSessions.some((session) => session.id === selectedSessionId && session.stage === "staged");
   // One focused agent; the rest wait in the rail's session tree.
-  const focusSession = deckFocusSession(liveSessions, selectedSessionId);
+  const focusSession = split?.panes.find(s => s.id === selectedSessionId) ?? deckFocusSession(liveSessions, selectedSessionId);
   // Opening the pinned session makes it the focus; its pin waits until the focus moves on.
-  const pinnedSession = liveSessions.find((session) => session.id === pinnedSessionId && session.id !== focusSession?.id) ?? null;
+  const pinnedSession = split ? null : liveSessions.find((session) => session.id === pinnedSessionId && session.id !== focusSession?.id) ?? null;
   const renderedSessions = sessions.filter((session) => isWorkSession(session) && session.stage === "live");
   // A draft opened in Details must not hand the selection (and terminal focus) to a live tile.
-  const inspectedSession = draftSelected ? null : focusSession;
+  const inspectedSession = draftSelected && !split ? null : focusSession;
 
   useEffect(() => {
     const column = gridColumnRef.current;
@@ -276,9 +285,9 @@ export function TerminalDesk({
       <div className="terminal-stage-body">
         <div ref={gridColumnRef} className="terminal-grid-column">
           {hasDrafts && planLine}
-          <div className={`terminal-grid ${pinnedSession ? "has-pin" : ""} ${pinnedSession && pinBeside ? "pin-beside" : ""} ${drawerOpen ? "has-drawer" : ""}`} data-testid="terminal-grid" ref={gridRef}>
+          <div className={`terminal-grid ${split ? "has-pair" : ""} ${pinnedSession ? "has-pin" : ""} ${pinnedSession && pinBeside ? "pin-beside" : ""} ${drawerOpen ? "has-drawer" : ""}`} data-testid="terminal-grid" ref={gridRef}>
           {/* With no agent, Preview or an open file takes the deck's place above the drawer. */}
-          {sessionsLoaded && liveSessions.length === 0 && (previewPane || filePane ? (
+          {sessionsLoaded && !split && liveSessions.length === 0 && (previewPane || filePane ? (
             <div className="terminal-deck-pane">{previewPane}{filePane}</div>
           ) : (
             <EmptyWorkspaceState
@@ -341,10 +350,12 @@ export function TerminalDesk({
           )}
           {renderedSessions.map((session) => {
             // Every live terminal stays mounted; switching focus, project or drawer tab only hides it.
-            const workspaceHidden = session.workspaceId !== activeWorkspaceId;
+            const side = split?.panes[0].id === session.id ? "left" : split?.panes[1].id === session.id ? "right" : null;
+            const project = side && split ? split.workspaces.find(w => w.id === session.workspaceId) : undefined;
+            const workspaceHidden = !side && session.workspaceId !== activeWorkspaceId;
             const pinned = !workspaceHidden && session.id === pinnedSession?.id;
             const inDrawer = !workspaceHidden && session.id === drawerSession?.id;
-            const layoutHidden = !workspaceHidden && session.id !== focusSession?.id && !pinned && !inDrawer;
+            const layoutHidden = !workspaceHidden && !side && session.id !== focusSession?.id && !pinned && !inDrawer;
             return (
               <ManualTerminalTile
                 cwd={session.cwd}
@@ -359,8 +370,13 @@ export function TerminalDesk({
                 runtimeStatus={session.runtimeStatus}
                 relaunchArmed={armedRecoverySessionIds.has(session.id)}
                 workspaceId={session.workspaceId}
-                workspaceGitBranch={workspaceGitBranch}
-                workspaceRootPath={workspaceRootPath}
+                workspaceGitBranch={project ? project.gitBranch : workspaceGitBranch}
+                workspaceRootPath={project ? project.rootPath : workspaceRootPath}
+                pane={side && split ? {
+                  side,
+                  project: project?.label ?? session.workspaceId,
+                  remove: () => split.keep(split.panes[side === "left" ? 1 : 0]),
+                } : null}
                 workTree={session.workTree}
                 title={session.title}
                 layoutHidden={layoutHidden}
@@ -395,7 +411,8 @@ export function TerminalDesk({
                 onContinueRestoredSession={() => onContinueRestoredSession(session.id)}
                 onRestartSession={() => onRestartSession(session.id)}
                 // Typing in the pinned terminal or the drawer keeps the focus, the breadcrumb and Details where they are.
-                onSelectSession={pinned || inDrawer ? () => {} : () => onSelectSession(session.id)}
+                onSelectSession={side && split ? () => split.focus(session)
+                  : pinned || inDrawer ? () => {} : () => onSelectSession(session.id)}
                 onUnpin={() => pinSession(null)}
                 pinBeside={pinBeside}
                 onTogglePinBeside={onTogglePinBeside}
@@ -669,6 +686,7 @@ function ManualTerminalTile({
   onUnpin,
   pinBeside = false,
   onTogglePinBeside,
+  pane,
   pinned = false,
   inDrawer = false,
   drawerFocusRequestKey = 0,
@@ -735,6 +753,7 @@ function ManualTerminalTile({
   onTogglePinBeside?: () => void;
   /** Shown under the focus with its own header instead of the session strip (v4 Pinned board). */
   pinned?: boolean;
+  pane?: { side: "left" | "right"; project: string; remove: () => void } | null;
   /** The drawer's selected shell, shown under its tabs. */
   inDrawer?: boolean;
   /** Bumped while the tile is in the drawer to give it the keyboard. */
@@ -801,7 +820,7 @@ function ManualTerminalTile({
   const restoredTranscript = runtimeStatus === "restored" && !runtimeId;
   const tileStatus = restoredTranscript ? "restored" : status;
   // The focused, unpinned tile puts its details in the top bar.
-  const focusBox = !workspaceHidden && !layoutHidden && !pinned && !inDrawer;
+  const focusBox = !workspaceHidden && !layoutHidden && !pinned && !inDrawer && (!pane || selected);
   // A file dragged over a connected terminal: its path is pasted at the prompt on drop, as Ghostty does.
   const [fileDragOver, setFileDragOver] = useState(false);
   const fileDragDepthRef = useRef(0);
@@ -1537,6 +1556,7 @@ function ManualTerminalTile({
   return (
     <article
       ref={tileRef}
+      data-pane={pane?.side}
       className={`terminal-tile manual real-terminal kind-${kindMeta.className} ${tileStatus} session-${displayStatus.kind} ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${inDrawer ? "in-drawer" : ""} ${workspaceHidden ? "workspace-hidden" : ""} ${layoutHidden ? "focus-hidden" : ""}`}
       data-testid={workspaceHidden ? "background-terminal-tile" : inDrawer ? "drawer-terminal-tile" : "terminal-tile"}
       data-session-id={sessionKey}
@@ -1564,11 +1584,26 @@ function ManualTerminalTile({
       inert={workspaceHidden || layoutHidden ? true : undefined}
       tabIndex={workspaceHidden || layoutHidden ? -1 : 0}
       onFocus={(event) => {
-        if (focusEnteredTile(event)) onSelectSession();
+        if (focusEnteredTile(event) && (!pane || (!selected && !event.target.closest(".terminal-pane-head")))) onSelectSession();
       }}
     >
       {/* The strip is drawn under the terminal but comes first in the DOM: the terminal keeps Tab for the shell,
           so anything after it could not be reached by tabbing forward. */}
+      {pane && (
+        <header className="terminal-pane-head">
+          <button type="button" className="pane-label" onClick={onSelectSession}
+            aria-pressed={selected} title={locationTitle}>
+            <SessionStatusGlyph kind={displayStatus.kind} label={displayStatus.label} />
+            <span>{pane.project}</span>
+            <span aria-hidden="true">/</span>
+            <strong>{title}</strong>
+          </button>
+          <button type="button" className="pane-remove" onClick={pane.remove}
+            title="Remove from split and keep running" aria-label={`Remove ${pane.project} / ${title} from split`}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </header>
+      )}
       {pinned ? (
         <header className="terminal-pinned-head">
           <SessionStatusGlyph kind={displayStatus.kind} label={displayStatus.label} />

@@ -1,4 +1,4 @@
-import { AppWindow, ChevronRight, Search } from "lucide-react";
+import { AppWindow, ArrowLeftRight, ChevronRight, Columns2, Search } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 import type { Ref } from "react";
@@ -36,6 +36,8 @@ export type WorkbenchHeaderProps = {
   onToggleNeedsYou: () => void;
   onTogglePreview: () => void;
   onToggleFiles: () => void;
+  onSplit?: (() => void) | undefined;
+  onSwap?: (() => void) | undefined;
 };
 
 export function WorkbenchHeader({
@@ -59,6 +61,8 @@ export function WorkbenchHeader({
   onToggleNeedsYou,
   onTogglePreview,
   onToggleFiles,
+  onSplit,
+  onSwap,
 }: WorkbenchHeaderProps) {
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
@@ -127,6 +131,18 @@ export function WorkbenchHeader({
             )}
             <span className="workbench-divider" aria-hidden="true" />
           </>
+        )}
+        {onDeck && (onSplit || onSwap) && (
+          <button
+            type="button"
+            className="workbench-preview-toggle terminal-split-action"
+            aria-label={onSwap ? "Swap panes" : "Split terminal"}
+            title={onSwap ? "Swap panes" : "Open another running terminal beside this one"}
+            onClick={onSwap ?? onSplit}
+          >
+            {onSwap ? <ArrowLeftRight size={14} /> : <Columns2 size={14} />}
+            <span>{onSwap ? "Swap" : "Split"}</span>
+          </button>
         )}
         {needsYouCount > 0 && (
           <button
