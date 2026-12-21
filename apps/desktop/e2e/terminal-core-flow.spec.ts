@@ -152,6 +152,17 @@ test("a new terminal takes the drawer and the keyboard while another terminal st
   await expect(streaming).toHaveClass(/session-idle/);
 });
 
+test("moves straight down on a bare line feed, as a program that draws its own screen expects", async ({ harness }) => {
+  const { page } = harness;
+  const shell = page.locator('.terminal-tile[data-session-id="manual-1"]');
+  const input = shell.getByRole("textbox", { name: "Terminal input" });
+  await expect(input).toBeVisible();
+  // Without opost the tty passes a line feed on alone, as it does for agy.
+  await input.fill("clear; stty -opost; printf '12345\\nbelow\\r\\n'; stty opost");
+  await input.press("Enter");
+  await expect(shell.locator(".xterm-rows > div").filter({ hasText: /^\s*below\s*$/ })).toHaveText(/^\s{5}below/, { useInnerText: true });
+});
+
 test("runs a dozen terminals without one IPC listener per terminal", async ({ harness }) => {
   const { page } = harness;
   await expect(page.getByRole("textbox", { name: "Terminal input" }).first()).toBeVisible();

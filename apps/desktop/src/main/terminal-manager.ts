@@ -20,10 +20,19 @@ import {
   type TerminalOutputActivityChunkResult,
   type TerminalOutputActivityStreamState,
 } from "../shared/session-activity.js";
-import { DEEPSEEK_MODEL, isDeepSeekLaunch, normalizeAgentCommand } from "../shared/agent-command.js";
+import {
+  AGENT_COMMANDS,
+  DEEPSEEK_MODEL,
+  agentOfCommand,
+  isCodingAgentKind,
+  isDeepSeekLaunch,
+  launchedAgent,
+  normalizeAgentCommand,
+} from "../shared/agent-command.js";
 import { normalizeSessionTitle } from "../shared/session-title.js";
 import { changedFiles, tallyTranscriptChanges, workingFolder, type ChangeTally } from "./agent-changes.js";
 import { runAgainWhileBusy } from "./run-again.js";
+import { createGeminiWorkTree, openGeminiConversation } from "./gemini-sessions.js";
 import { resolveWorkTree } from "./git-work-tree.js";
 import { agentConversationTitle } from "./agent-titles.js";
 import { createCodexImageIndex } from "./codex-images.js";
@@ -66,6 +75,8 @@ import {
   isShellProcess,
   parseOsc,
   parseOsc9,
+  signalFromGeminiStatus,
+  withoutTerminalQueries,
   parseProgramStatus,
   signalFromOsc9,
   type ProgramStatusReport,
@@ -108,6 +119,10 @@ type TerminalIpcOptions = {
   /** The command line of the process in the foreground of a shell's terminal, from the shell's pid. */
   inspectForegroundCommand?: (shellPid: number) => Promise<string | undefined>;
   foregroundCommandDelayMs?: number;
+  /** Where the worktrees go that Alfred makes for Gemini. */
+  workTreesPath?: string;
+  /** The conversation the `agy` with this pid has open. */
+  inspectGeminiConversation?: (pid: number) => Promise<string | undefined>;
   isStagedCommandAllowed?: (request: Pick<TerminalCreateRequest, "args" | "clientId" | "command">) => Promise<boolean>;
   launchTicketTtlMs?: number;
   loadNodePty?: () => Promise<NodePtyModule>;
@@ -156,7 +171,7 @@ type TerminalSession = {
   commandProbeProcess?: string | undefined;
   /** You have sent this session a message: input that ended with Enter. */
   promptSubmitted?: boolean | undefined;
-  /** A hook has reported from this session, so its history comes from hooks rather than from its screen. */
+  /** The agent reports its own turns, through hooks or Gemini's status reports, so its history does not come from its screen. */
   hooksLive?: boolean | undefined;
   /** Turn marks an orchestrator reads this session by, as its worker (worker-tools.ts). */
   lastPromptSeq?: number | undefined;
@@ -618,11 +633,14 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
           ...(options.agentEvents?.launchArgs({ id, clientId: eventLogKey }, safeRequest.command) ?? []),
         ];
         const deepSeek = deepSeekEnv(resolved.command, resolved.args);
-        const pty = nodePty.spawn(resolved.command, [...launchArgs, ...resolved.args], {
+        const gemini = agentOfCommand(safeRequest.command) === "gemini";
+        const workTree = gemini ? await geminiWorkTree(safeRequest, cwd, restoredSnapshot?.workTree, options.workTreesPath) : undefined;
+        const args = gemini ? resolved.args.filter((arg, index) => index !== 0 || arg !== WORKTREE_FLAG) : resolved.args;
+        const pty = nodePty.spawn(resolved.command, [...launchArgs, ...args], {
           name: "xterm-256color",
           cols: normalizeDimension(request.cols, 80),
           rows: normalizeDimension(request.rows, 24),
-          cwd,
+          cwd: workTree?.root ?? cwd,
           env: {
             ...Object.fromEntries(
               Object.entries(process.env).filter(([key]) => !options.appOnlyEnvKeys?.has(key)
@@ -643,8 +661,9 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
         session = {
           ...metadata,
           ...(eventLogKey ? { eventLogKey } : {}),
+          ...(workTree ? { workTree } : {}),
           ...(safeRequest.clientId && restoredSessionSnapshots.get(safeRequest.clientId)?.namedByYou ? { namedByYou: true as const } : {}),
-          buffer: restoredSnapshot?.buffer ?? "",
+          buffer: withoutTerminalQueries(restoredSnapshot?.buffer ?? ""),
           activityEvents: [],
           activityStream: { carry: "" },
           commandInput: "",
@@ -684,7 +703,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
         appendToBuffer(session, data);
         session.lastOutputAt = now;
         const activities = recordOutputActivity(session, data, now, screenIsHistory(session) ? "all" : "blockers");
-        let agentSignal: TerminalAgentSignal | undefined;
+        let agentSignal: TerminalAgentSignal | null | undefined;
         if (isCodexSession(session)) {
           const osc = parseOsc9(session.oscCarry, data);
           session.oscCarry = osc.carry;
@@ -698,6 +717,13 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
               activities.push(...applied.activities);
               if (update.state === "your-turn") readAgentRecord(session);
             }
+          }
+        } else if (activeAgent(session) === "gemini") {
+          for (const report of reports) {
+            const applied = applyGeminiStatus(session, report, options.inspectGeminiConversation ?? openGeminiConversation, now);
+            if (!applied) continue;
+            agentSignal = applied.signal;
+            activities.push(...applied.activities);
           }
         } else if (
           session.hooksLive
@@ -1078,6 +1104,7 @@ function updateForegroundAgentKind(session: TerminalSession): TerminalForeground
     const shellExecutable = path.basename(session.shell).toLowerCase();
     if (/^codex(?:$|[-_])/.test(executable)) session.foregroundAgentKind = "codex";
     else if (/^claude(?:$|[-_])/.test(executable)) session.foregroundAgentKind = "claude";
+    else if (executable === "agy") session.foregroundAgentKind = "gemini";
     else if (executable !== shellExecutable && session.submittedAgentKind) {
       session.foregroundAgentKind = session.submittedAgentKind;
     } else if (
@@ -1144,6 +1171,7 @@ function agentKindFromCommand(command: string | undefined): TerminalForegroundAg
   for (const name of SCRIPT_INTERPRETER.test(programName) ? [path.basename(script).toLowerCase()] : [programName]) {
     if (/^codex(?:$|[-_.])/.test(name)) return "codex";
     if (/^claude(?:$|[-_.])/.test(name)) return "claude";
+    if (name === "agy") return "gemini";
   }
   return undefined;
 }
@@ -1201,7 +1229,7 @@ function consumeAgentCommandInput(buffer: string, data: string): {
     if (character === "\r" || character === "\n") {
       line = nextBuffer.trim();
       const command = line.split(/\s+/, 1)[0];
-      agentKind = command === "codex" || command === "claude" ? command : undefined;
+      agentKind = agentOfCommand(command);
       nextBuffer = "";
       submitted = true;
     } else if (character === "\x7f") {
@@ -1347,7 +1375,7 @@ function findLiveSessionByClientId(clientId: string): TerminalSession | undefine
 function toPersistedSnapshot(session: TerminalSession): PersistedTerminalSessionSnapshot | null {
   if (!session.clientId) return null;
   const agentKind = session.agentKind ?? session.foregroundAgentKind;
-  const command = session.command ?? agentKind;
+  const command = session.command ?? (isCodingAgentKind(agentKind) ? AGENT_COMMANDS[agentKind] : agentKind);
   const args = session.args ?? (command ? [] : undefined);
   const snapshot: PersistedTerminalSessionSnapshot = {
     clientId: session.clientId,
@@ -1440,8 +1468,7 @@ function clonePersistedSession(session: PersistedTerminalSessionSnapshot): Persi
  */
 function screenIsHistory(session: TerminalSession): boolean {
   if (session.hooksLive) return false;
-  const agent = isCodingAgentKind(session.agentKind) || session.command === "claude" || session.command === "codex";
-  return !agent || session.promptSubmitted === true;
+  return !isAgentSession(session) || session.promptSubmitted === true;
 }
 
 function recordOutputActivity(
@@ -1641,7 +1668,7 @@ function repaintForegroundProgram(session: TerminalSession): void {
 function readProgramStatus(session: TerminalSession, data: string, agentEvents: AgentEventLog | null | undefined): ProgramStatusReport[] {
   const osc = parseOsc("7501", session.programStatusCarry, data);
   session.programStatusCarry = osc.carry;
-  const agent = session.command === "claude" || session.command === "codex" ? session.command : session.foregroundAgentKind;
+  const agent = activeAgent(session);
   const reports: ProgramStatusReport[] = [];
   for (const message of osc.messages) {
     if (message === "?") {
@@ -1657,7 +1684,7 @@ function readProgramStatus(session: TerminalSession, data: string, agentEvents: 
 }
 
 function isAgentSession(session: TerminalSession): boolean {
-  return isCodingAgentKind(session.agentKind) || session.command === "claude" || session.command === "codex";
+  return launchedAgent(session) !== undefined;
 }
 
 function workerRecord(session: TerminalSession, exited = false): WorkerRecord {
@@ -1814,7 +1841,7 @@ async function requestWorker(
 }
 
 function markToolWorker(session: TerminalSession, agentEvents: AgentEventLog | null | undefined): void {
-  const agent = session.command === "claude" || session.command === "codex" ? session.command : undefined;
+  const agent = agentOfCommand(session.command);
   if (agent) agentEvents?.workerStarted({ id: session.id, clientId: session.eventLogKey }, agent);
 }
 
@@ -1865,9 +1892,73 @@ export function typePreviewNote(sender: Electron.WebContents, sessionId: string,
   return { submitted: false };
 }
 
+/** The agent in this terminal: the one Alfred launched, or the one running in its shell. */
+function activeAgent(session: TerminalSession): TerminalForegroundAgentKind | undefined {
+  return agentOfCommand(session.command) ?? session.foregroundAgentKind;
+}
+
+function applyGeminiStatus(
+  session: TerminalSession,
+  report: ProgramStatusReport,
+  inspectConversation: (pid: number) => Promise<string | undefined>,
+  now: number,
+): { activities: SessionActivityEvent[]; signal: TerminalAgentSignal | null } | undefined {
+  // In a shell the reports stop when you quit agy, so only a session that is Gemini throughout counts on them.
+  if (session.command !== undefined && !session.hooksLive) {
+    session.hooksLive = true;
+    if (session.workTree) sendSignalUpdate(session, { workTree: session.workTree });
+  }
+  // Until 1.5.15 the conversation's title came as the message of a working report.
+  adoptReportedTitle(session, report.title ?? (report.state === "working" ? report.msg : undefined));
+  if (report.state === "working" || report.state === "done") void adoptGeminiConversation(session, inspectConversation);
+  const turnOpen = (session.lastPromptSeq ?? 0) > (session.lastTurnEndSeq ?? 0);
+  const firstMessagePending = session.lastPromptSeq === undefined && session.args?.at(-2) === "-i";
+  const update = signalFromGeminiStatus(report, { turnOpen, firstMessagePending });
+  if (update === null) return undefined;
+  // Back at its prompt after a turn it reported done: the answer stays.
+  if (report.state === "idle" && session.agentSignal?.state === "your-turn") return undefined;
+  if (update !== "settled") return applyAgentSignal(session, update, "program-status", now);
+  if (session.agentSignal?.state !== "needs-you") return undefined;
+  session.agentSignal = undefined;
+  return { activities: [], signal: null };
+}
+
+/** /resume and /clear in Gemini move it to another conversation, so each turn asks again. */
+async function adoptGeminiConversation(session: TerminalSession, inspect: (pid: number) => Promise<string | undefined>): Promise<void> {
+  if (session.command === undefined) return;
+  const resumeTarget = newConversation(session, await inspect(session.pty.pid).catch(() => undefined));
+  if (!resumeTarget || sessions.get(session.id) !== session) return;
+  session.resumeTarget = resumeTarget;
+  sendSignalUpdate(session, { resumeTarget });
+  rememberSessionSnapshot(session);
+}
+
+function adoptReportedTitle(session: TerminalSession, reported: string | undefined): void {
+  const title = normalizeSessionTitle(redactText(reported ?? ""));
+  if (!title || title === session.title || session.namedByYou || session.command === undefined) return;
+  session.title = title;
+  sendSignalUpdate(session, { agentTitle: title });
+  rememberSessionSnapshot(session);
+}
+
+/** The worktree Gemini starts in: the one it already worked in, or a new one when the launch asks for it. */
+async function geminiWorkTree(
+  request: TerminalCreateRequest,
+  cwd: string,
+  previous: TerminalWorkTree | undefined,
+  workTreesPath: string | undefined,
+): Promise<TerminalWorkTree | undefined> {
+  const kept = previous && await resolveWorkTree(previous.root);
+  if (kept) return kept;
+  if (previous) throw new Error(`This session's worktree is gone: ${previous.root}`);
+  if (request.args?.[0] !== WORKTREE_FLAG) return undefined;
+  if (!workTreesPath) throw new Error("Alfred has no folder for new worktrees.");
+  return createGeminiWorkTree(cwd, workTreesPath);
+}
+
 /** The conversation an agent's hook names, when it is not the one this session already resumes. */
 function newConversation(session: TerminalSession, conversationId: string | undefined): TerminalResumeTarget | undefined {
-  const agentKind = session.command === "claude" || session.command === "codex" ? session.command : undefined;
+  const agentKind = agentOfCommand(session.command);
   if (!conversationId || !agentKind) return undefined;
   if (session.resumeTarget?.agentKind === agentKind && session.resumeTarget.sessionId === conversationId) return undefined;
   return { agentKind, sessionId: conversationId, source: "agent-hook" };
@@ -1986,8 +2077,8 @@ function applyAgentSignal(
         payload: { type: "approval", prompt: update.detail ?? "Waiting for approval" },
       }, now)
     // The answer a turn ended with replaces the approval it asked for on the session's rail row.
-    // ponytail: hooks only; a Codex notification's turn-end preview would repeat the same answer next to it.
-    : update.state === "your-turn" && source === "hook" && update.detail
+    // ponytail: not for a Codex notification, whose turn-end preview would repeat the same answer next to it.
+    : update.state === "your-turn" && source !== "osc9" && update.detail
       ? recordSessionActivity(session, { kind: "output", title: "Turn finished", detail: update.detail }, now)
       : null;
   const reported = update.activity ? recordSessionActivity(session, update.activity, now) : null;
@@ -2246,6 +2337,13 @@ async function isExactPersistedRestoredCwd(request: TerminalCreateRequest): Prom
     return requestedArgs.length === 2 && requestedArgs[0] === "resume" && requestedArgs[1] === "--last";
   }
 
+  if (snapshot.agentKind === "gemini" && request.agentKind === "gemini" && request.command === "agy") {
+    const id = snapshot.resumeTarget?.sessionId;
+    return requestedArgs.length === 1
+      && request.resumeTarget?.sessionId === id
+      && requestedArgs[0] === (id ? `--conversation=${id}` : "--continue");
+  }
+
   if (snapshot.agentKind !== "claude" || request.agentKind !== "claude" || request.command !== "claude") return false;
   if (snapshot.resumeTarget?.agentKind === "claude") {
     return request.resumeTarget?.agentKind === "claude"
@@ -2256,6 +2354,9 @@ async function isExactPersistedRestoredCwd(request: TerminalCreateRequest): Prom
   }
   return requestedArgs.length === 1 && requestedArgs[0] === "--continue";
 }
+
+/** Claude Code and Codex make the worktree themselves; for Gemini, Alfred does and keeps the flag from `agy`. */
+const WORKTREE_FLAG = "--worktree";
 
 function deepSeekEnv(command: string, args: readonly string[]): Record<string, string> | undefined {
   if (!isDeepSeekLaunch(command, args)) return undefined;
@@ -2274,9 +2375,7 @@ function deepSeekEnv(command: string, args: readonly string[]): Record<string, s
 }
 
 function isTrustedAgentLaunch(request: TerminalCreateRequest): boolean {
-  if (request.agentKind !== "codex" && request.agentKind !== "claude") return false;
-  if (request.command !== request.agentKind) return false;
-  return true;
+  return request.agentKind !== undefined && agentOfCommand(request.command) === request.agentKind;
 }
 
 async function resolveValidatedTerminalCwd(
@@ -2293,10 +2392,6 @@ async function resolveValidatedTerminalCwd(
   }
 
   return canonicalCwd;
-}
-
-function isCodingAgentKind(agentKind: TerminalCreateRequest["agentKind"]): boolean {
-  return agentKind === "codex" || agentKind === "claude";
 }
 
 function resolveShell(): { command: string; args: string[] } {

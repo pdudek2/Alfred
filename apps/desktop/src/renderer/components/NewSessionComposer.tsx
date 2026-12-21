@@ -4,7 +4,7 @@ import { TileKindIcon } from "../tile-kind-icon";
 import { ChromeMenu } from "./ChromeMenu";
 import "./new-session-composer.css";
 
-export type NewSessionKind = "codex" | "claude" | "deepseek" | "terminal" | "plan";
+export type NewSessionKind = "codex" | "claude" | "gemini" | "deepseek" | "terminal" | "plan";
 type Project = { id: string; label: string; rootPath?: string; rootStatus?: string; gitBranch?: string };
 export type NewSessionComposerProps = {
   /** False shows the one-line rest state under the terminal. */
@@ -27,6 +27,8 @@ export type NewSessionComposerProps = {
   planAvailable?: boolean;
   /** DeepSeek runs Claude Code on DeepSeek's API and needs its key; without one it is not offered. */
   deepSeekAvailable?: boolean;
+  /** Gemini runs in Google's `agy`; without it installed it is not offered. */
+  geminiAvailable?: boolean;
   blockedReason?: string | undefined;
   requestError?: string | undefined;
   disabled?: boolean;
@@ -39,11 +41,12 @@ export type NewSessionComposerProps = {
 const kinds = [
   ["codex", "Codex"],
   ["claude", "Claude"],
+  ["gemini", "Gemini"],
   ["deepseek", "DeepSeek"],
   ["terminal", "Terminal"],
   ["plan", "Plan with Alfred"],
 ] as const;
-const kindMark = { codex: "codex", claude: "claude", deepseek: "deepseek", terminal: "manual" } as const;
+const kindMark = { codex: "codex", claude: "claude", gemini: "gemini", deepseek: "deepseek", terminal: "manual" } as const;
 
 export function NewSessionComposer({ expanded, shortcutLabel = "⌘N", restRef, onExpand, ...props }: NewSessionComposerProps) {
   const projectLabel = props.projects.find((item) => item.id === props.projectId)?.label;
@@ -61,7 +64,7 @@ export function NewSessionComposer({ expanded, shortcutLabel = "⌘N", restRef, 
   );
 }
 
-function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, draft, initialWorktree = false, claudeTrusted = true, parentTitle, planAvailable = true, deepSeekAvailable = false, blockedReason, requestError, disabled = false, onProjectChange, onKindChange, onDraftChange, onStart, onClose }: Omit<NewSessionComposerProps, "expanded" | "shortcutLabel" | "onExpand">) {
+function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, draft, initialWorktree = false, claudeTrusted = true, parentTitle, planAvailable = true, deepSeekAvailable = false, geminiAvailable = false, blockedReason, requestError, disabled = false, onProjectChange, onKindChange, onDraftChange, onStart, onClose }: Omit<NewSessionComposerProps, "expanded" | "shortcutLabel" | "onExpand">) {
   const formRef = useRef<HTMLFormElement>(null);
   const [opener] = useState(() => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
   const [worktreeChoice, setWorktree] = useState<boolean>();
@@ -75,8 +78,8 @@ function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, dr
   }, []);
   const lastFocus = useRef<HTMLElement | null>(null);
   const project = projects.find((item) => item.id === projectId);
-  // The agent makes the worktree, which needs the project to be a git repository on a branch.
-  const worktreeOffered = (kind === "codex" || kind === "claude" || kind === "deepseek") && Boolean(project?.rootPath && project.gitBranch);
+  // A worktree needs the project to be a git repository on a branch.
+  const worktreeOffered = kind !== "terminal" && kind !== "plan" && Boolean(project?.rootPath && project.gitBranch);
   // `claude --worktree` exits at once in a folder Claude does not trust yet, where plain `claude` asks.
   const needsClaudeTrust = (kind === "claude" || kind === "deepseek") && !claudeTrusted;
   const worktree = worktreeChoice ?? (initialWorktree && !needsClaudeTrust);
@@ -154,7 +157,7 @@ function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, dr
       <div className="new-session-status" role="status">{status}</div>
       <footer>
         <fieldset disabled={busy || disabled} className="new-session-kinds"><legend className="visually-hidden">Kind</legend>
-          {kinds.filter(([value]) => (value !== "plan" || (parentTitle === undefined && planAvailable)) && (value !== "deepseek" || deepSeekAvailable)).map(([value, title]) => (
+          {kinds.filter(([value]) => (value !== "plan" || (parentTitle === undefined && planAvailable)) && (value !== "deepseek" || deepSeekAvailable) && (value !== "gemini" || geminiAvailable)).map(([value, title]) => (
             <label key={value} className={kind === value ? "selected" : undefined}>
               <input type="radio" name="new-session-kind" value={value} checked={kind === value} onChange={() => onKindChange(value)} />
               {value !== "plan" && <span className={`new-session-mark kind-${kindMark[value]}`}><TileKindIcon kind={kindMark[value]} size={14} /></span>}

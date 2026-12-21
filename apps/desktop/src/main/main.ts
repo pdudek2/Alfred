@@ -290,6 +290,7 @@ if (!hasSingleInstanceLock) {
       isStagedCommandAllowed: isStagedSessionLaunchAllowed,
       requireLaunchTickets: true,
       scratchRootPath,
+      workTreesPath: path.join(homedir(), ".alfred", "worktrees"),
     });
     protocol.handle(AGENT_PAGE_SCHEME, (request) => agentPages.serve(request.url));
     registerWorkspaceIpc(workspaceStore, agentPages, { scratchRootPath });

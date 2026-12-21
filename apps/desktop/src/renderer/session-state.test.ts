@@ -789,6 +789,18 @@ describe("desktop session state", () => {
       .toEqual(["resume", "-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=\"xhigh\"", "--last"]);
   });
 
+  it("resumes Gemini's own conversation, or the latest one when Alfred never learned its id", () => {
+    const gemini = { title: "Gemini", cwd: "/repo", source: "manual" as const, agentKind: "gemini" as const, command: "agy", args: ["-i", "Fix it"], shell: "agy", buffer: "" };
+    const restored = hydratePersistedTerminalSessions([
+      { ...gemini, clientId: "gemini-1", resumeTarget: { agentKind: "gemini", sessionId: "affd4071-9160-4a90-9ab2-daf87e2fbe01", source: "agent-hook" } },
+      { ...gemini, clientId: "gemini-2" },
+    ]);
+
+    expect(relaunchRestoredSession(restored, "gemini-1")[0])
+      .toMatchObject({ command: "agy", args: ["--conversation=affd4071-9160-4a90-9ab2-daf87e2fbe01"], resumeMode: "exact" });
+    expect(relaunchRestoredSession(restored, "gemini-2")[1]).toMatchObject({ command: "agy", args: ["--continue"], resumeMode: "latest" });
+  });
+
   it("resumes Codex in the worktree it made, not in the project folder", () => {
     const codex = (clientId: string, cwd: string, root: string) => ({
       clientId, title: "Codex", cwd, source: "manual" as const, agentKind: "codex" as const, command: "codex",

@@ -1,5 +1,24 @@
 import type { AgentKind } from "./alfred-ipc.js";
 
+export type CodingAgentKind = Extract<AgentKind, "codex" | "claude" | "gemini">;
+
+/** Gemini runs in Google's Antigravity CLI. */
+export const AGENT_COMMANDS: Record<CodingAgentKind, string> = { codex: "codex", claude: "claude", gemini: "agy" };
+export const AGENT_LABELS = { codex: "Codex", claude: "Claude", gemini: "Gemini" } as const satisfies Record<CodingAgentKind, string>;
+
+export function isCodingAgentKind(kind: unknown): kind is CodingAgentKind {
+  return kind === "codex" || kind === "claude" || kind === "gemini";
+}
+
+export function agentOfCommand(command: string | undefined): CodingAgentKind | undefined {
+  return command === "agy" ? "gemini" : command === "codex" || command === "claude" ? command : undefined;
+}
+
+/** The agent a session was launched as; one typed in a shell is its detectedAgentKind. */
+export function launchedAgent(session: { agentKind?: AgentKind | undefined; command?: string | undefined }): CodingAgentKind | undefined {
+  return isCodingAgentKind(session.agentKind) ? session.agentKind : agentOfCommand(session.command);
+}
+
 type AgentCommandInput = {
   agentKind?: AgentKind;
   kind?: AgentKind;

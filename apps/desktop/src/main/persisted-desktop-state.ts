@@ -2,6 +2,7 @@ import { link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/p
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { REDACTED, redactArgs, redactSecrets, redactText, redactUnknown } from "@alfred/schema";
+import { isCodingAgentKind } from "../shared/agent-command.js";
 import { checkSafety } from "../shared/terminal-command-safety.js";
 import { terminalTail } from "../shared/terminal-tail.js";
 import type { AlfredStagedPlanSnapshot, AgentKind } from "../shared/alfred-ipc.js";
@@ -475,7 +476,7 @@ function normalizeStagedPlan(value: unknown): AlfredStagedPlanSnapshot | null {
 }
 
 function isAgentKind(value: unknown): value is AgentKind {
-  return value === "codex" || value === "claude" || value === "dev-server" || value === "shell";
+  return isCodingAgentKind(value) || value === "dev-server" || value === "shell";
 }
 
 function normalizeRestoredTerminalSessions(
@@ -630,9 +631,9 @@ function isTerminalSessionSource(value: unknown): value is TerminalSessionSource
 
 function isTerminalResumeTarget(value: unknown): value is TerminalResumeTarget {
   if (!isRecord(value)) return false;
-  // Claude resumes take the id as an argument, so it must be a UUID, as from hooks.
+  // Claude and Gemini take the id as an argument, so it must be a UUID, as from hooks.
   if (value.source === "agent-hook" || value.agentKind === "claude") {
-    return (value.agentKind === "claude" || value.agentKind === "codex")
+    return isCodingAgentKind(value.agentKind)
       && isAgentConversationId(value.sessionId)
       && (value.source === "agent-hook" || value.source === "external-session-index");
   }
