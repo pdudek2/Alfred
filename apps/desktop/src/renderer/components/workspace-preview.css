@@ -283,6 +283,7 @@
 }
 
 .workspace-preview-note-to strong {
+  overflow-wrap: anywhere;
   color: #E8A48A;
   font-weight: 400;
 }

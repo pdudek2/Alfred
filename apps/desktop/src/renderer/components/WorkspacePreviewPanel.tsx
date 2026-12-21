@@ -37,6 +37,8 @@ function noteProblemText(problem: NoteProblem, label: string): string {
   }
 }
 
+export type PreviewPointNote = { pick: PreviewPick; target: PreviewPointTarget; note: string };
+
 export type WorkspacePreviewPanelProps = {
   candidates: PreviewUrlCandidate[];
   refreshKey: number;
@@ -46,7 +48,9 @@ export type WorkspacePreviewPanelProps = {
   onRefresh: () => void;
   onSelectUrl: (url: string) => void;
   pointTarget: PreviewPointTarget | null;
-  onPointSent: () => void;
+  pointNote: PreviewPointNote | null;
+  onPointNoteChange: (note: PreviewPointNote | null) => void;
+  onPointSent: (sessionId: string) => void;
   /** Files are in front: the page stays loaded, with its history and console, until Preview comes back. */
   behind?: boolean;
 };
@@ -61,6 +65,8 @@ export function WorkspacePreviewPanel({
   onRefresh,
   onSelectUrl,
   pointTarget,
+  pointNote: pointed,
+  onPointNoteChange,
   onPointSent,
   behind = false,
 }: WorkspacePreviewPanelProps) {
@@ -75,11 +81,10 @@ export function WorkspacePreviewPanel({
   const [draft, setDraft] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
   const [pointing, setPointing] = useState(false);
-  const [pointed, setPointed] = useState<{ pick: PreviewPick; target: PreviewPointTarget } | null>(null);
-  const [note, setNote] = useState("");
+  const [restoredPickId] = useState(pointed?.pick.id);
+  const note = pointed?.note ?? "";
   const [problem, setProblem] = useState<NoteProblem | null>(null);
   const [copied, setCopied] = useState(false);
-  const pointButtonRef = useRef<HTMLButtonElement | null>(null);
   const pointTargetRef = useRef(pointTarget);
   const [logs, setLogs] = useState<PreviewLogs>(NO_LOGS);
 
@@ -183,26 +188,19 @@ export function WorkspacePreviewPanel({
     }
     if (!api || !frame || !pointTarget) return;
     const { x, y, width, height } = frame.getBoundingClientRect();
-    setPointed(null);
     setPointing(true);
     void api.point({ name: frameName, box: { x, y, width, height } })
       .catch(() => null)
       .then((pick) => {
         setPointing(false);
-        if (!pick) {
-          setNote("");
-          return;
-        }
-        setPointed({ pick, target: pointTargetRef.current ?? pointTarget });
+        if (!pick) return;
+        onPointNoteChange({ pick, target: pointTargetRef.current ?? pointTarget, note });
         setProblem(null);
         setCopied(false);
       });
   };
 
-  const closeNote = () => {
-    setPointed(null);
-    setNote("");
-  };
+  const closeNote = () => onPointNoteChange(null);
 
   const pasteNote = () => {
     if (!pointed) return;
@@ -214,9 +212,7 @@ export function WorkspacePreviewPanel({
           return;
         }
         closeNote();
-        // The owner focuses the deck's current terminal, where Enter must not go for a note pasted into another one.
-        if (pointTargetRef.current?.sessionId === target.sessionId) onPointSent();
-        else pointButtonRef.current?.focus();
+        onPointSent(target.sessionId);
       },
       () => setProblem("lost"),
     );
@@ -232,8 +228,8 @@ export function WorkspacePreviewPanel({
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
-    if (pointed) closeNote();
-    else if (pointing) getDesktopPreviewApi()?.cancelPoint();
+    if (pointing) getDesktopPreviewApi()?.cancelPoint();
+    else if (pointed) closeNote();
     else onClose();
   };
 
@@ -318,7 +314,6 @@ export function WorkspacePreviewPanel({
           </button>
         </div>
         <button
-          ref={pointButtonRef}
           type="button"
           className="workspace-preview-point"
           aria-pressed={pointing}
@@ -359,7 +354,7 @@ export function WorkspacePreviewPanel({
             }}
           />
         )}
-        {pointed && (
+        {pointed && !pointing && (
           <form
             className="workspace-preview-note"
             aria-label={`Note to ${pointed.target.label}`}
@@ -374,11 +369,11 @@ export function WorkspacePreviewPanel({
             </p>
             <textarea
               aria-label="Note for the agent"
-              autoFocus
+              autoFocus={pointed.pick.id !== restoredPickId}
               placeholder={`What should change in ${pointed.pick.selector}?`}
               value={note}
               onChange={(event) => {
-                setNote(event.target.value);
+                onPointNoteChange({ ...pointed, note: event.target.value });
                 setCopied(false);
               }}
               onKeyDown={(event) => {

@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PreviewApi } from "../../shared/preview-ipc";
@@ -29,6 +30,8 @@ function panelProps(overrides: Partial<WorkspacePreviewPanelProps> = {}): Worksp
     onRefresh: vi.fn(),
     onSelectUrl: vi.fn(),
     pointTarget: null,
+    pointNote: null,
+    onPointNoteChange: vi.fn(),
     onPointSent: vi.fn(),
     ...overrides,
   };
@@ -202,7 +205,11 @@ describe("WorkspacePreviewPanel", () => {
       });
       const props = panelProps({ pointTarget: claude });
       const user = userEvent.setup();
-      const { rerender } = render(<WorkspacePreviewPanel {...props} />);
+      function Panel({ pointTarget }: Pick<WorkspacePreviewPanelProps, "pointTarget">) {
+        const [note, setNote] = useState<WorkspacePreviewPanelProps["pointNote"]>(null);
+        return <WorkspacePreviewPanel {...props} pointTarget={pointTarget} pointNote={note} onPointNoteChange={setNote} />;
+      }
+      const { rerender } = render(<Panel pointTarget={claude} />);
       await waitFor(() => expect(screen.getByRole("region", { name: "Project preview" })).toHaveAttribute("aria-busy", "false"));
       const point = screen.getByRole("button", { name: "Point" });
       return {
@@ -210,7 +217,7 @@ describe("WorkspacePreviewPanel", () => {
         preview,
         props,
         user,
-        focusPane: (pointTarget: typeof claude | typeof codex | null) => rerender(<WorkspacePreviewPanel {...props} pointTarget={pointTarget} />),
+        focusPane: (pointTarget: typeof claude | typeof codex | null) => rerender(<Panel pointTarget={pointTarget} />),
         resize: () => resized(),
         resolvePick: () => resolvePoint(pick),
         pickElement: async () => {
@@ -254,15 +261,14 @@ describe("WorkspacePreviewPanel", () => {
       expect(screen.queryByRole("form", { name: "Note to Claude" })).not.toBeInTheDocument();
     });
 
-    it("pastes into the terminal focused at the pick, and leaves the keyboard out of another focused since", async () => {
-      const { point, preview, props, user, focusPane, pickElement } = await renderPoint();
+    it("returns the keyboard to the paste destination even after another agent was focused", async () => {
+      const { preview, props, user, focusPane, pickElement } = await renderPoint();
       await pickElement();
       focusPane(codex);
       expect(screen.getByRole("form", { name: "Note to Claude" })).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Paste ↵" }));
       expect(preview.pastePoint).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "runtime-1" }));
-      await waitFor(() => expect(point).toHaveFocus());
-      expect(props.onPointSent).not.toHaveBeenCalled();
+      await waitFor(() => expect(props.onPointSent).toHaveBeenCalledWith("runtime-1"));
     });
 
     it("copies the note and keeps the card", async () => {

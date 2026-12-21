@@ -27,7 +27,7 @@ import { TerminalDesk, type TerminalPasteRequest, type TerminalStartAttempt } fr
 import { PlanLine } from "./components/PlanLine";
 import { WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
 import { WorkspaceActionsMenu } from "./components/WorkspaceActionsMenu";
-import { WorkspacePreviewPanel } from "./components/WorkspacePreviewPanel";
+import { WorkspacePreviewPanel, type PreviewPointNote } from "./components/WorkspacePreviewPanel";
 import { SettingsPage } from "./components/SettingsPage";
 import {
   initialDetailsColumnState,
@@ -236,6 +236,7 @@ export function App() {
   );
   const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
+  const [pointNotes, setPointNotes] = useState<Record<string, PreviewPointNote>>({});
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] = useState<Record<string, string>>({});
@@ -748,6 +749,7 @@ export function App() {
     setSelectedSessionIdsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setDetailsColumn((current) => withoutWorkspace(current, activeWorkspace.id));
     setNewSessionDraftsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
+    setPointNotes((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setSelectedPreviewUrlsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setPreviewRefreshKeysByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setPreviewDockOpenByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
@@ -2628,12 +2630,22 @@ export function App() {
   const pointSession = activeSelectedSession && activeDeckAgents.includes(activeSelectedSession) ? activeSelectedSession : null;
   const previewPanel = activePreviewDockOpen ? (
     <WorkspacePreviewPanel
+      key={activeWorkspace.id}
+      pointNote={pointNotes[activeWorkspace.id] ?? null}
+      onPointNoteChange={(note) => setPointNotes(current => note
+        ? { ...current, [activeWorkspace.id]: note }
+        : omitWorkspaceRecord(current, activeWorkspace.id))}
       pointTarget={pointSession?.runtimeId ? {
         sessionId: pointSession.runtimeId,
-        label: tileKindMeta(sessionTileKind(pointSession)).label,
+        label: pointSession.title,
         kind: sessionTileKind(pointSession),
       } : null}
-      onPointSent={() => setTerminalFocusRequestKey((key) => key + 1)}
+      onPointSent={(sessionId) => {
+        const target = terminalSessionsRef.current.find(session => session.runtimeId === sessionId && isSplitCandidate(session));
+        if (!target) return;
+        takeFocusFromPromotedShell(target.workspaceId, target.id);
+        focusPane(target);
+      }}
       behind={!previewInFront}
       candidates={activePreviewCandidates}
       refreshKey={activePreviewRefreshKey}

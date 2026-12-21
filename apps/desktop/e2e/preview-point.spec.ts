@@ -121,11 +121,17 @@ test("Preview's toolbar goes back and forward inside the frame, loads a typed ad
   }
 });
 
-test("Point picks an element in Preview and Paste puts the note, element, page and screenshot at the focused agent's prompt", async ({ harness }) => {
+test("Point keeps the note and picked element across projects and pastes to the original agent", async ({ harness }, info) => {
   const { app, page, paths } = harness;
   const { server, origin } = await startFixtureServer();
   try {
+    await page.getByRole("button", { name: "Fixture Beta project" }).click();
+    const other = await startAgent(page, "codex-1");
+    await page.getByRole("button", { name: "Fixture Alpha project" }).click();
     const { agent, preview, frame } = await openPreviewBesideAgent(harness, `${origin}/one`);
+    await page.getByRole("button", { name: "Split terminal" }).click();
+    await page.getByRole("option", { name: /Fixture Beta.*Codex/ }).click();
+    await agent.locator(".xterm-screen").click();
     const point = preview.getByRole("button", { name: "Point" });
     await expect(frame.getByText("one card")).toBeVisible();
 
@@ -141,21 +147,36 @@ test("Point picks an element in Preview and Paste puts the note, element, page a
     // The click that picks is the page's no more: a picked link does not navigate.
     await point.click();
     await frame.getByRole("link", { name: "Go to /two" }).click();
-    const note = preview.getByRole("form", { name: "Note to Claude" });
+    const note = preview.getByRole("form", { name: /^Note to / });
     await expect(note).toBeVisible();
     await note.getByRole("button", { name: "Cancel" }).click();
     await expect(note).toHaveCount(0);
     await expect(frame.getByText("one card")).toBeVisible();
 
+    const header = page.getByTestId("workbench-header");
+    await header.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Rename session" }).click();
+    const title = header.getByRole("textbox", { name: /^Rename / });
+    await title.fill("Card spacing");
+    await title.press("Enter");
+    await expect(header.locator(".workbench-session-title")).toHaveText("Card spacing");
     await point.click();
     await frame.locator("#card").click();
-    await expect(note).toContainText("To Claude · with element and screenshot");
     // Everything the page puts into the message is on the card before Paste.
     await expect(note.getByLabel("Added to the note")).toContainText('Element: div#card.workout-card "one card"');
     await expect(note.getByLabel("Added to the note")).toContainText(`Page: "${origin}/one"`);
     await expect(note.getByLabel("Added to the note")).toContainText(/Screenshot: \S+\/point-captures\/\d+\.png$/);
     await note.getByRole("textbox", { name: "Note for the agent" }).fill("The date should sit on the right.");
     const xterm = agent.getByTestId("xterm-host");
+    const lines = await note.getByLabel("Added to the note").textContent();
+    await other.locator(".xterm-screen").click();
+    await expect(preview).toBeHidden();
+    await agent.locator(".xterm-screen").click();
+    await expect(note.getByRole("textbox")).toHaveValue("The date should sit on the right.");
+    await expect(note).toHaveAccessibleName("Note to Card spacing");
+    await expect(note.getByLabel("Added to the note")).toHaveText(lines!);
+    await expect(agent.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await page.screenshot({ path: info.outputPath("point-return.png") });
     const paste = note.getByRole("button", { name: "Paste ↵" });
     // Until the program takes a bracketed paste, each line of the note would be an Enter.
     await note.getByRole("textbox", { name: "Note for the agent" }).press("Enter");
@@ -191,6 +212,7 @@ test("Point picks an element in Preview and Paste puts the note, element, page a
     await expect(xterm).toContainText('Element: div#card.workout-card "one card"');
     await expect(xterm).toContainText(`Page: "${origin}/one"`);
     await expect(xterm).toContainText("Screenshot:");
+    await expect(other).not.toContainText("The date should sit on the right.");
     await expect(agent.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
 
     const captures = path.join(paths.userData, "point-captures");
