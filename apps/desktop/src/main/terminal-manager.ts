@@ -21,6 +21,7 @@ import {
   type TerminalOutputActivityStreamState,
 } from "../shared/session-activity.js";
 import { DEEPSEEK_MODEL, isDeepSeekLaunch, normalizeAgentCommand } from "../shared/agent-command.js";
+import type { PreviewPasteOutcome } from "../shared/preview-ipc.js";
 import { normalizeSessionTitle } from "../shared/session-title.js";
 import { changedFiles, tallyTranscriptChanges, workingFolder, type ChangeTally } from "./agent-changes.js";
 import { runAgainWhileBusy } from "./run-again.js";
@@ -141,6 +142,8 @@ type TerminalSession = {
   activityStream: TerminalOutputActivityStreamState;
   commandInput: string;
   agentSignal?: TerminalAgentSignal | undefined;
+  /** The agent asked something and has not moved on since. Your keys clear Needs you, but may only move through its menu. */
+  questionOpen?: boolean | undefined;
   /** The agent's transcript, as its last hook named it. */
   transcriptPath?: string;
   changeTally?: ChangeTally;
@@ -149,6 +152,9 @@ type TerminalSession = {
   namedByYou?: true;
   oscCarry: string;
   programStatusCarry: string;
+  pasteModeCarry: string;
+  /** The program asked for bracketed paste, so a pasted newline does not act as Enter. */
+  bracketedPaste?: boolean | undefined;
   shellBusy?: boolean | undefined;
   /** The program holding a plain shell's foreground as a title ("pnpm dev"), once it has held it a while. */
   foregroundCommand?: string | undefined;
@@ -650,6 +656,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
           commandInput: "",
           oscCarry: "",
           programStatusCarry: "",
+          pasteModeCarry: "",
           ownerWindowId: window.id,
           persistLaunchData: launchStartedWithPersistence
             && launchClearGeneration === privacyClearGeneration
@@ -681,6 +688,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
         const activeAgentKind = updateForegroundAgentKind(session);
         probeForegroundAgent(session, options.inspectForegroundCommand ?? inspectForegroundCommand);
         const reports = readProgramStatus(session, data, options.agentEvents);
+        readPasteMode(session, data);
         appendToBuffer(session, data);
         session.lastOutputAt = now;
         const activities = recordOutputActivity(session, data, now, screenIsHistory(session) ? "all" : "blockers");
@@ -709,6 +717,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
           // Worker turns stay on hooks.
           agentSignal = { state: "your-turn", source: "program-status", at: now };
           session.agentSignal = agentSignal;
+          session.questionOpen = false;
         }
         const shellBusy = updateShellBusy(session);
         if (effectivePrivacySettings.terminalScrollbackRetention === "off") {
@@ -798,6 +807,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
       session.typingDraft = !(request.data.endsWith("\r") || request.data === "\x03");
       const cleared = clearWaitingSignal(session);
       const answered = answerApproval(session);
+      if (request.data === "\x1b" || request.data === "\x03") session.questionOpen = false;
       // Until Enter sends your first message, an agent waits for it, whatever it draws.
       // ponytail: Enter inside pasted text counts too.
       const sentEnter = request.data.includes("\r") && request.answersStartScreen !== true;
@@ -1656,6 +1666,18 @@ function readProgramStatus(session: TerminalSession, data: string, agentEvents: 
   return reports;
 }
 
+// eslint-disable-next-line no-control-regex
+const PASTE_MODE = /\x1b\[\?(?:\d+;)*2004(?:;\d+)*([hl])/g;
+// eslint-disable-next-line no-control-regex
+const UNFINISHED_MODE = /\x1b(?:\[(?:\?[\d;]{0,32})?)?$/;
+
+function readPasteMode(session: TerminalSession, data: string): void {
+  const text = session.pasteModeCarry + data;
+  const last = [...text.matchAll(PASTE_MODE)].at(-1);
+  if (last) session.bracketedPaste = last[1] === "h";
+  session.pasteModeCarry = UNFINISHED_MODE.exec(text)?.[0] ?? "";
+}
+
 function isAgentSession(session: TerminalSession): boolean {
   return isCodingAgentKind(session.agentKind) || session.command === "claude" || session.command === "codex";
 }
@@ -1849,20 +1871,38 @@ function bracketedPaste(message: string): string {
   return `\x1b[200~${text}\x1b[201~`;
 }
 
-/**
- * Types a note pointed at in Preview into one of the window's terminals and sends it. Without hooks, or over a draft
- * the user is typing, it is only pasted: Enter there could answer a menu or send their half-written message.
- */
-export function typePreviewNote(sender: Electron.WebContents, sessionId: string, message: string): { submitted: boolean } {
+export type PointTarget = { folder: string; agentKind: TerminalForegroundAgentKind | undefined };
+
+/** What each terminal runs and where, kept with an element picked in Preview for pastePreviewNote to compare. */
+export function pointTargets(): Map<TerminalSessionId, PointTarget> {
+  return new Map([...sessions.values()].map((session) => [session.id, pointTarget(session)]));
+}
+
+function pointTarget(session: TerminalSession): PointTarget {
+  const root = session.workTree?.root;
+  const inRoot = root !== undefined && !path.relative(root, session.cwd).startsWith("..");
+  return { folder: root === undefined || inRoot ? session.cwd : root, agentKind: updateForegroundAgentKind(session) };
+}
+
+/** Pastes a note pointed at in Preview at a terminal's prompt, for the user to send, unless it could do anything else there. */
+export function pastePreviewNote(
+  sender: Electron.WebContents,
+  sessionId: TerminalSessionId,
+  target: PointTarget | undefined,
+  message: string,
+): PreviewPasteOutcome {
   const session = getOwnedSession(sender, sessionId);
-  if (!session) throw new Error("That terminal has ended.");
-  if (session.hooksLive && !session.typingDraft) {
-    typeIntoAgent(session, message);
-    return { submitted: true };
-  }
+  if (!session || !target) return "ended";
+  const now = pointTarget(session);
+  // An agent started in a shell can quit to its prompt, where a note does not belong.
+  if (!isAgentSession(session) && (!now.agentKind || now.agentKind !== target.agentKind)) return "ended";
+  if (now.folder !== target.folder) return "moved";
+  // Enter for a message Alfred has just typed to an agent is still on its way, and would send the note too.
+  if (session.questionOpen || pasteSubmitsPending > 0) return "waiting";
+  if (!session.bracketedPaste) return "unsafe";
   session.pty.write(bracketedPaste(message));
   session.typingDraft = true;
-  return { submitted: false };
+  return "pasted";
 }
 
 /** The conversation an agent's hook names, when it is not the one this session already resumes. */
@@ -1967,6 +2007,7 @@ function applyAgentSignal(
     ...(update.detail === undefined ? {} : { detail: update.detail }),
   };
   session.agentSignal = signal;
+  session.questionOpen = update.state === "needs-you";
   if (update.state === "working") session.lastPromptSeq = ++turnSeq;
   if (update.state === "your-turn") {
     session.lastTurnEndSeq = ++turnSeq;

@@ -2,9 +2,23 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { checkPick, clampToFrame, formatPointMessage, pointLines, pruneCaptures } from "./preview-ipc.js";
+import { checkPick, clampToFrame, formatPointMessage, pointLines, pruneCaptures, registerPreviewIpc } from "./preview-ipc.js";
+import { previewChannels, type PreviewPasteOutcome, type PreviewPick } from "../shared/preview-ipc.js";
 
-vi.mock("electron", () => ({ BrowserWindow: {}, ipcMain: {}, webFrameMain: {} }));
+const electron = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { sender: unknown }, request: unknown) => unknown>(),
+  writeText: vi.fn(),
+}));
+
+vi.mock("electron", () => ({
+  BrowserWindow: { fromWebContents: () => ({ getContentSize: () => [800, 600] }) },
+  clipboard: { writeText: electron.writeText },
+  webFrameMain: {},
+}));
+vi.mock("./trusted-ipc.js", () => ({
+  isTrustedIpcRecipient: () => true,
+  trustedIpc: { handle: (channel: string, handler: never) => electron.handlers.set(channel, handler), on: vi.fn() },
+}));
 
 const rect = { x: 10, y: 20, width: 100, height: 40 };
 
@@ -103,7 +117,7 @@ describe("pointLines", () => {
     ].join("\n"));
   });
 
-  it("is what Send types after the note", () => {
+  it("is what follows the note", () => {
     const point = { selector: "div", text: "Hi", url: "http://localhost:5173/", screenshot: "/c/1.png" };
     expect(formatPointMessage({ ...point, note: "Bigger" })).toBe(`Bigger\n\n${pointLines(point)}`);
   });
@@ -119,5 +133,38 @@ describe("pruneCaptures", () => {
     await pruneCaptures(dir, 3);
 
     expect((await readdir(dir)).sort()).toEqual(["100.png", "1000.png", "99.png", "note.txt"]);
+  });
+});
+
+describe("a picked element's note", () => {
+  it("goes to the terminal as it was at the pick, reads the same when copied, and stays until it is pasted", async () => {
+    const captureDir = await mkdtemp(path.join(os.tmpdir(), "alfred-point-"));
+    onTestFinished(() => rm(captureDir, { recursive: true, force: true }));
+    const mainFrame = { framesInSubtree: [] as unknown[] };
+    mainFrame.framesInSubtree.push({
+      parent: mainFrame,
+      name: "alfred-preview-1",
+      origin: "http://localhost:5173",
+      url: "http://localhost:5173/",
+      executeJavaScript: async () => ({ tag: "div", id: "", classes: ["card"], text: "Hi", rect }),
+    });
+    const sender = { id: 1, mainFrame, capturePage: async () => ({ toPNG: () => Buffer.from("png") }) };
+    let folder = "/repo";
+    const pasteNote = vi.fn((..._args: unknown[]): PreviewPasteOutcome => "waiting");
+    registerPreviewIpc({ captureDir, pointTargets: () => new Map([["runtime-1", { folder, agentKind: undefined }]]), pasteNote });
+    const call = (channel: string, request: unknown) => electron.handlers.get(channel)!({ sender }, request);
+
+    const pick = await call(previewChannels.point, { name: "alfred-preview-1", box: { x: 0, y: 0, width: 800, height: 600 } }) as PreviewPick;
+    folder = "/elsewhere";
+    const request = { pickId: pick.id, note: "Bigger\u001b[201~\r\nplease", sessionId: "runtime-1" };
+    expect(call(previewChannels.pastePoint, request)).toBe("waiting");
+    const message = `Bigger [201~\nplease\n\n${pick.lines}`;
+    expect(pasteNote).toHaveBeenCalledWith(sender, "runtime-1", { folder: "/repo", agentKind: undefined }, message);
+    call(previewChannels.copyPoint, request);
+    expect(electron.writeText).toHaveBeenCalledWith(message);
+
+    pasteNote.mockReturnValueOnce("pasted");
+    expect(call(previewChannels.pastePoint, request)).toBe("pasted");
+    expect(() => call(previewChannels.pastePoint, request)).toThrow("Point at the element again.");
   });
 });

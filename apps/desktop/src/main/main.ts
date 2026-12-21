@@ -20,10 +20,11 @@ import {
   getTerminalSessionCount,
   killAllTerminalSessions,
   liveAgentClientIds,
+  pastePreviewNote,
+  pointTargets,
   restartBlockers,
   registerTerminalIpc,
   savesTerminalData,
-  typePreviewNote,
   waitForTerminalExits,
 } from "./terminal-manager.js";
 import { createAgentEventLog } from "./agent-events.js";
@@ -257,7 +258,7 @@ if (!hasSingleInstanceLock) {
       isRecording: savesTerminalData,
       savedSessions: async () => (await persistedDesktopStateStore.getState()).restoredTerminalSessions,
     });
-    registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), typeNote: typePreviewNote });
+    registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), pointTargets, pasteNote: pastePreviewNote });
     const agentEvents = await createAgentEventLog({
       dir: agentEventsDir,
       isRecording: savesTerminalData,

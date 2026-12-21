@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test, type ElectronHarness } from "./support/electron-app";
-import { fixtureAgentOutput } from "./support/fixture-agents";
+import { fixtureAgentOutput, launchedAgent, sendHook } from "./support/fixture-agents";
 import { startAgent } from "./support/work-layout";
 
 const PAGE = (title: string, next: string) => `<!doctype html><title>${title}</title>
@@ -121,8 +121,8 @@ test("Preview's toolbar goes back and forward inside the frame, loads a typed ad
   }
 });
 
-test("Point picks an element in Preview and Send types the note, element, page and screenshot into the focused agent", async ({ harness }) => {
-  const { app, paths } = harness;
+test("Point picks an element in Preview and Paste puts the note, element, page and screenshot at the focused agent's prompt", async ({ harness }) => {
+  const { app, page, paths } = harness;
   const { server, origin } = await startFixtureServer();
   try {
     const { agent, preview, frame } = await openPreviewBesideAgent(harness, `${origin}/one`);
@@ -150,16 +150,43 @@ test("Point picks an element in Preview and Send types the note, element, page a
     await point.click();
     await frame.locator("#card").click();
     await expect(note).toContainText("To Claude · with element and screenshot");
-    // Everything the page puts into the message is on the card before Send.
-    await expect(note.getByLabel("Sent with the note")).toContainText('Element: div#card.workout-card "one card"');
-    await expect(note.getByLabel("Sent with the note")).toContainText(`Page: "${origin}/one"`);
-    await expect(note.getByLabel("Sent with the note")).toContainText(/Screenshot: \S+\/point-captures\/\d+\.png$/);
+    // Everything the page puts into the message is on the card before Paste.
+    await expect(note.getByLabel("Added to the note")).toContainText('Element: div#card.workout-card "one card"');
+    await expect(note.getByLabel("Added to the note")).toContainText(`Page: "${origin}/one"`);
+    await expect(note.getByLabel("Added to the note")).toContainText(/Screenshot: \S+\/point-captures\/\d+\.png$/);
     await note.getByRole("textbox", { name: "Note for the agent" }).fill("The date should sit on the right.");
+    const xterm = agent.getByTestId("xterm-host");
+    const paste = note.getByRole("button", { name: "Paste ↵" });
+    // Until the program takes a bracketed paste, each line of the note would be an Enter.
     await note.getByRole("textbox", { name: "Note for the agent" }).press("Enter");
+    await expect(note.getByRole("alert")).toContainText("would take each pasted line as Enter");
+    await appendFile(await fixtureAgentOutput(paths.root, "claude"), "\u001b[?2004hTakes a paste now\n");
+    await expect(xterm).toContainText("Takes a paste now");
+
+    // A paste could answer the question the agent asks. Copy still works; the real clipboard is left alone.
+    const claude = await launchedAgent(paths.root, "claude", () => true);
+    const needsYou = page.getByRole("button", { name: "Needs you, 1 session" });
+    await sendHook(claude, "PermissionRequest", { tool_name: "Bash", tool_input: { command: "rm -rf dist" } });
+    await expect(needsYou).toBeVisible();
+    await paste.click();
+    await expect(note.getByRole("alert")).toContainText("may be asking you something");
+    await app.evaluate(({ clipboard }) => {
+      clipboard.writeText = async (text) => {
+        (globalThis as { copiedNote?: string }).copiedNote = text;
+      };
+    });
+    await note.getByRole("button", { name: "Copy" }).click();
+    await expect(note.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await app.evaluate(() => (globalThis as { copiedNote?: string }).copiedNote))
+      .toBe(`The date should sit on the right.\n\n${await note.getByLabel("Added to the note").textContent()}`);
+    await expect(xterm).not.toContainText("The date should sit on the right.");
+
+    await sendHook(claude, "PostToolUse", { tool_name: "Bash", tool_input: { command: "rm -rf dist" } });
+    await expect(needsYou).toHaveCount(0);
+    await paste.click();
     await expect(note).toHaveCount(0);
 
-    // The fixture agent runs no hooks, so the note is pasted for the user to send, and the terminal has the keyboard.
-    const xterm = agent.getByTestId("xterm-host");
+    // The note waits at the prompt for the user's Enter, and the terminal has the keyboard.
     await expect(xterm).toContainText("The date should sit on the right.");
     await expect(xterm).toContainText('Element: div#card.workout-card "one card"');
     await expect(xterm).toContainText(`Page: "${origin}/one"`);

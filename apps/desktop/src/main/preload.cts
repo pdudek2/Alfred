@@ -103,7 +103,8 @@ const previewChannels = {
   navigate: "alfred:preview:navigate",
   point: "alfred:preview:point",
   cancelPoint: "alfred:preview:cancel-point",
-  sendPoint: "alfred:preview:send-point",
+  pastePoint: "alfred:preview:paste-point",
+  copyPoint: "alfred:preview:copy-point",
   event: "alfred:preview:event",
 } as const satisfies PreviewChannels;
 
@@ -241,7 +242,8 @@ const preview: PreviewApi = {
   cancelPoint: () => {
     ipcRenderer.send(previewChannels.cancelPoint);
   },
-  sendPoint: (request) => ipcRenderer.invoke(previewChannels.sendPoint, request) as ReturnType<PreviewApi["sendPoint"]>,
+  pastePoint: (request) => ipcRenderer.invoke(previewChannels.pastePoint, request) as ReturnType<PreviewApi["pastePoint"]>,
+  copyPoint: (request) => ipcRenderer.invoke(previewChannels.copyPoint, request) as ReturnType<PreviewApi["copyPoint"]>,
   onEvent: sharedSubscription<PreviewEvent>(previewChannels.event),
 };
 
