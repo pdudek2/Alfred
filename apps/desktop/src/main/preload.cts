@@ -96,6 +96,7 @@ const sessionsChannels = {
 
 const analyticsChannels = {
   summary: "alfred:analytics:summary",
+  daySessions: "alfred:analytics:day-sessions",
 } as const satisfies AnalyticsChannels;
 
 const previewChannels = {
@@ -231,6 +232,7 @@ const sessions: SessionsApi = {
 
 const analytics: AnalyticsApi = {
   summary: (request) => ipcRenderer.invoke(analyticsChannels.summary, request) as ReturnType<AnalyticsApi["summary"]>,
+  daySessions: (request) => ipcRenderer.invoke(analyticsChannels.daySessions, request) as ReturnType<AnalyticsApi["daySessions"]>,
 };
 
 const preview: PreviewApi = {

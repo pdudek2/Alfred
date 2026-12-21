@@ -3,10 +3,12 @@ import path from "node:path";
 import {
   WAITING_BINS_SEC,
   type AnalyticsDay,
+  type AnalyticsDaySessions,
   type AnalyticsModel,
   type AnalyticsPeriod,
   type AnalyticsSummary,
 } from "../shared/analytics-ipc.js";
+import type { PersistedTerminalSessionSnapshot } from "../shared/terminal-ipc.js";
 
 /** One line of the agent event log (agent-events.ts). */
 export type AnalyticsLine = {
@@ -17,7 +19,12 @@ export type AnalyticsLine = {
   session: string;
 };
 
-type SummaryOptions = { now: number; period: AnalyticsPeriod; timeZone: string; recording: boolean };
+export type LinkedSession = { clientId: string; title: string; projectId?: string };
+/** Saved sessions by the name the event log knows them under. */
+export type SessionLinks = ReadonlyMap<string, LinkedSession>;
+
+type SummaryOptions = { now: number; period: AnalyticsPeriod | { day: string }; timeZone: string; recording: boolean };
+type ProjectOptions = { links: SessionLinks; projectId?: string | undefined };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PERIOD_DAYS: Record<Exclude<AnalyticsPeriod, "all">, number> = { "7d": 7, "30d": 30 };
@@ -25,8 +32,9 @@ const PERIOD_DAYS: Record<Exclude<AnalyticsPeriod, "all">, number> = { "7d": 7, 
 const AWAY_SEC = 4 * 60 * 60;
 /** A turn longer than this lost its end. */
 const LONGEST_TURN_SEC = 6 * 60 * 60;
-/** About a third of the log is the agents' own start-up chatter, which nothing here reads. */
-const UNREAD_EVENT = /"event":"(?:hook_execution_complete|hook_registered|hook_plugin_metrics|plugin_loaded|mcp_server_connection|managed_settings_resolved)"/;
+/** The events the summary counts; the rest, over half of the log, is not worth parsing. */
+const COUNTED_EVENT = /"event":"(?:api_request|api_error|codex\.sse_event|user_prompt|codex\.user_prompt|tool_result|subagent_completed|compaction|alfred\.worker_started)"/;
+const TURN_END = /"hook_event":"Stop"/;
 /** Words before the program in a command: `do cat x`, `env FOO=1 node`. */
 const LEADING_WORDS = new Set(["do", "then", "else", "env", "time", "exec", "!", "{", "("]);
 const SKIPPED_PROGRAMS = new Set([
@@ -35,15 +43,18 @@ const SKIPPED_PROGRAMS = new Set([
 ]);
 
 /** The day files that can hold events of the period: they are named by UTC date, so one more day on each side. */
-export async function readAgentEventLines(dir: string, period: AnalyticsPeriod, now: number): Promise<AnalyticsLine[]> {
+export async function readAgentEventLines(dir: string, period: AnalyticsPeriod | { day: string }, now: number): Promise<AnalyticsLine[]> {
   let names: string[];
   try {
     names = await readdir(dir);
   } catch {
     return [];
   }
-  const first = period === "all" ? "" : new Date(now - (PERIOD_DAYS[period] + 1) * DAY_MS).toISOString().slice(0, 10);
-  const last = new Date(now + DAY_MS).toISOString().slice(0, 10);
+  const [start, end] = typeof period === "object"
+    ? [Date.parse(period.day), Date.parse(period.day)]
+    : [period === "all" ? 0 : now - PERIOD_DAYS[period] * DAY_MS, now];
+  const first = new Date(start - DAY_MS).toISOString().slice(0, 10);
+  const last = new Date(end + DAY_MS).toISOString().slice(0, 10);
   const lines: AnalyticsLine[] = [];
   for (const name of names.sort()) {
     const day = /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)?.[1];
@@ -51,7 +62,7 @@ export async function readAgentEventLines(dir: string, period: AnalyticsPeriod, 
     // shortcut: every open reads and parses the files again (59 MB took 65–190 ms); cache per file past ~300 ms.
     const text = await readFile(path.join(dir, name), "utf8").catch(() => "");
     for (const raw of text.split("\n")) {
-      if (!raw || UNREAD_EVENT.test(raw)) continue;
+      if (!COUNTED_EVENT.test(raw) && !TURN_END.test(raw)) continue;
       try {
         const line: unknown = JSON.parse(raw);
         if (isLine(line)) lines.push(line);
@@ -63,17 +74,63 @@ export async function readAgentEventLines(dir: string, period: AnalyticsPeriod, 
   return lines;
 }
 
+/** A key equal to the client id is from before each session had its own: another session may have used that id. */
+export function sessionLinks(sessions: PersistedTerminalSessionSnapshot[]): SessionLinks {
+  return new Map(sessions.flatMap(({ clientId, eventLogKey, title, workspaceId }) =>
+    eventLogKey === undefined || eventLogKey === clientId
+      ? []
+      : [[eventLogKey, { clientId, title, ...(workspaceId === undefined ? {} : { projectId: workspaceId }) }] as const]));
+}
+
+export function summarizeProject(lines: AnalyticsLine[], options: SummaryOptions & ProjectOptions): AnalyticsSummary {
+  if (options.projectId === undefined) return summarizeAgentEvents(lines, options);
+  return {
+    ...summarizeAgentEvents(linesOfProject(lines, options), options),
+    unlinkedSessions: summarizeAgentEvents(lines.filter((line) => !options.links.has(line.session)), options).sessions,
+  };
+}
+
+export function sessionsOfDay(
+  lines: AnalyticsLine[],
+  { day, links, now, projectId, timeZone }: ProjectOptions & { day: string; now: number; timeZone: string },
+): AnalyticsDaySessions {
+  const bySession = new Map<string, AnalyticsLine[]>();
+  for (const line of linesOfProject(lines, { links, projectId })) {
+    const own = bySession.get(line.session);
+    if (own) own.push(line);
+    else bySession.set(line.session, [line]);
+  }
+  let counted = 0;
+  const sessions: AnalyticsDaySessions["sessions"] = [];
+  for (const [key, own] of bySession) {
+    const summary = summarizeAgentEvents(own, { now, period: { day }, timeZone, recording: true });
+    if (summary.sessions === 0) continue;
+    counted += 1;
+    const link = links.get(key);
+    if (link) sessions.push({ ...link, costUsd: summary.costUsd, models: summary.models });
+  }
+  const tokens = (models: AnalyticsModel[]) => models.reduce((sum, model) => sum + totalTokens(model), 0);
+  return { counted, sessions: sessions.sort((a, b) => b.costUsd - a.costUsd || tokens(b.models) - tokens(a.models)) };
+}
+
+function linesOfProject(lines: AnalyticsLine[], { links, projectId }: ProjectOptions): AnalyticsLine[] {
+  return projectId === undefined ? lines : lines.filter((line) => links.get(line.session)?.projectId === projectId);
+}
+
 export function summarizeAgentEvents(lines: AnalyticsLine[], options: SummaryOptions): AnalyticsSummary {
   const clock = localClock(options.timeZone);
   const events = lines
     .map((line) => ({ line, at: Date.parse(line.at) }))
     .filter(({ at }) => Number.isFinite(at) && at <= options.now)
     .sort((a, b) => a.at - b.at);
+  const { period } = options;
   const today = clock(options.now).day;
-  const firstDay = options.period === "all"
-    ? (events[0] ? clock(events[0].at).day : today)
-    : clock(options.now - (PERIOD_DAYS[options.period] - 1) * DAY_MS).day;
-  const days = dayRange(firstDay, today);
+  const firstDay = typeof period === "object"
+    ? period.day
+    : period === "all"
+      ? (events[0] ? clock(events[0].at).day : today)
+      : clock(options.now - (PERIOD_DAYS[period] - 1) * DAY_MS).day;
+  const days = dayRange(firstDay, typeof period === "object" ? period.day : today);
   const dayIndex = new Map(days.map((day, index) => [day.day, index]));
 
   const workers = new Set(events.filter(({ line }) => line.event === "alfred.worker_started").map(({ line }) => line.session));
@@ -228,6 +285,7 @@ export function summarizeAgentEvents(lines: AnalyticsLine[], options: SummaryOpt
     .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || totalTokens(b) - totalTokens(a));
   return {
     recording: options.recording,
+    unlinkedSessions: 0,
     days,
     sessions: sessions.size,
     costUsd: modelList.reduce((sum, model) => sum + (model.costUsd ?? 0), 0),
