@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { paneRatio, type PaneLayout } from "../../shared/pane-layout";
 import { placePane, type DropZone } from "../pane-layout";
 
@@ -32,6 +32,20 @@ export function PaneDivider({ layout, update, axis }: PaneActions & { axis: "x" 
   const last = horizontal ? "ArrowDown" : "ArrowRight";
   const pending = useRef<number | null>(null);
   const resize = (value: number) => update({ ...layout, [axis]: paneRatio(value) });
+  const position = (event: PointerEvent<HTMLDivElement>) => {
+    if (pending.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const grid = event.currentTarget.parentElement!;
+    const box = grid.getBoundingClientRect();
+    const bottom = grid.querySelector(".shell-drawer-head")?.getBoundingClientRect().top ?? box.bottom;
+    const span = horizontal ? bottom - box.top : box.width;
+    if (span <= 0) return;
+    const min = Math.min(.5, (horizontal ? 145 : 275) / span);
+    const ratio = horizontal ? (event.clientY - box.top) / span : (event.clientX - box.left) / span;
+    const next = paneRatio(Math.min(1 - min, Math.max(min, ratio)));
+    if (horizontal) grid.style.setProperty("--deck-rows", tracks(next, true));
+    else grid.style.gridTemplateColumns = tracks(next);
+    pending.current = next;
+  };
   return (
     <div role="separator" aria-label={horizontal ? "Resize rows" : "Resize columns"} tabIndex={0}
       className={"pane-divider pane-divider-" + axis}
@@ -50,19 +64,8 @@ export function PaneDivider({ layout, update, axis }: PaneActions & { axis: "x" 
         pending.current = layout[axis];
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
-      onPointerMove={event => {
-        if (pending.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        const grid = event.currentTarget.parentElement!;
-        const box = grid.getBoundingClientRect();
-        const bottom = grid.querySelector(".shell-drawer-head")?.getBoundingClientRect().top ?? box.bottom;
-        const span = horizontal ? bottom - box.top : box.width;
-        const min = Math.min(.5, (horizontal ? 145 : 275) / span);
-        const ratio = horizontal ? (event.clientY - box.top) / span : (event.clientX - box.left) / span;
-        const next = paneRatio(Math.min(1 - min, Math.max(min, ratio)));
-        if (horizontal) grid.style.setProperty("--deck-rows", tracks(next, true));
-        else grid.style.gridTemplateColumns = tracks(next);
-        pending.current = next;
-      }}
+      onPointerMove={position}
+      onPointerUp={position}
       onLostPointerCapture={event => {
         const grid = event.currentTarget.parentElement;
         if (!grid || pending.current === null) return;

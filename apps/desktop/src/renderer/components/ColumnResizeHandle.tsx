@@ -94,6 +94,7 @@ export function ColumnResizeHandle({ label, edge, cssVariable, width: set, min, 
       onLostPointerCapture={handleDragEnd}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerMove}
     />
   );
 }

@@ -4,7 +4,7 @@ import { ColumnResizeHandle } from "./ColumnResizeHandle";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("steps from the width the column shows when the last measurement is out of date", () => {
+it("uses the displayed width and the release position even when measurements and pointer moves lag", () => {
   vi.stubGlobal("ResizeObserver", class {
     constructor(private readonly report: (entries: { contentRect: { width: number } }[]) => void) {}
     observe() { this.report([{ contentRect: { width: 566 } }]); }
@@ -18,7 +18,14 @@ it("steps from the width the column shows when the last measurement is out of da
   );
   vi.spyOn(screen.getByTestId("column"), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 491, 800));
 
-  fireEvent.keyDown(screen.getByRole("separator", { name: "Resize page" }), { key: "ArrowLeft" });
-
+  const handle = screen.getByRole("separator", { name: "Resize page" });
+  fireEvent.keyDown(handle, { key: "ArrowLeft" });
   expect(onChange).toHaveBeenCalledWith(507);
+
+  handle.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(handle, { pointerId: 1, clientX: 500, button: 0 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 486 });
+  fireEvent.pointerUp(handle, { pointerId: 1, clientX: 444 });
+  fireEvent.lostPointerCapture(handle, { pointerId: 1 });
+  expect(onChange).toHaveBeenLastCalledWith(547);
 });
