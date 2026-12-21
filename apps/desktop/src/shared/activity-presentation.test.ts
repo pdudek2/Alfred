@@ -5,6 +5,7 @@ import {
   exitReason,
   presentActivityEvents,
   waitingSentence,
+  approvalLabel,
 } from "./activity-presentation";
 import type { SessionActivityEvent } from "./session-activity";
 
@@ -39,6 +40,18 @@ describe("activity sentences", () => {
   ])("reads %j as a plain sentence", (prompt, waiting, asked) => {
     expect(waitingSentence(approval(prompt))).toBe(waiting);
     expect(activitySentence(approval(prompt))).toBe(asked);
+  });
+
+  it("distinguishes test runs from arbitrary commands and missing hook data", () => {
+    expect(approvalLabel(approval("Bash: pnpm --filter @alfred/desktop exec vitest run src/renderer/components/SessionTree.test.tsx"))).toBe("Run tests?");
+    expect(approvalLabel(approval("Approval requested: pnpm test --filter @alfred/desktop"))).toBe("Run tests?");
+    expect(approvalLabel(approval("Bash: pnpm test && pnpm deploy:preview"))).toBe("Run command?");
+    const chained = "Bash: vitest run " + "src/renderer/components/SessionTree.test.tsx ".repeat(6) + "&& rm -rf dist";
+    expect(approvalLabel(approval(chained.slice(0, 240)))).toBe("Run command?");
+    expect(approvalLabel(approval(chained.slice(0, 239)))).toBe("Run tests?");
+    expect(approvalLabel(approval("Approval requested: pnpm test --filter pro..."))).toBe("Run command?");
+    expect(approvalLabel(approval("Bash: echo pnpm test"))).toBe("Run command?");
+    expect(approvalLabel(approval("Waiting for approval"))).toBe("Approval");
   });
 
   it("names the agent when the strip says why a session waits", () => {

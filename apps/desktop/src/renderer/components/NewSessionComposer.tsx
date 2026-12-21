@@ -7,13 +7,10 @@ import "./new-session-composer.css";
 export type NewSessionKind = "codex" | "claude" | "deepseek" | "terminal" | "plan";
 type Project = { id: string; label: string; rootPath?: string; rootStatus?: string; gitBranch?: string };
 export type NewSessionComposerProps = {
-  /** False shows the one-line rest state under the terminal. */
   expanded: boolean;
   /** Only an explicit open (⌘N, a click) takes focus; an expanded empty deck waits. */
   autoFocus?: boolean;
-  shortcutLabel?: string;
   restRef?: RefObject<HTMLButtonElement | null> | undefined;
-  onExpand?: () => void;
   projects: Project[];
   projectId: string;
   kind: NewSessionKind;
@@ -45,23 +42,15 @@ const kinds = [
 ] as const;
 const kindMark = { codex: "codex", claude: "claude", deepseek: "deepseek", terminal: "manual" } as const;
 
-export function NewSessionComposer({ expanded, shortcutLabel = "⌘N", restRef, onExpand, ...props }: NewSessionComposerProps) {
-  const projectLabel = props.projects.find((item) => item.id === props.projectId)?.label;
+export function NewSessionComposer({ expanded, ...props }: NewSessionComposerProps) {
   return (
-    // The dock keeps one height, so opening the composer never resizes the terminal's PTY.
-    <div className="new-session-dock" data-expanded={expanded}>
-      {expanded ? <ComposerForm {...props} restRef={restRef} /> : (
-        // Keeping the pointer from taking focus leaves it in the terminal, so Escape can hand it back.
-        <button ref={restRef} type="button" className="new-session-rest" aria-expanded="false" aria-label="New session"
-          onMouseDown={(event) => event.preventDefault()} onClick={onExpand}>
-          <span>New session{projectLabel && <> in <strong>{projectLabel}</strong></>}</span><kbd aria-hidden="true">{shortcutLabel}</kbd>
-        </button>
-      )}
+    <div className="new-session-dock">
+      {expanded && <ComposerForm {...props} />}
     </div>
   );
 }
 
-function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, draft, initialWorktree = false, claudeTrusted = true, parentTitle, planAvailable = true, deepSeekAvailable = false, blockedReason, requestError, disabled = false, onProjectChange, onKindChange, onDraftChange, onStart, onClose }: Omit<NewSessionComposerProps, "expanded" | "shortcutLabel" | "onExpand">) {
+function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, draft, initialWorktree = false, claudeTrusted = true, parentTitle, planAvailable = true, deepSeekAvailable = false, blockedReason, requestError, disabled = false, onProjectChange, onKindChange, onDraftChange, onStart, onClose }: Omit<NewSessionComposerProps, "expanded">) {
   const formRef = useRef<HTMLFormElement>(null);
   const [opener] = useState(() => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
   const [worktreeChoice, setWorktree] = useState<boolean>();

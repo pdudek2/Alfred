@@ -1,11 +1,12 @@
-import { AppWindow, ArrowLeftRight, ChevronRight, Columns2, Search } from "lucide-react";
+import { AppWindow, ArrowLeftRight, ChevronRight, Columns2, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import type { HistorySelection } from "../history-presentation";
 import type { SessionTile } from "../session-state";
 import { sessionState } from "../session-status";
-import { AlfredSignalGlyph } from "./AlfredSignalGlyph";
+import { sessionTileKind, tileKindMeta } from "../tile-kind";
+import { TileKindIcon } from "../tile-kind-icon";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
 export type PrimarySurface = "work" | "sessions" | "analytics" | "settings";
@@ -14,12 +15,8 @@ const SURFACE_TITLES: Record<PrimarySurface, string> = { work: "Deck", sessions:
 
 export type WorkbenchHeaderProps = {
   activeSurface: PrimarySurface;
-  commandPaletteTriggerRef?: Ref<HTMLButtonElement>;
   /** The session open in History's reader; it follows "History" in the breadcrumb. */
   historySelection?: HistorySelection | null;
-  needsYouCount: number;
-  needsYouOpen: boolean;
-  needsYouTriggerRef?: Ref<HTMLButtonElement>;
   now: number;
   previewAvailable: boolean;
   previewOpen: boolean;
@@ -29,24 +26,19 @@ export type WorkbenchHeaderProps = {
   projectDetail: string;
   projectLabel: string;
   selectedSession: SessionTile | null;
-  /** Where the focused terminal puts who runs it, since when, and its menu. */
+  needsYouButton?: ReactNode;
   sessionMetaRef?: Ref<HTMLDivElement>;
-  shortcutModifier: "Cmd" | "Ctrl";
-  onOpenCommandPalette: () => void;
-  onToggleNeedsYou: () => void;
   onTogglePreview: () => void;
   onToggleFiles: () => void;
+  onShowSidebar?: (() => void) | undefined;
+  onBrowseFiles?: (() => void) | undefined;
   onSplit?: (() => void) | undefined;
   onSwap?: (() => void) | undefined;
 };
 
 export function WorkbenchHeader({
   activeSurface,
-  commandPaletteTriggerRef,
   historySelection = null,
-  needsYouCount,
-  needsYouOpen,
-  needsYouTriggerRef,
   now,
   previewAvailable,
   previewOpen,
@@ -55,30 +47,41 @@ export function WorkbenchHeader({
   projectDetail,
   projectLabel,
   selectedSession,
+  needsYouButton,
   sessionMetaRef,
-  shortcutModifier,
-  onOpenCommandPalette,
-  onToggleNeedsYou,
   onTogglePreview,
   onToggleFiles,
+  onShowSidebar,
+  onBrowseFiles,
   onSplit,
   onSwap,
 }: WorkbenchHeaderProps) {
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
+  const kind = session && sessionTileKind(session);
   const state = session ? sessionState(session, "ready", now) : null;
-  const key = (letter: string) => shortcutModifier === "Cmd" ? `⌘${letter}` : `Ctrl ${letter}`;
 
   return (
-    <header className="workbench-header" data-testid="workbench-header">
-      <nav className="workbench-breadcrumb" aria-label="Breadcrumb">
-        {session && state ? (
+    <header className={`workbench-header${onSwap && onDeck ? " has-pair" : ""}`} data-testid="workbench-header">
+      {onShowSidebar && (
+        <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
+          onMouseDown={event => event.preventDefault()} onClick={onShowSidebar}>
+          <PanelLeftOpen size={16} />
+        </button>
+      )}
+      {needsYouButton}
+      <nav className={onSwap && onDeck ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+        {session && kind && state ? (
           <>
+            <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
+              <TileKindIcon kind={kind} size={15} />
+              <span className="visually-hidden">{tileKindMeta(kind).label}</span>
+            </span>
             <span className="workbench-breadcrumb-parent" title={projectDetail}>{projectLabel}</span>
             <ChevronRight aria-hidden="true" size={12} />
             <span className="workbench-breadcrumb-current">
-              <SessionStatusGlyph kind={state.kind} label={state.label} size={13} />
               <span className="workbench-session-title">{session.title}</span>
+              <SessionStatusGlyph kind={state.kind} label={state.label} size={13} />
             </span>
           </>
         ) : activeSurface === "sessions" && historySelection ? (
@@ -132,6 +135,11 @@ export function WorkbenchHeader({
             <span className="workbench-divider" aria-hidden="true" />
           </>
         )}
+        {onDeck && onBrowseFiles && !openFiles && (
+          <button type="button" aria-label="Browse files" title="Browse files" onClick={onBrowseFiles}>
+            <FolderOpen size={15} /> Files
+          </button>
+        )}
         {onDeck && (onSplit || onSwap) && (
           <button
             type="button"
@@ -144,32 +152,6 @@ export function WorkbenchHeader({
             <span>{onSwap ? "Swap" : "Split"}</span>
           </button>
         )}
-        {needsYouCount > 0 && (
-          <button
-            ref={needsYouTriggerRef}
-            type="button"
-            className="workbench-needs-you"
-            aria-label={`Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}`}
-            aria-expanded={needsYouOpen}
-            aria-haspopup="dialog"
-            title={`Needs you (${key("J")})`}
-            onClick={onToggleNeedsYou}
-          >
-            <AlfredSignalGlyph />
-            <span>{needsYouCount} {needsYouCount === 1 ? "needs" : "need"} you</span>
-          </button>
-        )}
-        <button
-          ref={commandPaletteTriggerRef}
-          type="button"
-          className="workbench-control"
-          aria-label="Open command palette"
-          title={`Search (${key("K")})`}
-          onClick={onOpenCommandPalette}
-        >
-          <Search aria-hidden="true" size={13} />
-          <kbd>{key("K")}</kbd>
-        </button>
       </div>
     </header>
   );

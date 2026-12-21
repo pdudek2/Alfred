@@ -2,28 +2,9 @@
   position: relative;
   z-index: 3;
   min-width: 0;
-  height: 34px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-terminal);
+  height: 0;
 }
-.new-session-rest {
-  height: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 16px;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font: 400 12px/16px var(--sans);
-  text-align: left;
-  cursor: pointer;
-}
-.new-session-dock[data-expanded="true"] { border-top-color: transparent; }
-.new-session-rest strong { color: var(--text-secondary); font-weight: 500; }
-.new-session-rest:hover { color: var(--text-secondary); }
-.new-session-rest:focus-visible { outline-offset: -2px; }
-.new-session-rest kbd, .new-session-composer kbd { color: var(--text-muted); font: 400 12px/16px var(--sans); }
+.new-session-composer kbd { color: var(--text-muted); font: 400 12px/16px var(--sans); }
 
 .new-session-composer {
   position: absolute;

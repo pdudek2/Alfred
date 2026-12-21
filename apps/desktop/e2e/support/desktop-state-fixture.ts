@@ -20,6 +20,7 @@ export type DesktopStateFixtureOptions = {
   blockedStagedItem?: number;
   waitingStagedItem?: number;
   projectShell?: boolean;
+  extraProjects?: string[];
   restoredScratchSessions?: number;
   restoredSessions?: number;
   terminalScrollbackRetention?: DesktopStateFile["privacySettings"]["terminalScrollbackRetention"];
@@ -104,9 +105,14 @@ export async function createDesktopFixture(
       });
     }
 
+    const extraProjects = (options.extraProjects ?? []).map((label, index) => ({
+      id: `extra-${index}`, label, shortLabel: label.slice(0, 2), rootPath: path.join(root, `extra-${index}`),
+    }));
+    await Promise.all(extraProjects.map(project => mkdir(project.rootPath)));
     const workspaces = [
       { id: "A", label: "Fixture Alpha", shortLabel: "FA", rootPath: paths.workspaceA },
       { id: "B", label: "Fixture Beta", shortLabel: "FB", rootPath: paths.workspaceB },
+      ...extraProjects,
       ...(options.projectShell
         ? [
             { id: "C", label: "Fixture Gamma", shortLabel: "FG" },
@@ -254,7 +260,7 @@ export async function createDesktopFixture(
     }
 
     if (state.version !== DESKTOP_STATE_VERSION) throw new Error("Fixture state version drifted.");
-    const expectedWorkspaceCount = options.projectShell ? 7 : 2;
+    const expectedWorkspaceCount = (options.projectShell ? 7 : 2) + extraProjects.length;
     if (state.workspaces.length !== expectedWorkspaceCount) {
       throw new Error(`Fixture must contain ${expectedWorkspaceCount} workspaces.`);
     }

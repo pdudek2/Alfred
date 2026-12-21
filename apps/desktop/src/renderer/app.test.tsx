@@ -751,7 +751,7 @@ async function openNewPlan(user: ReturnType<typeof userEvent.setup>) {
 }
 
 // Deck, History and Settings live in the rail; Details is the side column.
-const SURFACE_BUTTONS = { Work: "Deck", History: "History", Details: "Details", Settings: "Settings" } as const;
+const SURFACE_BUTTONS = { Work: "Back to workspace", History: "History", Details: "Details", Settings: "Settings" } as const;
 
 function detailsOpen(): boolean {
   return screen.getByTestId("context-column").classList.contains("open");
@@ -764,6 +764,7 @@ function showDetailsTab(): void {
 }
 
 async function selectSurface(user: ReturnType<typeof userEvent.setup>, label: keyof typeof SURFACE_BUTTONS) {
+  if (label === "Work" && screen.getByTestId("workbench-shell").classList.contains("surface-work")) return;
   if (label === "Details") {
     // Tools starts open in the side column; Command I brings it back after you close it.
     if (!detailsOpen()) await user.keyboard("{Meta>}i{/Meta}");
@@ -790,7 +791,7 @@ function railSessions(projectLabel = "Alfred"): HTMLElement {
 function railRows(projectLabel = "Alfred"): string[] {
   return Array.from(railSessions(projectLabel).children).map((item) => {
     const title = item.querySelector(".session-tree-title")?.textContent ?? "";
-    const state = item.querySelector(".session-tree-state")?.className.match(/ status-([\w-]+)/)?.[1] ?? "";
+    const state = item.querySelector(".session-status-glyph")?.className.match(/ status-([\w-]+)/)?.[1] ?? "";
     return `${title}: ${state}`;
   });
 }
@@ -827,7 +828,8 @@ async function addScratchProject(user: ReturnType<typeof userEvent.setup>) {
 
 async function submitCommandPalette(user: ReturnType<typeof userEvent.setup>, query: string) {
   const search = screen.getByRole("textbox", { name: "Search commands" });
-  await user.type(search, query);
+  await user.click(search);
+  await user.paste(query);
   await pressCommandPaletteEnter(search);
 }
 
@@ -1647,7 +1649,7 @@ describe("App integration", () => {
 
     const rail = await screen.findByRole("navigation", { name: "Projects and Free Chats" });
     const project = within(rail).getByRole("button", { name: "Alfred project" });
-    expect(within(rail).getByRole("button", { name: "Deck" })).toHaveAttribute("aria-current", "page");
+    expect(within(rail).getByRole("button", { name: "Open command palette" })).toHaveTextContent("⌘K");
     expect(project).toHaveAttribute("aria-current", "location");
 
     await selectSurface(user, "History");
@@ -2579,7 +2581,7 @@ describe("App integration", () => {
     // The top bar carries the title, the agent and the menu; a running tile is only its terminal.
     expect(visibleTiles[0]?.querySelector("header")).toBeNull();
     expect(visibleTiles[0]?.querySelector(".session-strip")).toBeNull();
-    expect(workbenchHeader.querySelector(".session-meta")).toHaveTextContent(/^Codex/);
+    expect(breadcrumb.querySelector(".session-meta-kind")).toHaveTextContent("Codex");
   });
 
   it("uses the rail tree to change Focus sessions without replacing xterm", async () => {
@@ -8573,7 +8575,7 @@ showDetailsTab();
 
     expect(screen.queryByRole("region", { name: "Settings" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "History" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deck" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("workbench-shell")).toHaveClass("surface-work");
   });
 
   it("clears armed recovery state on confirmed Discard so Escape leaves History", async () => {
@@ -8842,8 +8844,7 @@ showDetailsTab();
       }],
       restoredSessions: [],
     });
-    fireEvent.keyDown(window, { key: "1", metaKey: true });
-    await selectSurface(user, "Work");
+    await user.keyboard("{Meta>}1{/Meta}");
     expect(await screen.findByRole("article", { name: /Replacement session/i })).toBeInTheDocument();
 
     await act(async () => pendingForget.resolve(result));
@@ -9411,7 +9412,7 @@ showDetailsTab();
     await waitFor(() => {
       expect(resolveStagedPlan).toHaveBeenCalledWith({ sessionIds: ["alfred-1"] });
     });
-    await selectSurface(user, "Work");
+    await user.keyboard("{Escape}");
     await openPlan(user);
     expect(screen.queryByRole("listitem", { name: /Draft Safe task/i })).not.toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Draft Risky task" })).toBeInTheDocument();
@@ -9649,7 +9650,7 @@ showDetailsTab();
 
     await user.click(screen.getByRole("button", { name: "Launch Safe task" }));
 
-    await selectSurface(user, "Work");
+    await user.keyboard("{Escape}");
     await openPlan(user);
     await waitFor(() => {
       expect(screen.getByRole("listitem", { name: /Draft Safe task/i })).toBeInTheDocument();
@@ -9879,7 +9880,10 @@ showDetailsTab();
     await user.click(screen.getByRole("button", { name: "Choose project" }));
     await user.click(screen.getByRole("menuitemradio", { name: "Beta" }));
     await user.click(screen.getByRole("radio", { name: new RegExp(`^${kind}`) }));
-    await user.type(screen.getByLabelText("First prompt"), "--prompt=keep this literal");
+    await user.click(screen.getByLabelText("First prompt"));
+    await user.paste("--prompt=keep this literal");
+    await user.click(screen.getByRole("button", { name: "New session" }));
+    expect(screen.getByLabelText("First prompt")).toHaveValue("--prompt=keep this literal");
     await user.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(createTerminal).toHaveBeenCalledWith(expect.objectContaining({
       agentKind, command: agentKind, workspaceId: "B", cwd: "/project-b", args: [...model, "--", "--prompt=keep this literal"],

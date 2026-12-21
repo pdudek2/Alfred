@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { SessionActivityInput } from "../shared/session-activity.js";
-import { isAgentConversationId, type TerminalAgentSignal } from "../shared/terminal-ipc.js";
+import { isAgentConversationId, MAX_AGENT_SIGNAL_DETAIL as MAX_DETAIL, type TerminalAgentSignal } from "../shared/terminal-ipc.js";
 import { typedPromptSource, WORKER_TOOL_DEFINITIONS } from "./worker-tools.js";
 
 /** Session model contract §3: how Alfred senses agent and shell state. */
@@ -25,7 +25,6 @@ const CLAUDE_HOOK_EVENTS = [...HOOK_EVENTS, "SessionStart"] as const;
 const KNOWN_SHELLS = new Set(["zsh", "bash", "sh", "fish", "nu", "dash", "ksh", "tcsh", "csh"]);
 const MAX_HOOK_MESSAGE_BYTES = 1_000_000;
 const MAX_OSC_CARRY = 16_384;
-const MAX_DETAIL = 240;
 const MAX_ANSWER = 20_000;
 /** Long enough for wait_for_worker's two minutes; Claude reads it from the environment, Codex from its server entry. */
 const MCP_TOOL_TIMEOUT_SECONDS = 150;

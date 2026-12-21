@@ -50,7 +50,7 @@ function isLiveShellSelector(selector: string): boolean {
   return [
     ".agent-space-shell", ".desktop-frame", ".mission-bar", ".desktop-alert-stack",
     ".workspace-title", ".workspace-popover", ".workspace-rename-form", ".workspace-mission-form",
-    ".workspace-layout", ".project-navigator", ".project-", ".free-chat-",
+    ".workspace-layout", ".navigator-", ".project-navigator", ".project-", ".free-chat-",
     ".alfred-mark", ".workbench-", ".work-surface-", ".chrome-menu", ".prepare-work-popover",
     ".desktop-save-", ".shell-action-", ".recovery-",
     ".terminal-", ".tile-", ".tool-dot", ".session-status-", ".session-rename-form", ".session-strip", ".session-meta",
@@ -273,7 +273,8 @@ describe("renderer CSS contracts", () => {
       "--surface-canvas": "#060607",
       "--surface-panel": "#0E0E10",
       "--surface-raised": "#151518",
-      "--surface-chrome": "#0C0C0E",
+      "--surface-chrome": "#131315",
+      "--surface-active-pane": "#2A2A2E",
       "--surface-control": "#151518",
       "--surface-control-hover": "#1C1C20",
       "--text-primary": "#F0F0F2",
@@ -305,7 +306,8 @@ describe("renderer CSS contracts", () => {
       ".project-navigator-header",
       ".project-row-button",
       ".project-session",
-      ".project-navigator-surfaces button",
+      ".navigator-footer > button",
+      ".navigator-actions button",
       ".workbench-breadcrumb-parent",
       ".workbench-session-title",
       ".workbench-actions button",
@@ -319,7 +321,7 @@ describe("renderer CSS contracts", () => {
       expect(bodies.some(({ body }) => body.includes("var(--sans)")), selector).toBe(true);
     }
 
-    expect(topLevelExactRuleBodies(".workbench-actions kbd").at(-1)).toContain("var(--sans)");
+    expect(topLevelExactRuleBodies(".navigator-actions kbd").at(-1)).toContain("var(--sans)");
   });
 
   it("keeps all product typography on the shared sans token", () => {
@@ -339,7 +341,7 @@ describe("renderer CSS contracts", () => {
     for (const selector of [
       ".xterm-host",
       ".plan-line__sub code",
-      ".workbench-actions kbd",
+      ".navigator-actions kbd",
       ".sessions-run-details dd.technical",
     ]) {
       const bodies = allRulesIn(productStyles).filter(({ selectors }) => selectors.includes(selector));
@@ -388,8 +390,8 @@ describe("renderer CSS contracts", () => {
       ),
     )).toBe(true);
     expect(literalColorUses.map(({ selectors }) => selectors)).toEqual([
-      ['html[data-alfred-window-material="native"] .mission-bar'],
-      ['html[data-alfred-window-material="native"] .project-navigator'],
+      ['html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .mission-bar'],
+      ['html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .project-navigator'],
     ]);
   });
 
@@ -410,7 +412,6 @@ describe("renderer CSS contracts", () => {
     expect(gradients.map(({ selectors }) => selectors)).toEqual([]);
     expect(materialShadows.map(({ selectors }) => selectors)).toEqual(expect.arrayContaining([
       [".chrome-menu-popover"],
-      ['html[data-alfred-window-material="native"] .mission-bar'],
       [".terminal-tile:focus-visible"],
       [".session-meta-menu .chrome-menu-popover"],
       [".session-rename-form input"],
@@ -422,13 +423,14 @@ describe("renderer CSS contracts", () => {
       [".workspace-rename-form input", ".workspace-mission-form textarea"],
       [".workspace-rename-form input:focus-visible", ".workspace-mission-form textarea:focus-visible"],
     ]));
-    expect(materialShadows).toHaveLength(10);
+    expect(materialShadows).toHaveLength(9);
     expect(oversizedRadii).toEqual([]);
     expect(signalUses.every(({ selectors }) =>
       selectors.every((selector) =>
         selector.includes("attention")
         || selector.includes("waiting")
-        || selector.includes("needs-you"),
+        || selector.includes("needs-you")
+        || selector === ".navigator-count",
       ),
     )).toBe(true);
   });
@@ -446,7 +448,7 @@ describe("renderer CSS contracts", () => {
     const workspaceButton = singleTopLevelRuleBodyIn(styles, ".project-row-button");
 
     expect(workspaceButton.match(/font:/g)).toHaveLength(1);
-    expect(workspaceButton).toContain("font: 400 13px/18px var(--sans)");
+    expect(workspaceButton).toContain("font: 500 13.5px/18px var(--sans)");
   });
 
   it("drops proven orphan compatibility families", () => {
@@ -612,7 +614,7 @@ describe("renderer CSS contracts", () => {
     expect(tokenDefinitionCount("--text-muted")).toBe(1);
     expect(tokenDefinitionCount("--text-faint")).toBe(1);
 
-    expect(rootToken("--surface-chrome")).toBe("#0C0C0E");
+    expect(rootToken("--surface-chrome")).toBe("#131315");
     expect(rootToken("--surface-control")).toBe("#151518");
     expect(rootToken("--surface-control-hover")).toBe("#1C1C20");
     expect(styles).not.toMatch(/--flat-/);
@@ -933,18 +935,17 @@ describe("renderer CSS contracts", () => {
     expect(navSectionHeader).not.toContain("text-transform");
     expect(navRow).toContain("background: transparent");
     expectCanonicalBase(".project-row-button", [
-      "height: 30px",
-      "border-radius: 8px",
+      "height: 34px",
+      "border-radius: 6px",
       "gap: 8px",
     ]);
     expectCanonicalBase(".project-session", [
       "border-radius: 8px",
       "padding: 6px 10px",
     ]);
-    expect(projectRow).toContain("grid-template-columns: minmax(0, 1fr) auto");
-    expect(navRow).toContain("color: var(--text-secondary)");
-    expect(navRow).toContain("font: 400 13px/18px var(--sans)");
-    expect(calmRow).toContain("color: var(--text-muted)");
+    expect(projectRow).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(navRow).toContain("color: var(--text-primary)");
+    expect(calmRow).toContain("color: var(--text-secondary)");
     expect(navRowTitle).toContain("text-overflow: ellipsis");
     expect(navRowTitle).toContain("white-space: nowrap");
     expect(activeWorkspace).toContain("color: var(--text-primary)");

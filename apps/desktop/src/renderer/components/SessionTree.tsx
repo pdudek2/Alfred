@@ -1,6 +1,6 @@
 import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { activitySentence, pendingApproval, waitingSentence } from "../../shared/activity-presentation";
+import { activitySentence, approvalLabel, pendingApproval, waitingSentence } from "../../shared/activity-presentation";
 import { pendingRuntimeBlocker } from "../../shared/session-activity";
 import type { SessionTile } from "../session-state";
 import { SESSION_STATE_LABELS, sessionState, type SessionDisplayStatus, type SessionStateKind } from "../session-status";
@@ -37,6 +37,8 @@ const PEEK_LINGER_MS = 100;
 
 type SessionTreeProps = {
   asleepCount: number;
+  besideSessionId?: string | undefined;
+  projectActive?: boolean;
   collapsedParentIds: ReadonlySet<string>;
   focusSessionId: string | null;
   now: number;
@@ -84,6 +86,8 @@ function hasShownParent(session: SessionTile, byId: ReadonlyMap<string, TreeNode
 
 export function SessionTree({
   asleepCount,
+  besideSessionId,
+  projectActive = true,
   collapsedParentIds,
   focusSessionId,
   now,
@@ -125,7 +129,7 @@ export function SessionTree({
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   const peekNode = peek ? findNode(roots, peek.sessionId) : undefined;
   const peekControl: PeekControl = { peekId, openPeekSessionId: peekNode ? peek!.sessionId : null, showPeek, hidePeek };
-  const rowProps = { focusSessionId, now, peekControl, pinnedSessionId, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
+  const rowProps = { focusSessionId, besideSessionId, projectActive, now, peekControl, pinnedSessionId, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
   if (roots.length === 0 && asleepCount === 0) return null;
   return (
     <div className="session-tree">
@@ -171,6 +175,8 @@ function findNode(nodes: readonly TreeNode[], sessionId: string): TreeNode | und
 function TreeItem({
   node,
   parentTitle,
+  besideSessionId,
+  projectActive,
   focusSessionId,
   now,
   peekControl,
@@ -183,6 +189,8 @@ function TreeItem({
 }: {
   node: TreeNode;
   parentTitle?: string;
+  besideSessionId: string | undefined;
+  projectActive: boolean;
   focusSessionId: string | null;
   now: number;
   peekControl: PeekControl;
@@ -200,14 +208,16 @@ function TreeItem({
   const collapsed = workers.length > 0 && collapsedParentIds.has(session.id);
   const focused = session.id === focusSessionId;
   const kind = sessionTileKind(session);
-  const canPin = !focused && session.id !== pinnedSessionId;
-  const canAddWorker = parentTitle === undefined && (kind === "claude" || kind === "codex" || kind === "deepseek");
+  const canPin = projectActive && !besideSessionId && !focused && session.id !== pinnedSessionId;
+  const canAddWorker = projectActive && parentTitle === undefined && (kind === "claude" || kind === "codex" || kind === "deepseek");
   const agent = kind === "claude" || kind === "codex" || kind === "deepseek";
   const preview = agent || PREVIEW_KINDS.has(status.kind) ? sessionPreviewLine(session, status) : null;
   const changes = agent && !ACTIVITY_FIRST_KINDS.has(status.kind) ? session.changeStats : undefined;
   const lead = changes ? <ChangeCounts {...changes} pages={agentPages(session.changedFiles).length} /> : preview && <span className="session-tree-preview">{preview}</span>;
   const age = agent && lead ? sessionAgeLabel(session.lastActivityAt, now) : null;
   const meta = collapsed ? <WorkerCounts workers={workers} /> : lead && <>{lead}{age && <span className="session-tree-age">{age}</span>}</>;
+  const approval = status.kind === "needs-you" && status.reason === "approval" ? pendingApproval(session.activityEvents) : undefined;
+  const hint = approval ? approvalLabel(approval) : status.kind === "failed" ? "Failed" : null;
   const peeking = peekControl.openPeekSessionId === session.id;
   const describedBy = [meta ? metaId : null, parentTitle === undefined ? null : parentId, peeking ? peekControl.peekId : null]
     .filter(Boolean).join(" ");
@@ -216,12 +226,12 @@ function TreeItem({
   // The title makes room for the row's actions on hover instead of running under them.
   const actionsWidth = (workers.length > 0 ? ICON_ACTION_WIDTH : 0) + (canPin ? PIN_ACTION_WIDTH : 0)
     + (canAddWorker ? ICON_ACTION_WIDTH : 0) + Math.max(0, actions - 1) * ACTION_GAP;
-  const childProps = { focusSessionId, now, peekControl, pinnedSessionId, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
+  const childProps = { focusSessionId, besideSessionId, projectActive, now, peekControl, pinnedSessionId, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
 
   return (
     <li className={`session-tree-item${parentTitle === undefined ? "" : " is-worker"}`}>
       <div
-        className={`session-tree-entry${focused ? " is-focused" : ""}`}
+        className={`session-tree-entry${focused ? " is-focused" : session.id === besideSessionId ? " is-beside" : ""}`}
         style={{ "--tree-actions": `${actionsWidth}px` } as CSSProperties}
         onMouseEnter={(event) => peekControl.showPeek(session.id, event.currentTarget, "after-delay")}
         onMouseLeave={() => peekControl.hidePeek("after-delay")}
@@ -244,8 +254,9 @@ function TreeItem({
         >
           <span className={`session-tree-kind kind-${kind}`} aria-hidden="true"><TileKindIcon kind={kind} size={14} /></span>
           <span className="session-tree-title" id={titleId}>{session.title}</span>
-          <SessionStatusGlyph kind={status.kind} label={status.label} className="session-tree-state" />
-          {meta && <span className="session-tree-meta" id={metaId}>{meta}</span>}
+          {hint && <span className={`session-tree-hint status-${status.kind}`} aria-hidden="true" title={preview ?? hint}>{hint}</span>}
+          <SessionStatusGlyph kind={status.kind} label={status.label} className={hint ? "visually-hidden" : "session-tree-state"} />
+          {meta && <span className={`session-tree-meta${collapsed ? "" : " visually-hidden"}`} id={metaId}>{meta}</span>}
           {parentTitle !== undefined && <span className="visually-hidden" id={parentId}>{`Worker of ${parentTitle}`}</span>}
         </button>
         {/* Siblings of the row, not inside it: a button cannot hold another. They take the glyph's place on hover. */}

@@ -30,15 +30,10 @@ const baseProps = {
   projectDetail: "…/project · main",
   projectLabel: "Alfred",
   selectedSession: liveA,
-  shortcutModifier: "Cmd",
-  onOpenCommandPalette: vi.fn(),
   onTogglePreview: vi.fn(),
   openFiles: null,
   filesOpen: false,
   onToggleFiles: vi.fn(),
-  needsYouCount: 0,
-  needsYouOpen: false,
-  onToggleNeedsYou: vi.fn(),
 } satisfies Omit<WorkbenchHeaderProps, "now">;
 
 function renderHeader(overrides: Partial<WorkbenchHeaderProps> = {}) {
@@ -127,29 +122,13 @@ describe("WorkbenchHeader", () => {
     expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
   });
 
-  it("exposes search and leaves New session to the deck and Details to the side column", () => {
-    renderHeader();
-    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "New" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open command palette" })).toHaveTextContent("⌘K");
-  });
-
-  it("hides the Needs you count at zero and toggles the popover from it", async () => {
-    const user = userEvent.setup();
-    const onToggleNeedsYou = vi.fn();
-    const { rerender } = renderHeader({ needsYouCount: 0, onToggleNeedsYou });
-    expect(screen.queryByRole("button", { name: /^Needs you/ })).not.toBeInTheDocument();
-
-    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} needsYouCount={1} onToggleNeedsYou={onToggleNeedsYou} />);
-    const single = screen.getByRole("button", { name: "Needs you, 1 session" });
-    expect(single).toHaveTextContent("1 needs you");
-    expect(single).toHaveAttribute("aria-expanded", "false");
-
-    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} needsYouCount={3} needsYouOpen onToggleNeedsYou={onToggleNeedsYou} />);
-    const trigger = screen.getByRole("button", { name: "Needs you, 3 sessions" });
-    expect(trigger).toHaveTextContent("3 need you");
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await user.click(trigger);
-    expect(onToggleNeedsYou).toHaveBeenCalledOnce();
+  it("keeps file access available when the sidebar is hidden", async () => {
+    const onBrowseFiles = vi.fn();
+    const onShowSidebar = vi.fn();
+    renderHeader({ onBrowseFiles, onShowSidebar });
+    await userEvent.click(screen.getByRole("button", { name: "Browse files" }));
+    expect(onBrowseFiles).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(onShowSidebar).toHaveBeenCalledOnce();
   });
 });

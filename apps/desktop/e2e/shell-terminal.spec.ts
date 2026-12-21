@@ -206,7 +206,7 @@ test("proves the adaptive shell and preserves the first real xterm", async ({ ha
 
   await page.keyboard.press("Escape");
   await expect(privacyDialog).toHaveCount(0);
-  await expect(surfaceButton(page, "Work")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("workbench-shell")).toHaveClass(/surface-work/);
   await expect(page.getByTestId("desk-runtime-surface")).toBeVisible();
   identityTransitions["Privacy→Work"] = await isSameConnectedNode(firstScreenHandle, firstScreen);
   expect(identityTransitions["Privacy→Work"]).toBe(true);

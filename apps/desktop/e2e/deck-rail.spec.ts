@@ -57,7 +57,8 @@ test("the rail shows one state glyph per project and folds rootless projects int
     await expect(sandboxes.locator(".project-row-state")).toHaveCount(0);
     await expect(rail.getByRole("button", { name: "Fixture Gamma project" })).toHaveCount(0);
     await expect(rail.locator(".project-session[data-session-id^='manual-']")).toHaveCount(0);
-    await expect(rail.locator("kbd")).toHaveCount(0);
+    await expect(rail.locator(".project-navigator-scroll kbd")).toHaveCount(0);
+    await expect(rail.getByRole("button", { name: "New session" }).locator("kbd")).toBeVisible();
 
     await page.mouse.move(neutralScreenshotPointer.x, neutralScreenshotPointer.y);
     await page.screenshot({ path: testInfo.outputPath("deck-rail-1440x900.png") });

@@ -91,7 +91,7 @@ test("proves the project-first shell without replacing xterm", async ({ harness 
   await expect(activeSessionGroup.getByRole("button", { name: "Restored scratch fixture 1" })).toHaveCount(0);
   await expect(freeChats.getByRole("button", { name: "Restored scratch fixture 1" })).toHaveCount(0);
   await expect((await listMainProcessTerminals(page)).restoredSessions).toHaveLength(1);
-  await expect(navigator.getByRole("button", { name: "Deck", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("workbench-shell")).toHaveClass(/surface-work/);
   await expect(header.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Fixture Alpha");
   // Free Chats in Beta's scope put no state glyph on the Beta row.
   await expect(navigator.getByRole("button", { name: "Fixture Beta project" }).locator(".project-row-state")).toHaveCount(0);

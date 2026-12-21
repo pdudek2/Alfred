@@ -1593,10 +1593,11 @@ function ManualTerminalTile({
         <header className="terminal-pane-head">
           <button type="button" className="pane-label" onClick={onSelectSession}
             aria-pressed={selected} title={locationTitle}>
-            <SessionStatusGlyph kind={displayStatus.kind} label={displayStatus.label} />
-            <span>{pane.project}</span>
-            <span aria-hidden="true">/</span>
+            <span className={`pane-kind kind-${kind}`} title={kindMeta.label}><TileKindIcon kind={kind} size={15} /></span>
+            <span className="pane-project">{pane.project}</span>
+            <span aria-hidden="true">›</span>
             <strong>{title}</strong>
+            {workspaceGitBranch && <span className="pane-branch">{workTree?.branch ?? workspaceGitBranch}</span>}
           </button>
           <button type="button" className="pane-remove" onClick={pane.remove}
             title="Remove from split and keep running" aria-label={`Remove ${pane.project} / ${title} from split`}>
@@ -1674,7 +1675,6 @@ function ManualTerminalTile({
             </form>
           ) : (
             <>
-              <span className={`session-meta-kind kind-${kind}`} title={kindMeta.label}><TileKindIcon kind={kind} size={14} /><span className="visually-hidden">{kindMeta.label}</span></span>
               {locationLabel && (
                 <span className="session-location-value" title={locationTitle}>{locationLabel}</span>
               )}

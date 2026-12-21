@@ -18,13 +18,8 @@ it("autofocuses the prompt and restores the opener on Escape", async () => {
   expect(props.onClose).toHaveBeenCalledOnce();
   expect(opener).toHaveFocus(); opener.remove();
 });
-it("rests as one line that expands on click and leaves Escape in the terminal to the terminal", async () => {
-  const onExpand = vi.fn();
-  const { props, rerender } = setup({ expanded: false, onExpand });
-  expect(screen.queryByRole("form")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "New session" }));
-  expect(onExpand).toHaveBeenCalledOnce();
-  rerender(<NewSessionComposer {...props} expanded autoFocus={false} />);
+it("leaves Escape in the terminal when the empty deck opens the form", () => {
+  const { props } = setup({ autoFocus: false });
   expect(screen.getByLabelText("First prompt")).not.toHaveFocus();
   const terminal = document.createElement("textarea"); document.body.append(terminal); terminal.focus();
   fireEvent.keyDown(terminal, { key: "Escape" });

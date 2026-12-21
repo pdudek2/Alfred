@@ -616,7 +616,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
   }, nestedCwd);
   await page.getByRole("button", { name: "Fixture Beta project", exact: true }).click();
   await page.getByRole("button", { name: "Fixture Alpha project", exact: true }).click();
-  // Leave the nested agent busy with reported progress, so its tree row's second line is masked too.
+  // The compact row keeps activity in its accessible description.
   await treeRow(page, "nested-location").click();
   const busyTile = page.locator('[data-testid="terminal-tile"][data-session-id="nested-location"]');
   await expect(busyTile).not.toHaveAttribute("aria-hidden", "true");
@@ -625,7 +625,8 @@ test("captures deterministic CSS ownership evidence across core states and overl
   await busyInput.press("Enter");
   await expect(busyTile.getByTestId("xterm-host")).toContainText("Build complete");
   await expect(page.getByTestId("workbench-header").locator(".session-location-value")).toBeVisible();
-  await expect(page.locator(".session-tree-meta").first()).toBeVisible();
+  await expect(treeRow(page, "nested-location").locator(".session-tree-meta")).toBeAttached();
+  await expect(treeRow(page, "nested-location").locator(".session-tree-title")).toBeVisible();
   await expect(page.getByRole("group", { name: "Free Chats" }).locator(".project-session-title")).toBeVisible();
   await recordPrivacyMaskCoverage();
   await page.screenshot({ path: join(evidenceDir, "nested-location.png"), style: privacySafeScreenshotStyle });

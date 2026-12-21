@@ -18,11 +18,15 @@ test("keeps the session's agent, age and menu beside its title at wide and narro
       await expect(header.getByRole("button", { name: /^More actions for / })).toBeVisible();
       await expect.poll(() => header.evaluate((node) => {
         const parent = node.querySelector<HTMLElement>(".workbench-breadcrumb-parent")!;
+        const agent = node.querySelector(".session-meta-kind")!.getBoundingClientRect();
+        const title = node.querySelector(".workbench-session-title")!.getBoundingClientRect();
         const breadcrumb = node.querySelector(".workbench-breadcrumb")!.getBoundingClientRect();
         const meta = node.querySelector(".session-meta")!.getBoundingClientRect();
         const actions = node.querySelector(".workbench-actions")!.getBoundingClientRect();
         // The project name is never cut, and the details sit between the title and the actions without touching.
         return parent.scrollWidth <= parent.clientWidth
+          && agent.right <= parent.getBoundingClientRect().left
+          && parent.getBoundingClientRect().right <= title.left
           && node.scrollWidth <= node.clientWidth
           && meta.left >= breadcrumb.right
           && meta.right <= actions.left;

@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ListFilter, Pencil, Search, X } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -198,6 +198,9 @@ export function App() {
   const [workspaceHydrationRetryIndex, setWorkspaceHydrationRetryIndex] = useState<number>(0);
   // Until the saved sessions are in, a new session could take one of their ids, and loading them would replace it.
   const workspacesReady = workspaceHydrationStatus.status === "ready";
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [solid, setSolid] = useState(false);
+  const [pinnedProjects, setPinnedProjects] = useState<ReadonlySet<string>>(() => new Set());
   const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   // null until the user drags the panel: then it sizes itself in styles.css.
   const [pageWidth, setPageWidth] = useState<number | null>(null);
@@ -261,6 +264,10 @@ export function App() {
     setNeedsYouOpen(false);
     setActiveSurface("work");
   }, [activeWorkspaceId, workspacesReady]);
+  const showNewSession = useCallback(() => {
+    if (!newSessionOpen || activeSurface !== "work") openNewSession();
+    else document.querySelector<HTMLElement>(".new-session-composer :is(textarea, input:checked)")?.focus();
+  }, [activeSurface, newSessionOpen, openNewSession]);
   const openNewWorker = useCallback((parentSessionId: string) => {
     openNewSession();
     setNewSessionParentId(parentSessionId);
@@ -2332,14 +2339,13 @@ export function App() {
 
       if (primary && event.key.toLowerCase() === "n") {
         event.preventDefault();
-        if (!newSessionOpen) openNewSession();
-        else document.querySelector<HTMLElement>(".new-session-composer :is(textarea, input:checked)")?.focus();
+        showNewSession();
         return;
       }
 
       if (primary && /^[1-9]$/.test(event.key)) {
         const index = Number.parseInt(event.key, 10) - 1;
-        const workspace = railOrder(workspaces)[index];
+        const workspace = railOrder(workspaces, pinnedProjects)[index];
         if (workspace) {
           event.preventDefault();
           handleSelectWorkspaceFromRail(workspace.id);
@@ -2430,8 +2436,7 @@ export function App() {
     activeSurface,
     commandPaletteOpen,
     handleAddManualSession,
-    openNewSession,
-    newSessionOpen,
+    showNewSession,
     handleCloseSelectedSession,
     handleCloseCommandPalette,
     handleFocusSessionByDelta,
@@ -2442,6 +2447,7 @@ export function App() {
     handleFilterFiles,
     handleToggleContextDrawer,
     handleToggleDrawer,
+    pinnedProjects,
     workspaceMenuOpen,
     workspaces,
   ]);
@@ -2639,6 +2645,15 @@ export function App() {
     />
   ) : null;
 
+  const needsYouButton = (
+    <button type="button" className="needs-you-trigger" ref={needsYouTriggerRef} aria-expanded={needsYouOpen} aria-haspopup="dialog"
+      aria-label={needsYouCount ? `Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}` : "Needs you"}
+      onClick={handleToggleNeedsYou} title={shortcutModifier === "Cmd" ? "Needs you (⌘J)" : "Needs you (Ctrl J)"}>
+      <ListFilter size={16} /> Needs you
+      {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : <kbd>{shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}</kbd>}
+    </button>
+  );
+
   return (
     <main
       className="agent-space-shell"
@@ -2675,12 +2690,36 @@ export function App() {
         {sessionStatusAnnouncement}
       </div>
       <section
+        data-solid={solid || undefined}
+        data-sidebar-hidden={sidebarHidden || undefined}
         className={`desktop-frame ${shortcutModifier === "Cmd" ? "mac-frame" : ""}`}
         style={{ "--rail-width": `${railWidth}px`, ...(pageWidth === null ? {} : { "--page-width": `${pageWidth}px` }), "--drawer-height": `${drawerHeight}px` } as CSSProperties}
         aria-label="Alfred Agent Space desktop shell"
       >
         <ProjectNavigator
           activeSessionId={activeFocusSessionId}
+          besideSessionId={split?.find(session => session.id !== activeFocusSessionId)?.id}
+          onHideSidebar={() => setSidebarHidden(true)}
+          pinnedProjects={pinnedProjects}
+          onToggleProjectPin={id => setPinnedProjects(current => {
+            const next = new Set(current);
+            if (!next.delete(id)) next.add(id);
+            return next;
+          })}
+          actions={(
+            <div className="navigator-actions">
+              <button type="button" ref={commandPaletteTriggerRef} aria-label="Open command palette" onClick={handleOpenCommandPalette}>
+                <Search size={16} /> Search &amp; actions <kbd>{shortcutModifier === "Cmd" ? "⌘K" : "Ctrl K"}</kbd>
+              </button>
+              {workspacesReady && (
+                <button type="button" aria-label="New session" aria-expanded={composerExpanded && activeSurface === "work"}
+                  ref={newSessionRestRef} onClick={showNewSession}>
+                  <Pencil size={15} /> New session <kbd>{shortcutModifier === "Cmd" ? "⌘N" : "Ctrl N"}</kbd>
+                </button>
+              )}
+              {!sidebarHidden && needsYouButton}
+            </div>
+          )}
           asleepCount={activeSavedSessionCount}
           activeSurface={activeSurface}
           activeWorkspaceId={activeWorkspace.id}
@@ -2735,18 +2774,21 @@ export function App() {
           onOpenAsleep={handleOpenSavedSessions}
           onOpenSettings={() => handleSelectPrimarySurface("settings")}
           onPinSession={handlePinSession}
-          onSelectSessionInWorkspace={handleSelectSessionInWorkspace}
+          onSelectSessionInWorkspace={(workspaceId, id) => {
+            const pane = split?.find(session => session.id === id);
+            if (pane) focusPane(pane);
+            else handleSelectSessionInWorkspace(workspaceId, id);
+          }}
           onSelectSurface={handleSelectPrimarySurface}
           onSelectWorkspace={handleSelectWorkspaceFromRail}
         />
         <div className="mission-bar">
           <WorkbenchHeader
             activeSurface={activeSurface}
-            commandPaletteTriggerRef={commandPaletteTriggerRef}
+            onShowSidebar={sidebarHidden ? () => setSidebarHidden(false) : undefined}
+            needsYouButton={sidebarHidden && needsYouCount > 0 && needsYouButton}
+            onBrowseFiles={activeInspectedSession && !detailsVisible ? handleFilterFiles : undefined}
             historySelection={historySelection}
-            needsYouCount={needsYouCount}
-            needsYouOpen={needsYouOpen}
-            needsYouTriggerRef={needsYouTriggerRef}
             now={now}
             previewAvailable={previewVisible}
             previewOpen={previewInFront && !toolsOver}
@@ -2757,7 +2799,6 @@ export function App() {
             projectLabel={activeWorkspace.label}
             selectedSession={activeSelectedSession}
             sessionMetaRef={setSessionMetaSlot}
-            shortcutModifier={shortcutModifier}
             onSplit={canSplit && splitAnchor ? () => {
               setSplitSource(splitAnchor.id);
               setCommandQuery("");
@@ -2767,8 +2808,6 @@ export function App() {
               setSplitIds([split[1].id, split[0].id]);
               setTerminalFocusRequestKey(key => key + 1);
             } : undefined}
-            onOpenCommandPalette={handleOpenCommandPalette}
-            onToggleNeedsYou={handleToggleNeedsYou}
             onTogglePreview={handleTogglePreviewDock}
           />
         </div>
@@ -2939,8 +2978,6 @@ export function App() {
                     expanded={composerExpanded}
                     autoFocus={newSessionOpen}
                     restRef={newSessionRestRef}
-                    shortcutLabel={shortcutModifier === "Cmd" ? "⌘N" : "Ctrl N"}
-                    onExpand={() => openNewSession()}
                     projects={workspaces}
                     projectId={composerProjectId}
                     kind={composerKind}
@@ -2995,6 +3032,7 @@ export function App() {
             {activeSurface === "settings" && (
               <div className="surface-panel active">
                 <SettingsPage
+                  appearance={{ solid, setSolid }}
                   saveStatus={desktopSaveStatus}
                   settings={privacySettings}
                   onClearSavedTerminalData={handleClearSavedTerminalData}

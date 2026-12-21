@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "./support/electron-app";
-import { surfaceButton } from "./support/work-layout";
 
 test("Analytics reads the agent event log: cost per model, your replies and what agents ran", async ({ harness }) => {
   const { page, paths } = harness;
@@ -28,7 +27,8 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await mkdir(path.join(paths.userData, "agent-events"), { recursive: true });
   for (const [day, dayLines] of byDay) await writeFile(path.join(paths.userData, "agent-events", `${day}.jsonl`), dayLines.join("\n") + "\n");
 
-  await surfaceButton(page, "Analytics").click();
+  await page.getByRole("button", { name: "Views" }).click();
+  await page.getByRole("menuitem", { name: "Analytics", exact: true }).click();
   const analytics = page.getByRole("region", { name: "Analytics" });
   await expect(analytics.getByRole("heading", { name: "Analytics", level: 1 })).toBeFocused();
   const spend = analytics.getByRole("region", { name: "Spend" });

@@ -1,5 +1,5 @@
 import type { SessionActivityEvent } from "./session-activity.js";
-import type { TerminalExitReason } from "./terminal-ipc.js";
+import { MAX_AGENT_SIGNAL_DETAIL, type TerminalExitReason } from "./terminal-ipc.js";
 
 export type ActivityPresentationLayer = "raw" | "signal" | "work";
 
@@ -188,6 +188,18 @@ export function activitySentence(event: SessionActivityEvent): string {
 /** The prompt a waiting session asked, whatever activity was recorded after it. */
 export function pendingApproval(events: SessionActivityEvent[] | undefined): SessionActivityEvent | undefined {
   return events?.slice().reverse().find((event) => event.kind === "approval");
+}
+
+export function approvalLabel(event: SessionActivityEvent): string {
+  const prompt = event.payload?.type === "approval" ? event.payload.prompt : event.detail;
+  const ask = readApproval(prompt);
+  if ("question" in ask) return ask.question.endsWith("?") ? "Question" : "Approval";
+  if (ask.verb === "edit" || ask.verb === "write") return "Edit file?";
+  if (ask.verb !== "run") return "Approval";
+  if (prompt.length >= MAX_AGENT_SIGNAL_DETAIL || /(?:\.\.\.|…)\s*$/.test(prompt)) return "Run command?";
+  const singleCommand = !/[\n\r;&|<>$`]/.test(prompt);
+  const tests = /^(?:(?:npm|yarn|pnpm)(?: --filter \S+)? (?:run )?test|(?:pnpm (?:--filter \S+ )?(?:exec )?|npx )?(?:vitest|jest)|pytest|cargo test|go test)(?:\s|$)/;
+  return singleCommand && tests.test(ask.object) ? "Run tests?" : "Run command?";
 }
 
 /** Why a session waits, as Needs you and the session strip say it: "Wants to edit session-status.ts", or "Claude wants to …". */

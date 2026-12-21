@@ -9,9 +9,9 @@ export async function settleTerminalTileAnimations(page: Page): Promise<void> {
   })).toBe(true);
 }
 
-/** Deck, History and Settings live in the rail. */
-export function surfaceButton(page: Page, surface: "Work" | "History" | "Analytics" | "Settings"): Locator {
-  const name = surface === "Work" ? "Deck" : surface;
+/** The rail provides a return action when a global view is open. */
+export function surfaceButton(page: Page, surface: "Work" | "History" | "Settings"): Locator {
+  const name = surface === "Work" ? "Back to workspace" : surface;
   return page.getByTestId("project-navigator").getByRole("button", { name, exact: true });
 }
 
@@ -45,14 +45,12 @@ export async function showDetailsTab(page: Page): Promise<void> {
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
-/** Opens the New session composer under the terminal, from the deck; an empty deck already shows it. */
+/** New session becomes available after workspace hydration, from every view. */
 export async function openNewSession(page: Page): Promise<Locator> {
   const composer = page.getByRole("form", { name: "New session", exact: true });
-  const rest = page.getByRole("button", { name: "New session", exact: true });
-  if (!(await composer.isVisible()) && !(await rest.isVisible())) await surfaceButton(page, "Work").click();
-  // While the deck loads neither shows yet, and an empty deck expands the composer instead of drawing the line.
-  await expect(composer.or(rest).first()).toBeVisible();
-  if (!(await composer.isVisible())) await rest.click();
+  const trigger = page.getByRole("button", { name: "New session", exact: true });
+  await expect(trigger).toBeVisible();
+  if (!(await composer.isVisible())) await trigger.click();
   await expect(composer).toBeVisible();
   return composer;
 }

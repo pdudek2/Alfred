@@ -182,6 +182,8 @@ export type TerminalExitEvent = {
 
 export type TerminalExitReason = "folder-access";
 
+export const MAX_AGENT_SIGNAL_DETAIL = 240;
+
 /** What an agent or shell reports about itself; see the session model contract §3. */
 export type TerminalAgentSignal = {
   state: "working" | "needs-you" | "your-turn";

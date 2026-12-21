@@ -6,13 +6,15 @@
   --surface-canvas: #060607;
   --surface-panel: #0E0E10;
   --surface-raised: #151518;
-  --surface-chrome: #0C0C0E;
+  --surface-chrome: #131315;
+  --surface-active-pane: #2A2A2E;
   --surface-control: #151518;
   --surface-control-hover: #1C1C20;
 
   --text-primary: #F0F0F2;
   --text-secondary: #CACACF;
   --text-muted: #96969E;
+  --icon-muted: #ACACB3;
   --text-faint: #8A8A93;
 
   --border: rgba(255, 255, 255, 0.05);
@@ -580,62 +582,102 @@ button {
   user-select: none;
 }
 
+.desktop-frame[data-sidebar-hidden] {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.desktop-frame[data-sidebar-hidden] .project-navigator { display: none; }
+.mac-frame[data-sidebar-hidden] .workbench-header { padding-left: 98px; }
+
 .project-navigator-titlebar {
   flex: 0 0 52px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   -webkit-app-region: drag;
 }
 
-/* Only macOS draws its window buttons inside the rail; elsewhere the strip is just top padding. */
-.desktop-frame:not(.mac-frame) .project-navigator-titlebar {
-  flex-basis: 10px;
-}
-
-.project-navigator-surfaces {
-  flex: none;
-  display: flex;
-  flex-direction: column;
+.navigator-actions,
+.navigator-footer .chrome-menu-popover {
+  display: grid;
   gap: 1px;
-  padding: 0 8px 10px;
 }
 
-.project-navigator-surfaces button,
-.project-navigator-settings {
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  padding: 0 10px;
-  background: transparent;
-  color: var(--text-muted);
+.navigator-actions { padding: 0 10px 6px; }
+
+.navigator-footer {
   display: flex;
+  flex: none;
   align-items: center;
+  gap: 4px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.navigator-footer > button:last-child { margin-left: auto; }
+
+.show-sidebar,
+.workbench-header .needs-you-trigger,
+.project-navigator-titlebar button,
+.navigator-actions button,
+.navigator-footer > button,
+.navigator-footer .chrome-menu-trigger,
+.navigator-footer .chrome-menu-popover button {
+  min-width: 0;
+  width: auto;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font: 400 13px/18px var(--sans);
-  text-align: left;
+  color: var(--text-secondary);
+  white-space: nowrap;
   cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 
-.project-navigator-surfaces button:hover,
-.project-navigator-settings:hover {
-  background: var(--surface-control-hover);
+.project-navigator-titlebar button,
+.show-sidebar { color: var(--text-muted); padding: 0 7px; }
+.project-navigator-titlebar .workspace-back { font-size: 12px; }
+.navigator-actions button { gap: 11px; height: 33px; font-size: 13.5px; }
+:is(.navigator-actions, .navigator-footer) svg { color: var(--icon-muted); stroke-width: 1.65; }
+.navigator-actions kbd { margin-left: auto; color: var(--text-faint); font: 400 12px/16px var(--sans); }
+.navigator-count { margin-left: auto; color: var(--signal); font-variant-numeric: tabular-nums; }
+.workbench-header .needs-you-trigger { flex: none; }
+
+.show-sidebar:hover,
+.workbench-header .needs-you-trigger:is(:hover, [aria-expanded="true"]),
+:is(.project-navigator-titlebar, .navigator-actions, .navigator-footer) button:is(:hover, [aria-current="page"], [aria-expanded="true"]) {
+  background: var(--border-strong);
   color: var(--text-primary);
 }
 
-.project-navigator-surfaces button[aria-current="page"],
-.project-navigator-settings[aria-current="page"] {
-  background: var(--surface-control);
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.project-navigator-surfaces button:focus-visible,
-.project-navigator-settings:focus-visible {
+:is(.project-navigator-titlebar, .navigator-actions, .navigator-footer) button:focus-visible,
+.show-sidebar:focus-visible,
+.workbench-header .needs-you-trigger:focus-visible,
+.project-disclosure:focus-visible,
+.project-pin:focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: -2px;
 }
 
-.project-navigator-settings {
-  flex: none;
-  margin: 0 8px 12px;
+.navigator-footer .chrome-menu-popover {
+  inset: auto auto calc(100% + 10px) 0;
+  width: 210px;
+  padding: 5px;
+  background: var(--surface-control-hover);
+  border-radius: 10px;
 }
+
+.navigator-footer .chrome-menu-popover button { justify-content: flex-start; }
+.navigator-footer .chrome-menu-popover button:last-child { color: var(--text-muted); }
+.navigator-footer .chrome-menu-popover button:hover { background: var(--border-strong); }
 
 .project-navigator-header {
   flex: none;
@@ -644,10 +686,10 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 8px;
-  padding: 8px 10px 6px;
-  border-top: 1px solid var(--border);
-  color: var(--text-faint);
+  height: 40px;
+  margin: 10px 0 2px;
+  padding: 0 6px 0 10px;
+  color: var(--text-muted);
   font: 500 12px/16px var(--sans);
 }
 
@@ -686,7 +728,7 @@ button {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 8px 8px;
+  padding: 0 10px 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--surface-control-hover) transparent;
 }
@@ -803,9 +845,9 @@ button {
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .project-row.is-active {
@@ -818,27 +860,50 @@ button {
 }
 
 .project-row.has-tree .project-row-button[aria-current="location"] {
-  font-weight: 600;
+  font-weight: 540;
 }
 
-/* Contract §4: one row per project, label then one state glyph. */
 .project-row-button {
-  position: relative;
   min-width: 0;
   width: 100%;
-  height: 30px;
+  height: 34px;
   border: 0;
-  border-radius: 8px;
-  padding: 0 10px;
+  border-radius: 6px;
+  padding: 0 10px 0 22px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 400 13px/18px var(--sans);
+  font: 500 13.5px/18px var(--sans);
+  letter-spacing: -.01em;
   text-align: left;
 }
+
+.project-row-button > svg { flex: none; color: var(--icon-muted); stroke-width: 1.6; }
+.project-row-button.project-sandbox-toggle { padding-left: 6px; }
+
+.project-disclosure, .project-pin {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.project-row.has-tree > .project-row-chevron { position: absolute; left: 6px; pointer-events: none; }
+.project-disclosure { position: absolute; left: 0; width: 21px; }
+.project-pin { opacity: 0; }
+.project-row:is(:hover, :focus-within) .project-pin { opacity: 1; }
+.project-row:has(.project-pin):is(:hover, :focus-within) .project-row-label { padding-right: 22px; }
+.project-row.is-active:is(:hover, :focus-within) .project-row-label { padding-right: 50px; }
+.project-disclosure:hover, .project-pin:hover { background: var(--border-strong); color: var(--text-primary); }
 
 .project-row-chevron {
   flex: 0 0 10px;
@@ -857,7 +922,7 @@ button {
 }
 
 .project-row-button.is-calm {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .project-row-button:hover {
@@ -902,15 +967,16 @@ button {
 
 /* The project menu takes the state glyph's place on hover, so the glyph lines up with the tree's below. */
 .project-workspace-actions {
+  display: flex;
+  align-items: center;
   position: absolute;
-  top: 2px;
+  top: 4px;
   right: 2px;
   min-width: 0;
 }
 
-.project-row.is-active:hover :is(.project-row-state, .project-row-branch),
-.project-row.is-active:focus-within :is(.project-row-state, .project-row-branch) {
-  visibility: hidden;
+.project-row:has(.project-pin, .workspace-title-trigger):is(:hover, :focus-within) :is(.project-row-state, .project-row-branch) {
+  display: none;
 }
 
 /* The project menu stays out of sight until the row is hovered, focused or its menu is open. */
@@ -1044,65 +1110,23 @@ html[data-alfred-window-material="native"] .desktop-frame {
   background: transparent;
 }
 
-/* Controls on the material lift by opacity, because its tone follows what lies behind the window. */
-html[data-alfred-window-material="native"] {
-  --native-control: color-mix(in oklab, white 7%, transparent);
-  --native-control-hover: color-mix(in oklab, white 10%, transparent);
+html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .mission-bar {
+  background: rgb(16 16 17 / 96%);
+  border-bottom: 1px solid var(--border);
 }
 
-/* The tint keeps the material near the canvas's near-black chrome. */
-html[data-alfred-window-material="native"] .mission-bar {
-  border-color: color-mix(in oklab, white 13%, transparent);
-  background: rgba(8, 8, 10, 0.78);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, white 7%, transparent);
+html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .project-navigator {
+  background: rgb(18 18 21 / 77%);
+  border-color: rgb(255 255 255 / 10%);
 }
 
-html[data-alfred-window-material="native"] .project-navigator {
-  border-color: color-mix(in oklab, white 13%, transparent);
-  background: rgba(8, 8, 10, 0.78);
-}
-
-html[data-alfred-window-material="native"] .project-navigator-surfaces button[aria-current="page"],
-html[data-alfred-window-material="native"] .project-navigator-settings[aria-current="page"],
-html[data-alfred-window-material="native"] .project-row.is-active,
-html[data-alfred-window-material="native"] .workbench-actions .workbench-preview-toggle[aria-pressed="true"],
-html[data-alfred-window-material="native"] .workbench-actions .workbench-control {
-  background: var(--native-control);
-}
-
-/* Over the native material the focused tree row takes the active row's fill, and the project above it none. */
-html[data-alfred-window-material="native"] .project-row.is-active.has-tree {
-  background: transparent;
-}
-
-html[data-alfred-window-material="native"] .session-tree-entry.is-focused,
-html[data-alfred-window-material="native"] .session-tree-entry:focus-within:not(:hover) {
-  --tree-row-bg: var(--native-control);
-}
-
-html[data-alfred-window-material="native"] .session-tree-entry:hover {
-  --tree-row-bg: var(--native-control-hover);
-}
-
-html[data-alfred-window-material="native"] .project-session.is-active {
-  background: var(--native-control);
-}
-
-html[data-alfred-window-material="native"] .project-navigator-surfaces button:hover,
-html[data-alfred-window-material="native"] .project-navigator-settings:hover,
-html[data-alfred-window-material="native"] .project-session:hover,
-html[data-alfred-window-material="native"] .project-recent-result:hover,
-html[data-alfred-window-material="native"] .workbench-actions button:hover:not(:disabled),
-html[data-alfred-window-material="native"] .workbench-actions button[aria-expanded="true"] {
-  background: var(--native-control-hover);
-}
+.desktop-frame[data-solid] .mission-bar { background: var(--surface-terminal); }
 
 html[data-alfred-window-material="native"] .orchestrator-surface,
 html[data-alfred-window-material="native"] .desktop-alert-stack {
   background: var(--surface-canvas);
 }
 
-/* The top bar from the v4 canvas: breadcrumb on the left, session view and global actions on the right. */
 .workbench-header {
   container: workbench / inline-size;
   width: 100%;
@@ -1162,6 +1186,19 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   flex: none;
 }
 
+.workbench-header.has-pair .workbench-session-meta {
+  margin-left: auto;
+  order: 2;
+}
+
+.workbench-header.has-pair .workbench-session-meta:not(:has(form)) {
+  margin-left: 0;
+}
+
+.workbench-header.has-pair .session-meta > span {
+  display: none;
+}
+
 .workbench-actions {
   flex: none;
   margin-left: auto;
@@ -1194,11 +1231,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 }
 
 /* The key hint takes its button's colour: faint text failed 4.5:1 on a hovered button. */
-.workbench-actions kbd {
-  color: inherit;
-  font: 400 12px/16px var(--sans);
-}
-
 .workbench-actions svg {
   flex: none;
   opacity: 0.7;
@@ -1260,31 +1292,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   width: 1px;
   height: 18px;
   background: var(--border);
-}
-
-.workbench-actions .workbench-needs-you {
-  color: var(--signal);
-  font: 500 13px/18px var(--sans);
-  font-variant-numeric: tabular-nums;
-}
-
-.workbench-actions .workbench-needs-you:hover,
-.workbench-actions .workbench-needs-you[aria-expanded="true"] {
-  background: var(--surface-control);
-  color: var(--signal);
-}
-
-.workbench-needs-you .alfred-signal-glyph {
-  width: 12px;
-  height: 12px;
-  opacity: 1;
-}
-
-.workbench-actions .workbench-control {
-  gap: 8px;
-  padding: 0 10px;
-  background: var(--surface-control);
-  color: var(--text-muted);
 }
 
 .chrome-menu {
@@ -1853,14 +1860,28 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 }
 
 .pane-label strong {
+  min-width: 0;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
 .terminal-tile.selected .terminal-pane-head {
-  background: var(--surface-raised);
+  background: var(--surface-active-pane);
   color: var(--text-secondary);
 }
+
+.terminal-tile[data-pane]:not(.selected) > :is(.terminal-pane-head, .xterm-host) {
+  opacity: .7;
+}
+
+.terminal-tile[data-pane] > :is(.terminal-pane-head, .xterm-host) {
+  transition: opacity 110ms ease, background-color 110ms ease;
+}
+
+.pane-kind { display: inline-flex; flex: none; }
+.pane-kind.kind-codex .kind-brand-icon { width: 17px; height: 17px; }
+.pane-project { flex: 0 0 auto; max-width: 32%; }
+.pane-branch { max-width: 32%; margin-left: auto; color: var(--icon-muted); font-size: 11.5px; }
 
 .pane-label[aria-pressed="true"] strong {
   color: var(--text-primary);
@@ -2065,8 +2086,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   outline-offset: -2px;
 }
 
-/* The focused session beside its title in the top bar: who runs it, where, since when, and its menu. When the bar
-   runs short the age goes first, then the agent, so the project name and the title keep their room. */
 .session-meta {
   min-width: 0;
   display: flex;
@@ -2505,8 +2524,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
     background: var(--surface-canvas);
   }
 
-  html[data-alfred-window-material="native"] .mission-bar,
-  html[data-alfred-window-material="native"] .project-navigator {
+  html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) :is(.mission-bar, .project-navigator) {
     background: var(--surface-chrome);
   }
 }

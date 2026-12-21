@@ -8,6 +8,7 @@ import type {
 import "./settings-page.css";
 
 export type SettingsPageProps = {
+  appearance?: { solid: boolean; setSolid: (solid: boolean) => void };
   saveStatus: DesktopSaveStatus;
   settings: DesktopPrivacySettings;
   onClearSavedTerminalData: () => Promise<DesktopStateClearSavedTerminalDataResult>;
@@ -19,6 +20,7 @@ export type SettingsPageProps = {
 
 /** Settings is a surface beside Deck and History; Escape leaves it as it leaves History. */
 export function SettingsPage({
+  appearance,
   saveStatus,
   settings,
   onClearSavedTerminalData,
@@ -163,6 +165,21 @@ export function SettingsPage({
           </div>
         )}
       </section>
+      {appearance && (
+        <section className="settings-section" aria-label="Appearance">
+          <header className="settings-section-header"><h2>Appearance</h2></header>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>Window material</strong>
+              <span>For this window. Glass follows your system transparency settings.</span>
+            </div>
+            <div className="settings-segmented" role="group" aria-label="Window material">
+              <button type="button" aria-pressed={!appearance.solid} onClick={() => appearance.setSolid(false)}>Glass</button>
+              <button type="button" aria-pressed={appearance.solid} onClick={() => appearance.setSolid(true)}>Solid</button>
+            </div>
+          </div>
+        </section>
+      )}
     </section>
   );
 }
