@@ -3855,6 +3855,8 @@ describe("terminal-manager IPC", () => {
       emit(terminalChannels.write, { id: workers[0]!.id, data: "\x03" });
       await expect(callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Now run the tests" }))
         .resolves.toMatchObject({ sent: true });
+      // Left running, the timers that press Enter would count against the next test's messages.
+      await vi.waitFor(() => expect(workerPtys[0]!.writes.filter((data) => data === "\r")).toHaveLength(2));
     });
 
     it("releases an orchestrator's workers when you close it, so a new session under its id does not get them", async () => {
