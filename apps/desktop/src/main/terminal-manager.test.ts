@@ -11,6 +11,8 @@ import {
   flushTerminalPersistence,
   getTerminalSessionCount,
   killAllTerminalSessions,
+  pastePreviewNote,
+  pointTargets,
   registerTerminalIpc as registerTerminalIpcBase,
   resetTerminalPersistenceForTests,
   liveAgentClientIds,
@@ -3305,6 +3307,37 @@ describe("terminal-manager IPC", () => {
         });
       });
 
+      it("keeps a Preview note back once the agent works in another folder than when it was pointed at", async () => {
+        const repo = await fs.realpath(await fs.mkdtemp(path.join(home, "repo-")));
+        const worktree = path.join(repo, "fix");
+        for (const folder of [repo, worktree]) {
+          execFileSync("git", ["init", folder]);
+          execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-C", folder, "commit", "--allow-empty", "-m", "first"]);
+        }
+        await fs.mkdir(path.join(repo, "app"));
+        const { bridge, fire } = fakeBridge();
+        const pty = new FakePty();
+        registerTerminalIpc({ agentSignals: bridge, allowedCwdRoots: async () => [repo], loadNodePty: async () => fakeNodePty(pty) as never });
+        const { id } = await invoke<{ id: string }>(terminalChannels.create, {
+          agentKind: "claude", clientId: "claude-1", cols: 80, command: "claude", cwd: path.join(repo, "app"), rows: 24,
+        });
+        pty.onDataHandler?.("\x1b[?2004h");
+        const target = pointTargets().get(id);
+        const paste = () => pastePreviewNote(senderFor(liveWindows[0]!) as Electron.WebContents, id, target, "note");
+        const editIn = async (folder: string) => {
+          await fs.appendFile(transcriptPath, `${JSON.stringify({ cwd: folder, toolUseResult: { filePath: `${folder}/a.ts`, structuredPatch: [{ lines: ["+new"] }] } })}\n`);
+          fire(id, { state: "your-turn" }, transcriptPath, conversationId);
+          await vi.waitFor(() => expect(lastDataEvent()).toMatchObject({ workTree: { root: folder } }));
+        };
+
+        // Learning which repository the folder belongs to is no move.
+        await editIn(repo);
+        expect(paste()).toBe("pasted");
+        await editIn(worktree);
+        expect(paste()).toBe("moved");
+        expect(pty.writes).toEqual(["\x1b[200~note\x1b[201~"]);
+      });
+
       it("counts edits while the agent keeps working, as its transcript grows", async () => {
         const { bridge, fire } = fakeBridge();
         const { id } = await startClaude(bridge);
@@ -3634,6 +3667,114 @@ describe("terminal-manager IPC", () => {
       workerPty.onExitHandler?.({ exitCode: 0 });
       await expect(callTool(lead.id, "list_workers", {})).resolves.toMatchObject({
         workers: [{ worker_id: "codex-1", state: "ended", last_answer: "Typecheck passed.\nNo errors." }],
+      });
+    });
+
+    describe("a note pointed at in Preview", () => {
+      const NOTE = "Move the date\n\nElement: div.card";
+      const PASTED = `\x1b[200~${NOTE}\x1b[201~`;
+      const sender = () => senderFor(liveWindows[0]!) as Electron.WebContents;
+
+      async function startTarget(request: Partial<TerminalCreateRequest> = { agentKind: "claude", command: "claude" }) {
+        const { bridge, fire } = fakeBridge();
+        const pty = new FakePty();
+        registerTerminalIpc({ agentSignals: bridge, loadNodePty: async () => fakeNodePty(pty) as never });
+        const { id } = await invoke<{ id: string }>(terminalChannels.create, { clientId: "claude-1", cols: 80, cwd: "/repo", rows: 24, ...request });
+        pty.onDataHandler?.("\x1b[?2004h");
+        const target = pointTargets().get(id);
+        return { fire, id, pty, paste: (note = NOTE) => pastePreviewNote(sender(), id, target, note) };
+      }
+
+      it("is pasted and never submitted, beside a draft or not, and counts as a draft itself", async () => {
+        vi.useFakeTimers();
+        try {
+          const { fire, id, pty, paste } = await startTarget();
+          fire(id, { state: "your-turn" });
+          expect(paste("Move\x1b[201~\x03 it\r\nthanks")).toBe("pasted");
+          await vi.runAllTimersAsync();
+          expect(pty.writes).toEqual(["\x1b[200~Move[201~ it\nthanks\x1b[201~"]);
+          expect(restartBlockers()).toEqual(["Manual terminal (your draft)"]);
+
+          emit(terminalChannels.write, { id, data: "half a sentence" });
+          expect(paste()).toBe("pasted");
+          await vi.runAllTimersAsync();
+          expect(pty.writes.slice(1)).toEqual(["half a sentence", PASTED]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("is not pasted once the process it was meant for ended, even with its session resumed", async () => {
+        const { pty, paste } = await startTarget();
+        pty.onExitHandler?.({ exitCode: 0 });
+        expect(paste()).toBe("ended");
+        await invoke(terminalChannels.create, { agentKind: "claude", clientId: "claude-1", cols: 80, command: "claude", cwd: "/repo", rows: 24 });
+        pty.onDataHandler?.("\x1b[?2004h");
+        expect(paste()).toBe("ended");
+        expect(pty.writes).toEqual([]);
+      });
+
+      it("is not pasted into the shell its agent has quit to", async () => {
+        const { id, pty } = await startTarget({});
+        emit(terminalChannels.write, { id, data: "claude\r" });
+        pty.process = "2.1.285";
+        pty.onDataHandler?.("claude ready");
+        const target = pointTargets().get(id);
+        pty.process = "zsh";
+        pty.onDataHandler?.("% \x1b[?2004h");
+        expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("ended");
+        expect(pty.writes).toEqual(["claude\r"]);
+      });
+
+      it("is not pasted while a question may be open, which a key press alone does not close", async () => {
+        const { fire, id, pty, paste } = await startTarget();
+        fire(id, { state: "needs-you", detail: "Bash: rm -rf dist" });
+        expect(paste()).toBe("waiting");
+        // Down moves through the menu; Enter may bring the next question.
+        for (const key of ["\x1b[B", "\r"]) {
+          emit(terminalChannels.write, { id, data: key });
+          expect(paste()).toBe("waiting");
+        }
+        fire(id, { state: "working" });
+        expect(paste()).toBe("pasted");
+
+        fire(id, { state: "needs-you" });
+        emit(terminalChannels.write, { id, data: "\x1b" });
+        expect(paste()).toBe("pasted");
+        expect(pty.writes).toEqual(["\x1b[B", "\r", PASTED, "\x1b", PASTED]);
+      });
+
+      it("is not pasted between a message Alfred types to a worker and the Enter that sends it", async () => {
+        vi.useFakeTimers();
+        try {
+          const { fire, callTool, lead, workers, workerPtys } = await orchestratorWithWorkers(1);
+          const { id } = workers[0]!;
+          workerPtys[0]!.onDataHandler?.("\x1b[?2004h");
+          fire(id, { state: "your-turn" });
+          const paste = () => pastePreviewNote(sender(), id, pointTargets().get(id), NOTE);
+          await callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Next" });
+          expect(paste()).toBe("waiting");
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(paste()).toBe("pasted");
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(workerPtys[0]!.writes.slice(1)).toEqual(["\r", PASTED]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("is not pasted into a program that has not turned bracketed paste on, whose newlines would be Enter", async () => {
+        const { pty, paste } = await startTarget();
+        pty.onDataHandler?.("\x1b[?2004l");
+        expect(paste()).toBe("unsafe");
+        // The sequence may come split between two reads, or with other modes.
+        pty.onDataHandler?.("ready\x1b[?20");
+        expect(paste()).toBe("unsafe");
+        pty.onDataHandler?.("04h");
+        expect(paste()).toBe("pasted");
+        pty.onDataHandler?.("\x1b[?1004;2004l");
+        expect(paste()).toBe("unsafe");
+        expect(pty.writes).toEqual([PASTED]);
       });
     });
 

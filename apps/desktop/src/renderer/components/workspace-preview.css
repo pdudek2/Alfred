@@ -347,7 +347,12 @@
   font-weight: 500;
 }
 
-.workspace-preview-note-actions .primary:hover {
+.workspace-preview-note-actions .primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.workspace-preview-note-actions .primary:hover:not(:disabled) {
   background: #FFFFFF;
   color: #0B0B0C;
 }
