@@ -1,5 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type AnalyticsApi, type AnalyticsModel, type AnalyticsPeriod, type AnalyticsSummary } from "../../shared/analytics-ipc";
+import { AGENT_LABELS } from "../../shared/agent-command";
+import {
+  LIMITS_PROVIDERS,
+  type AnalyticsApi,
+  type AnalyticsModel,
+  type AnalyticsPeriod,
+  type AnalyticsSummary,
+  type LimitsProvider,
+  type PlanLimit,
+  type PlanLimits,
+} from "../../shared/analytics-ipc";
 import { TileKindIcon } from "../tile-kind-icon";
 import "./analytics.css";
 
@@ -69,6 +79,8 @@ export function AnalyticsPage({ api, onLeave }: AnalyticsPageProps) {
           <Segmented label="Measure" options={[{ id: "cost", label: "Cost" }, { id: "tokens", label: "Tokens" }]} value={measure} onChange={setMeasure} />
         </div>
       </header>
+
+      <PlanLimitsSection api={api} />
 
       {summary && !summary.recording && (
         <p className="analytics-note">Recording is off. Alfred records agent events only while it saves terminal data, in Settings.</p>
@@ -171,6 +183,73 @@ export function AnalyticsPage({ api, onLeave }: AnalyticsPageProps) {
         </div>
       )}
     </section>
+  );
+}
+
+type LimitsReading = { at: number; plan: PlanLimits | null } | "failed";
+
+/** What is left of each plan, whoever used it: the one part of the page that also counts work outside Alfred. */
+function PlanLimitsSection({ api }: { api: AnalyticsApi | null }) {
+  const [readings, setReadings] = useState<Partial<Record<LimitsProvider, LimitsReading>>>({});
+
+  useEffect(() => {
+    if (!api) return;
+    let current = true;
+    for (const provider of LIMITS_PROVIDERS) {
+      const settle = (reading: LimitsReading) => current && setReadings((known) => ({ ...known, [provider]: reading }));
+      api.planLimits(provider).then((plan) => settle({ at: Date.now(), plan }), () => settle("failed"));
+    }
+    return () => {
+      current = false;
+    };
+  }, [api]);
+
+  const shown = LIMITS_PROVIDERS.filter((provider) => {
+    const reading = readings[provider];
+    return reading === undefined || reading === "failed" || reading.plan !== null;
+  });
+  if (!api || shown.length === 0) return null;
+  return (
+    <section className="analytics-limits" aria-label="Plan limits">
+      <div className="analytics-section-head">
+        <h2>Plan limits</h2>
+        <span className="analytics-faint">All use on your accounts, in Alfred or not</span>
+      </div>
+      <div className="analytics-limits-plans">
+        {shown.map((provider) => <ProviderPlan key={provider} provider={provider} reading={readings[provider]} />)}
+      </div>
+    </section>
+  );
+}
+
+function ProviderPlan({ provider, reading }: { provider: LimitsProvider; reading: LimitsReading | undefined }) {
+  const name = AGENT_LABELS[provider];
+  const plan = reading === undefined || reading === "failed" ? null : reading.plan;
+  const message = reading === undefined ? "Reading…"
+    : reading === "failed" ? `${name} did not report its limits.`
+      : plan?.limits.length === 0 ? "No plan limits reported." : null;
+  return (
+    <section className="analytics-plan" aria-label={`${name} plan`} aria-busy={reading === undefined || undefined}>
+      <h3><TileKindIcon kind={provider} size={14} />{name}</h3>
+      {message && <p className="analytics-meta">{message}</p>}
+      {plan?.limits.map((limit) => <LimitMeter key={limit.label} limit={limit} name={name} now={(reading as { at: number }).at} />)}
+      {plan?.freeResets && <p className="analytics-meta">{count(plan.freeResets, "free reset")} available</p>}
+    </section>
+  );
+}
+
+function LimitMeter({ limit, name, now }: { limit: PlanLimit; name: string; now: number }) {
+  const left = Math.round(Math.max(0, 100 - limit.usedPercent));
+  return (
+    <div className={left <= 10 ? "analytics-limit low" : "analytics-limit"}>
+      <div><span>{limit.label}</span><span className="analytics-limit-left">{left}% left</span></div>
+      <div className="analytics-limit-bar" role="meter" aria-label={`${name}, ${limit.label}, left`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={left}>
+        <span style={{ width: `${left}%` }} />
+      </div>
+      <p className="analytics-meta">
+        {limit.resetsAt === null ? "Nothing to reset yet" : limit.resetsAt <= now ? "Resets now" : `Resets in ${untilReset(limit.resetsAt - now)}`}
+      </p>
+    </div>
   );
 }
 
@@ -519,6 +598,13 @@ export function duration(seconds: number | null): string {
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
   if (seconds < 36_000) return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`;
   return `${Math.round(seconds / 3600)} h`;
+}
+
+function untilReset(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return `${Math.floor(hours / 24)} d ${hours % 24} h`;
+  return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
 function count(value: number, noun: string): string {
