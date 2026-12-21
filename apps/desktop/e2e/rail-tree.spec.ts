@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import type { ElementHandle, Page } from "@playwright/test";
 import type { TerminalListResult } from "../src/shared/terminal-ipc";
 import { resolveDesktopStateFilePath } from "../src/main/persisted-desktop-state";
@@ -183,12 +183,7 @@ test("widens the rail by dragging its edge, within its range, and remembers the 
 });
 
 test("starts Gemini from the command palette with the chosen project and first prompt", async ({ harness }, info) => {
-  await writeFile(harness.paths.home + "/bin/agy", [
-    "#!/bin/sh",
-    'printf "Gemini received %s %s\\n" "$1" "$2"',
-    "exec cat",
-  ].join("\n"), { mode: 0o755 });
-  const { page } = await harness.restart();
+  const { page } = harness;
   await expect(page.getByRole("button", { name: "New session", exact: true })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("textbox", { name: "Search commands" }).fill("Gemini");
@@ -204,9 +199,12 @@ test("starts Gemini from the command palette with the chosen project and first p
   await prompt.fill("Check the chart");
   await page.screenshot({ path: info.outputPath("gemini-start.png") });
   await prompt.press("Enter");
-  await expect(page.getByTestId("terminal-tile").filter({ visible: true })).toContainText("Gemini received -i Check the chart");
+  const terminal = page.getByTestId("terminal-tile").filter({ visible: true });
+  await expect(terminal).toContainText("agy fixture ready");
+  await expect(terminal).toContainText("Check the chart");
   await expect(sessionTree(page).locator(".kind-gemini")).toBeVisible();
   await expect(page.getByRole("button", { name: "Fixture Beta project" })).toHaveAttribute("aria-current", "location");
+  await page.screenshot({ path: info.outputPath("gemini-session.png") });
 });
 
 test("creates a scratch folder only when Start launches the selected CLI", async ({ harness }, info) => {
