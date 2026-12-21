@@ -252,7 +252,11 @@ if (!hasSingleInstanceLock) {
     configureStagedPlanPersistence(persistedDesktopStateStore);
     configureTerminalPersistence(persistedDesktopStateStore);
     const agentEventsDir = path.join(app.getPath("userData"), "agent-events");
-    registerAnalyticsIpc({ dir: agentEventsDir, isRecording: savesTerminalData });
+    registerAnalyticsIpc({
+      dir: agentEventsDir,
+      isRecording: savesTerminalData,
+      savedSessions: async () => (await persistedDesktopStateStore.getState()).restoredTerminalSessions,
+    });
     registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), typeNote: typePreviewNote });
     const agentEvents = await createAgentEventLog({
       dir: agentEventsDir,

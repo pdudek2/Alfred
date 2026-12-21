@@ -1,19 +1,55 @@
 import { trustedIpc } from "./trusted-ipc.js";
-import { readAgentEventLines, summarizeAgentEvents } from "./agent-analytics.js";
-import { analyticsChannels, type AnalyticsPeriod, type AnalyticsSummary } from "../shared/analytics-ipc.js";
+import { readAgentEventLines, sessionLinks, sessionsOfDay, summarizeProject } from "./agent-analytics.js";
+import { analyticsChannels, type AnalyticsDaySessions, type AnalyticsPeriod, type AnalyticsSummary } from "../shared/analytics-ipc.js";
+import type { PersistedTerminalSessionSnapshot } from "../shared/terminal-ipc.js";
 
-type AnalyticsIpcOptions = { dir: string; isRecording: () => boolean; now?: () => number };
+type AnalyticsIpcOptions = {
+  dir: string;
+  isRecording: () => boolean;
+  now?: () => number;
+  savedSessions: () => Promise<PersistedTerminalSessionSnapshot[]>;
+};
 
 const PERIODS: ReadonlySet<string> = new Set<AnalyticsPeriod>(["7d", "30d", "all"]);
 
 export function registerAnalyticsIpc(options: AnalyticsIpcOptions): void {
+  const now = () => options.now?.() ?? Date.now();
+  const links = async () => sessionLinks(await options.savedSessions());
+
   trustedIpc.handle(analyticsChannels.summary, async (_event, request: unknown): Promise<AnalyticsSummary> => {
-    const { period, timeZone } = (request ?? {}) as { period?: unknown; timeZone?: unknown };
-    if (typeof period !== "string" || !PERIODS.has(period)) throw new Error("Invalid analytics request.");
-    const now = options.now?.() ?? Date.now();
-    const lines = await readAgentEventLines(options.dir, period as AnalyticsPeriod, now);
-    return summarizeAgentEvents(lines, { now, period: period as AnalyticsPeriod, timeZone: knownTimeZone(timeZone), recording: options.isRecording() });
+    const { period, projectId, timeZone } = (request ?? {}) as { period?: unknown; projectId?: unknown; timeZone?: unknown };
+    if (typeof period !== "string" || !PERIODS.has(period) || !isProjectId(projectId)) throw new Error("Invalid analytics request.");
+    const at = now();
+    return summarizeProject(await readAgentEventLines(options.dir, period as AnalyticsPeriod, at), {
+      links: await links(),
+      now: at,
+      period: period as AnalyticsPeriod,
+      projectId,
+      recording: options.isRecording(),
+      timeZone: knownTimeZone(timeZone),
+    });
   });
+
+  trustedIpc.handle(analyticsChannels.daySessions, async (_event, request: unknown): Promise<AnalyticsDaySessions> => {
+    const { day, projectId, timeZone } = (request ?? {}) as { day?: unknown; projectId?: unknown; timeZone?: unknown };
+    if (!isDay(day) || !isProjectId(projectId)) throw new Error("Invalid analytics request.");
+    const at = now();
+    return sessionsOfDay(await readAgentEventLines(options.dir, { day }, at), {
+      day,
+      links: await links(),
+      now: at,
+      projectId,
+      timeZone: knownTimeZone(timeZone),
+    });
+  });
+}
+
+function isProjectId(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === "string";
+}
+
+function isDay(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
 }
 
 function knownTimeZone(value: unknown): string {
