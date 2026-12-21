@@ -1,3 +1,4 @@
+import { launchedAgent } from "../shared/agent-command";
 import type { SessionTile } from "./session-state";
 
 export type RelaunchSafety =
@@ -14,8 +15,7 @@ export function sessionRelaunchSafety(
   const args = session.args ?? [];
 
   if (!command) return { safe: true };
-  if (session.agentKind === "codex" || session.agentKind === "claude") return { safe: true };
-  if (command === "codex" || command === "claude") return { safe: true };
+  if (launchedAgent({ agentKind: session.agentKind, command })) return { safe: true };
 
   const executable = command.split("/").at(-1) ?? command;
   const fullLine = [command, ...args].join(" ");

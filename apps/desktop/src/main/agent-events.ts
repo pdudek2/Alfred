@@ -4,6 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { redactUnknown } from "@alfred/schema";
+import type { CodingAgentKind } from "../shared/agent-command.js";
 
 /**
  * Claude Code and Codex export their own OpenTelemetry log events: prompts, API calls with tokens, tool approvals
@@ -35,7 +36,7 @@ type AgentEventLogOptions = {
 };
 
 export type AgentEventLine = {
-  agent: "claude" | "codex";
+  agent: CodingAgentKind;
   at: string;
   attributes: Record<string, unknown>;
   event: string;

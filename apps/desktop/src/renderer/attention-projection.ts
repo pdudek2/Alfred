@@ -4,6 +4,7 @@ import { formatCommand } from "./command-display";
 import { sessionRelaunchSafety } from "./relaunch-safety";
 import { sessionState, type SessionDisplayStatus } from "./session-status";
 import { isLaunchBlocked, type SessionTile } from "./session-state";
+import { launchedAgent } from "../shared/agent-command";
 import { checkSafety } from "../shared/terminal-command-safety";
 import { pendingRuntimeBlocker, runtimeBlockerReason } from "../shared/session-activity";
 
@@ -276,10 +277,7 @@ function fallbackAttentionAt(session: SessionTile): number {
 }
 
 function isResumableAgent(session: SessionTile): boolean {
-  return session.agentKind === "codex"
-    || session.agentKind === "claude"
-    || session.command === "codex"
-    || session.command === "claude";
+  return launchedAgent(session) !== undefined;
 }
 
 function compareAttention(a: AttentionProjection, b: AttentionProjection): number {

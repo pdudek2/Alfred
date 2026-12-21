@@ -1,15 +1,16 @@
+import type { CodingAgentKind } from "./agent-command.js";
 import type { AgentKind } from "./alfred-ipc.js";
 import type { SessionActivityEvent } from "./session-activity.js";
 
 export type TerminalSessionId = string;
 export type TerminalSessionSource = "manual" | "alfred";
-export type TerminalForegroundAgentKind = Extract<AgentKind, "codex" | "claude">;
-/** Claude and Codex name a conversation by UUID; only such an id goes back to them as a Resume argument. */
+export type TerminalForegroundAgentKind = CodingAgentKind;
+/** Every agent names a conversation by UUID; only such an id goes back to them as a Resume argument. */
 export function isAgentConversationId(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-/** The agent conversation a session resumes; agent-hook ids come from the agent's own hooks while it runs. */
+/** The agent conversation a session resumes; agent-hook ids come from the running agent: its hooks, or the lock Gemini holds. */
 export type TerminalResumeTarget = {
   agentKind: TerminalForegroundAgentKind;
   sessionId: string;

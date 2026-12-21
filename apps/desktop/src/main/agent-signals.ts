@@ -212,6 +212,31 @@ export function parseProgramStatus(payload: string): ProgramStatusReport | null 
 const PROGRAM_STATES = new Set(["idle", "working", "done", "blocked", "error", "clear"]);
 
 /**
+ * Gemini runs none of Alfred's hooks, but its status reports carry the whole turn. `idle` ends
+ * one only when Esc did; at start it means the prompt is drawn. A first message sent with the launch then starts on its
+ * own, and after a folder was trusted without a report: "settled" leaves that state to the screen.
+ */
+export function signalFromGeminiStatus(
+  report: ProgramStatusReport,
+  { turnOpen, firstMessagePending }: { turnOpen: boolean; firstMessagePending: boolean },
+): AgentSignalUpdate | "settled" | null {
+  switch (report.state) {
+    case "working":
+      return { state: "working" };
+    case "blocked":
+      // Sent on every start, for the moment it takes to read the saved login.
+      return report.kind === "auth" ? null : { state: "needs-you", detail: report.msg ?? "Waiting for approval" };
+    case "done":
+    case "error": {
+      const detail = report.msg?.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`|\*\*/g, "").trim();
+      return { state: "your-turn", ...(detail ? { detail, answer: detail } : {}) };
+    }
+    default:
+      return turnOpen || !firstMessagePending ? { state: "your-turn", resumed: true } : "settled";
+  }
+}
+
+/**
  * The Codex notifications that stop it until you answer: "Approval requested…" (a command, network access or
  * an MCP server), "Codex wants to edit …" and "Plan mode prompt: …". Any other message, such as the turn-end
  * preview or "Question: …" (answered with your next message), marks the end of its turn.
@@ -239,6 +264,21 @@ const TERMINAL_REPORT = new RegExp(`^(?:${[
   String.raw`\x1b\[\?\d*u`,
   String.raw`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`,
 ].join("|")})+$`);
+
+/** What a program asks its terminal: device, version, mode and keyboard attributes, the cursor position, a colour, OSC 7501 support. */
+const TERMINAL_QUERY = new RegExp([
+  String.raw`\x1b\[[>=]?0?c`,
+  String.raw`\x1b\[>0?q`,
+  String.raw`\x1b\[\?[\d;]*\$p`,
+  String.raw`\x1b\[\?u`,
+  String.raw`\x1b\[\??[56]n`,
+  String.raw`\x1b\](?:1[0-9]|4;\d+|7501);\?(?:\x07|\x1b\\)`,
+].join("|"), "g");
+
+/** Saved output without its queries: shown to a new process, the terminal would answer the old one's into its input. */
+export function withoutTerminalQueries(output: string): string {
+  return output.replace(TERMINAL_QUERY, "");
+}
 
 // ponytail: Ctrl+F3 is encoded like a cursor position report (CSI 1;5 R), so it does not clear Needs you either.
 export function isTerminalReport(data: string): boolean {

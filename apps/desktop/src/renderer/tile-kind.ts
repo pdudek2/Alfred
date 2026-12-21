@@ -1,12 +1,12 @@
 import { isDeepSeekLaunch } from "../shared/agent-command";
 import type { SessionTile } from "./session-state";
 
-export type TileKind = "manual" | "codex" | "claude" | "deepseek" | "dev-server" | "shell";
+export type TileKind = "manual" | "codex" | "claude" | "deepseek" | "gemini" | "dev-server" | "shell";
 
 type TileKindMeta = {
   className: TileKind;
-  /** Contract vocabulary: a session is Claude, Codex, DeepSeek or Terminal. */
-  label: "Claude" | "Codex" | "DeepSeek" | "Terminal";
+  /** Contract vocabulary: a session is Claude, Codex, DeepSeek, Gemini or Terminal. */
+  label: "Claude" | "Codex" | "DeepSeek" | "Gemini" | "Terminal";
 };
 
 export function sessionTileKind(session: {
@@ -28,9 +28,15 @@ export function tileKindMeta(kind: TileKind): TileKindMeta {
       return { className: kind, label: "Codex" };
     case "deepseek":
       return { className: kind, label: "DeepSeek" };
+    case "gemini":
+      return { className: kind, label: "Gemini" };
     case "dev-server":
     case "manual":
     case "shell":
       return { className: kind, label: "Terminal" };
   }
+}
+
+export function isAgentTile(kind: TileKind): boolean {
+  return kind === "claude" || kind === "codex" || kind === "deepseek" || kind === "gemini";
 }

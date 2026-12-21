@@ -29,7 +29,7 @@ import {
   watchesAgentStartScreen,
   type AgentStartScreen,
 } from "../agent-start-screen";
-import { sessionTileKind, tileKindMeta } from "../tile-kind";
+import { isAgentTile, sessionTileKind, tileKindMeta } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
 import type { WorkspaceRootStatus } from "../../shared/workspace-ipc";
 import type {
@@ -54,7 +54,7 @@ import { SessionStatusGlyph } from "./SessionStatusGlyph";
 import { externalTerminalLabel } from "./WorkspaceActionsMenu";
 import { moveTabFocus } from "../tab-keys";
 import { DEFAULT_DRAWER_HEIGHT, MAX_DRAWER_HEIGHT, MIN_DRAWER_HEIGHT } from "../../shared/layout-ipc";
-import { isDeepSeekLaunch } from "../../shared/agent-command";
+import { AGENT_LABELS, isCodingAgentKind, isDeepSeekLaunch, launchedAgent } from "../../shared/agent-command";
 import { ATTACHABLE_IMAGE_PATH } from "../../shared/workspace-ipc";
 import type { PanelFile } from "../page-panel-state";
 
@@ -589,9 +589,8 @@ function asleepSessionAt(session: SessionTile): number {
 
 function asleepSessionKindLabel(session: SessionTile): string {
   if (isDeepSeekLaunch(session.command, session.args)) return "DeepSeek";
-  if (session.agentKind === "codex" || session.command === "codex") return "Codex";
-  if (session.agentKind === "claude" || session.command === "claude") return "Claude";
-  return "Terminal";
+  const agent = launchedAgent(session);
+  return agent ? AGENT_LABELS[agent] : "Terminal";
 }
 
 function resumeButtonLabel(unsafe: boolean, armed: boolean): string {
@@ -1019,7 +1018,7 @@ function ManualTerminalTile({
   const attentionCopy = displayStatus.kind === "needs-you" && displayStatus.reason === "start-screen" && startScreen
     ? agentStartScreenSentence(startScreen)
     : displayStatus.kind === "needs-you" && waitingOn
-      ? waitingSentence(waitingOn, kind === "claude" || kind === "codex" || kind === "deepseek" ? kindMeta.label : undefined)
+      ? waitingSentence(waitingOn, isAgentTile(kind) ? kindMeta.label : undefined)
       : null;
   const resumeAction = tileStatus === "restored" && relaunchCapable
     ? {
@@ -1080,7 +1079,6 @@ function ManualTerminalTile({
     };
     const terminal = new Terminal({
       allowProposedApi: false,
-      convertEol: true,
       // OSC 8 links, such as the one Claude Code puts on a sent [Image #1]. Only image files react.
       linkHandler: {
         allowNonHttpProtocols: true,
@@ -1181,7 +1179,7 @@ function ManualTerminalTile({
     // xterm.js sends Shift+Enter as a plain Enter; Claude Code and Codex take Alt+Enter (ESC CR) as a new line.
     terminal.attachCustomKeyEventHandler((event) => {
       const { agentKind: kind, detectedAgentKind } = runtimeMetadataRef.current;
-      const agent = (detectedAgentKind ?? kind) === "claude" || (detectedAgentKind ?? kind) === "codex";
+      const agent = isCodingAgentKind(detectedAgentKind ?? kind);
       if (event.key !== "Enter" || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !agent) return true;
       if (event.type === "keydown") terminal.input("\x1b\r", true);
       return false;
@@ -1377,7 +1375,7 @@ function ManualTerminalTile({
       const currentAgentKind = currentMetadata.detectedAgentKind ?? currentMetadata.agentKind;
 
       if (
-        (currentAgentKind === "codex" || currentAgentKind === "claude")
+        isCodingAgentKind(currentAgentKind)
         && isGeneratedSessionTitle(currentMetadata.title)
       ) {
         const capture = captureAgentTitleInput(agentTitleInputRef.current, data);
@@ -1510,7 +1508,7 @@ function ManualTerminalTile({
 
         setTileStatus("error");
         terminal.writeln("Failed to start manual terminal.");
-        terminal.writeln(reason);
+        terminal.writeln(reason.replace(/\r?\n/g, "\r\n"));
         scheduleRepaint();
       });
 
@@ -1678,7 +1676,7 @@ function ManualTerminalTile({
               {locationLabel && (
                 <span className="session-location-value" title={locationTitle}>{locationLabel}</span>
               )}
-              {workTreeFolder && (
+              {workTreeFolder && workTreeFolder !== locationLabel && (
                 <span className="session-location-value" title={locationTitle}>{workTreeFolder}</span>
               )}
               {stripLabel && (
@@ -1696,7 +1694,7 @@ function ManualTerminalTile({
       )}
       {fileDragOver && (
         <div className="terminal-drop-overlay" aria-hidden="true">
-          <strong>{kind === "claude" || kind === "codex" || kind === "deepseek" ? `Drop to attach to ${kindMeta.label}` : "Drop to paste the file path"}</strong>
+          <strong>{isAgentTile(kind) ? `Drop to attach to ${kindMeta.label}` : "Drop to paste the file path"}</strong>
           <span>The file path goes into the prompt</span>
         </div>
       )}

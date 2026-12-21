@@ -67,10 +67,17 @@ export type AnalyticsDaySessions = {
   sessions: AnalyticsDaySession[];
 };
 
+export const LIMITS_PROVIDERS = ["claude", "codex", "gemini"] as const;
+export type LimitsProvider = (typeof LIMITS_PROVIDERS)[number];
+export type PlanLimit = { label: string; usedPercent: number; resetsAt: number | null };
+/** Empty limits: the CLI is signed in without a plan, such as with an API key. */
+export type PlanLimits = { limits: PlanLimit[]; freeResets?: number };
+
 /** Upper bounds of the Waiting on you bins, in seconds; the last bin is open. */
 export const WAITING_BINS_SEC = [30, 60, 180, 600, 1800] as const;
 
 export const analyticsChannels = {
+  planLimits: "alfred:analytics:plan-limits",
   summary: "alfred:analytics:summary",
   daySessions: "alfred:analytics:day-sessions",
 } as const;
@@ -78,6 +85,8 @@ export const analyticsChannels = {
 export type AnalyticsChannels = typeof analyticsChannels;
 
 export type AnalyticsApi = {
+  /** What the provider's own CLI says of your plan; null when that CLI is not installed. */
+  planLimits(provider: LimitsProvider): Promise<PlanLimits | null>;
   summary(request: AnalyticsRequest): Promise<AnalyticsSummary>;
   daySessions(request: AnalyticsDayRequest): Promise<AnalyticsDaySessions>;
 };

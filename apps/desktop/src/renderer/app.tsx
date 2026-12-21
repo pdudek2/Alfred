@@ -94,12 +94,12 @@ import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
 import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, resolveTerminalPair, resolveVisitReturn, terminalPairFocus, type TerminalPairIds, type VisitOrigin } from "./session-scope";
 import type { AgentStartScreen } from "./agent-start-screen";
+import type { CodingAgentKind } from "../shared/agent-command";
 import { sessionExitSentence } from "../shared/activity-presentation";
 import { normalizeSessionTitle } from "../shared/session-title";
 import { shortLabelForWorkspace } from "../shared/workspace-label";
 import type { DesktopPrivacySettings, DesktopSaveStatus, DesktopUpdate } from "../shared/desktop-state-ipc";
 import type {
-  AgentKind,
   AlfredPlanResponse,
   AlfredRuntimeStatus,
   AlfredStagedSessionPatch,
@@ -409,8 +409,9 @@ export function App() {
     || (activeSurface === "work" && !split && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
   const planAvailable = runtimeStatus?.openRouterConfigured === true;
   const deepSeekAvailable = runtimeStatus?.deepSeekConfigured === true;
-  const composerKind = newSessionOpen && planning && planAvailable ? "plan"
-    : newSessionKind === "deepseek" && !deepSeekAvailable ? "codex" : newSessionKind;
+  const geminiAvailable = runtimeStatus?.geminiInstalled === true;
+  const cliUnavailable = (newSessionKind === "deepseek" && !deepSeekAvailable) || (newSessionKind === "gemini" && !geminiAvailable);
+  const composerKind = newSessionOpen && planning && planAvailable ? "plan" : cliUnavailable ? "codex" : newSessionKind;
   const [drafts, setDrafts] = composerKind === "plan"
     ? [planGoals, setPlanGoals] as const
     : [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] as const;
@@ -589,7 +590,7 @@ export function App() {
     });
   }, [revealShell, workspacesReady]);
 
-  const handleAddAgentSession = useCallback((kind: Extract<AgentKind, "claude" | "codex"> | "deepseek", workspace: Workspace = activeWorkspace, prompt = "", parentSessionId?: string, worktree = false) => {
+  const handleAddAgentSession = useCallback((kind: CodingAgentKind | "deepseek", workspace: Workspace = activeWorkspace, prompt = "", parentSessionId?: string, worktree = false) => {
     if (workspace.rootStatus === "missing") return;
     commitAddedSession(
       addAgentSession(
@@ -3046,6 +3047,7 @@ export function App() {
                     projectId={composerProjectId}
                     kind={composerKind}
                     deepSeekAvailable={deepSeekAvailable}
+                    geminiAvailable={geminiAvailable}
                     parentTitle={newSessionParent?.workspaceId === composerProjectId ? newSessionParent.title : undefined}
                     draft={drafts[composerProjectId] ?? ""}
                     claudeTrusted={claudeTrustByProject[composerProjectId]}
@@ -3191,6 +3193,7 @@ export function App() {
             shortcutModifier={shortcutModifier}
             workspaces={workspaces}
             canCloseWorkspace={canCloseActiveWorkspace}
+            geminiAvailable={geminiAvailable}
             onAddAgentSession={(kind) => openNewSession(kind)}
             onAddManualSession={() => openNewSession("terminal")}
             onOpenPlan={planAvailable ? () => openNewSession("plan") : undefined}

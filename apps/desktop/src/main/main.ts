@@ -30,6 +30,7 @@ import {
 import { createAgentEventLog } from "./agent-events.js";
 import { registerPreviewIpc, watchPreviewFrames } from "./preview-ipc.js";
 import { registerAnalyticsIpc } from "./analytics-ipc.js";
+import { createPlanLimitsReader } from "./plan-limits.js";
 import { createAgentSignalBridge } from "./agent-signals.js";
 import { registerAlfredIpc } from "./alfred-orchestrator.js";
 import { registerLayoutIpc } from "./layout-ipc.js";
@@ -253,10 +254,17 @@ if (!hasSingleInstanceLock) {
     configureStagedPlanPersistence(persistedDesktopStateStore);
     configureTerminalPersistence(persistedDesktopStateStore);
     const agentEventsDir = path.join(app.getPath("userData"), "agent-events");
+    const planLimitReads = new AbortController();
+    app.on("will-quit", () => planLimitReads.abort());
     registerAnalyticsIpc({
       dir: agentEventsDir,
       isRecording: savesTerminalData,
       savedSessions: async () => (await persistedDesktopStateStore.getState()).restoredTerminalSessions,
+      readPlanLimits: createPlanLimitsReader({
+        cwd: app.getPath("userData"),
+        env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !appOnlyEnvKeys.has(key))),
+        signal: planLimitReads.signal,
+      }),
     });
     registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), pointTargets, pasteNote: pastePreviewNote });
     const agentEvents = await createAgentEventLog({
@@ -295,6 +303,7 @@ if (!hasSingleInstanceLock) {
       isStagedCommandAllowed: isStagedSessionLaunchAllowed,
       requireLaunchTickets: true,
       scratchRootPath,
+      workTreesPath: path.join(homedir(), ".alfred", "worktrees"),
     });
     protocol.handle(AGENT_PAGE_SCHEME, (request) => agentPages.serve(request.url));
     registerWorkspaceIpc(workspaceStore, agentPages, { scratchRootPath });

@@ -1,3 +1,4 @@
+import { AGENT_LABELS, launchedAgent } from "../shared/agent-command";
 import type { SessionTile } from "./session-state";
 
 type RestoredActionSession = {
@@ -12,20 +13,14 @@ export function restoredSessionActionLabel(
   unsafe: boolean,
   armed: boolean,
 ): string {
-  const codexAgent = session.agentKind === "codex" || session.command === "codex";
-  const claudeAgent = session.agentKind === "claude" || session.command === "claude";
-  const codingAgent = codexAgent || claudeAgent;
+  const agent = launchedAgent(session);
 
-  if (!codingAgent) return relaunchActionLabel(unsafe, armed);
+  if (!agent) return relaunchActionLabel(unsafe, armed);
 
-  if (codexAgent && !hasExactResumeTarget(session)) {
+  if (!hasExactResumeTarget(session)) {
     if (!unsafe) return "Resume latest";
-    return armed ? "Confirm resume latest" : "Review resume latest";
-  }
-
-  if (claudeAgent && !hasExactResumeTarget(session)) {
-    if (!unsafe) return "Resume latest";
-    return armed ? "Confirm continue latest" : "Review continue latest";
+    const verb = agent === "claude" ? "continue" : "resume";
+    return armed ? `Confirm ${verb} latest` : `Review ${verb} latest`;
   }
 
   if (!unsafe) return "Resume";
@@ -33,12 +28,8 @@ export function restoredSessionActionLabel(
 }
 
 export function restoredSessionActionTitle(session: RestoredActionSession): string {
-  if ((session.agentKind === "codex" || session.command === "codex") && !hasExactResumeTarget(session)) {
-    return "Resume the latest Codex conversation for this project.";
-  }
-  if ((session.agentKind === "claude" || session.command === "claude") && !hasExactResumeTarget(session)) {
-    return "Resume the latest Claude conversation for this project.";
-  }
+  const agent = launchedAgent(session);
+  if (agent && !hasExactResumeTarget(session)) return `Resume the latest ${AGENT_LABELS[agent]} conversation for this project.`;
   return "Resume this session";
 }
 

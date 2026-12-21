@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { trustedIpc } from "./trusted-ipc.js";
 import {
   alfredChannels,
@@ -23,11 +25,16 @@ import {
 
 let inFlight = false;
 
+function onPath(command: string): boolean {
+  return (process.env.PATH ?? "").split(path.delimiter).some((dir) => dir !== "" && existsSync(path.join(dir, command)));
+}
+
 export function registerAlfredIpc(): void {
   trustedIpc.handle(alfredChannels.runtimeStatus, (): AlfredRuntimeStatus => ({
     model: DEFAULT_MODEL,
     openRouterConfigured: Boolean(process.env.OPENROUTER_API_KEY),
     deepSeekConfigured: Boolean(process.env.DEEPSEEK_API_KEY),
+    geminiInstalled: onPath("agy"),
   }));
   trustedIpc.handle(alfredChannels.planGet, (): Promise<AlfredStagedPlanSnapshotResponse> => getStagedPlansSnapshot());
   trustedIpc.handle(

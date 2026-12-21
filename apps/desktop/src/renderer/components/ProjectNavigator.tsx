@@ -10,7 +10,7 @@ import { ChromeMenu } from "./ChromeMenu";
 import { SessionTree } from "./SessionTree";
 import { sessionTileKind } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
-import { isDeepSeekLaunch } from "../../shared/agent-command";
+import { AGENT_LABELS, isDeepSeekLaunch, launchedAgent } from "../../shared/agent-command";
 
 const RECENT_RESULT_LIMIT = 2;
 
@@ -403,7 +403,7 @@ export function ProjectNavigator({
 type RecentAgentResult = {
   session: SessionTile;
   workspaceLabel: string;
-  agentLabel: "Claude" | "Codex" | "DeepSeek";
+  agentLabel: string;
   status: "done" | "failed";
   activityAt?: number;
   ageLabel: string | null;
@@ -438,17 +438,10 @@ function recentAgentResults(
   )).slice(0, RECENT_RESULT_LIMIT);
 }
 
-function recentAgentLabel(session: SessionTile): "Claude" | "Codex" | "DeepSeek" | null {
+function recentAgentLabel(session: SessionTile): string | null {
   if (isDeepSeekLaunch(session.command, session.args)) return "DeepSeek";
-  const kind = session.agentKind === "claude" || session.agentKind === "codex"
-    ? session.agentKind
-    : session.detectedAgentKind === "claude" || session.detectedAgentKind === "codex"
-      ? session.detectedAgentKind
-      : session.command === "claude" || session.command === "codex"
-        ? session.command
-        : null;
-  if (!kind) return null;
-  return kind === "claude" ? "Claude" : "Codex";
+  const kind = launchedAgent(session) ?? session.detectedAgentKind;
+  return kind ? AGENT_LABELS[kind] : null;
 }
 
 function NavigatorSessionButton({
