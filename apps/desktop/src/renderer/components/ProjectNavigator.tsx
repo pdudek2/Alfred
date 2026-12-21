@@ -1,7 +1,7 @@
 import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, Folder, FolderOpen, FolderPlus, History, LayoutGrid, PanelLeftClose, Pin, PinOff, Settings2 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import type { WorkspaceMissionBrief, WorkspaceRootStatus } from "../../shared/workspace-ipc";
-import { deckAgentSessions, deckFocusSession, isFreeChatScope, isFreeChatSession, isNavigableLiveSession } from "../session-scope";
+import { deckSessions, startsInDrawer,  isFreeChatScope, isFreeChatSession, isNavigableLiveSession } from "../session-scope";
 import type { SessionTile } from "../session-state";
 import { SESSION_STATE_LABELS, sessionState } from "../session-status";
 import { sessionAgeLabel } from "../session-time";
@@ -28,7 +28,7 @@ export type ProjectNavigatorSurface = "work" | "sessions" | "analytics" | "setti
 
 export type ProjectNavigatorProps = {
   activeSessionId: string | null;
-  besideSessionId?: string | undefined;
+  paneIds?: string[] | undefined;
   actions?: ReactNode;
   onHideSidebar?: () => void;
   pinnedProjects?: ReadonlySet<string>;
@@ -40,7 +40,6 @@ export type ProjectNavigatorProps = {
   attentionCountsByWorkspace: ReadonlyMap<string, number>;
   inert?: boolean;
   now: number;
-  pinnedSessionId: string | null;
   railResizer?: ReactNode;
   sessions: SessionTile[];
   workspaces: ProjectNavigatorWorkspace[];
@@ -132,7 +131,7 @@ function RowChevron({ open }: { open: boolean }) {
 
 export function ProjectNavigator({
   activeSessionId,
-  besideSessionId,
+  paneIds,
   actions,
   onHideSidebar,
   pinnedProjects,
@@ -143,7 +142,6 @@ export function ProjectNavigator({
   attentionCountsByWorkspace,
   inert = false,
   now,
-  pinnedSessionId,
   railResizer,
   sessions,
   workspaces,
@@ -165,8 +163,8 @@ export function ProjectNavigator({
   const [expanded, setExpanded] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   // History is not inside a project, so no project row is current there.
   const onDeck = activeSurface === "work";
-  const beside = sessions.find(session => session.id === besideSessionId);
-  const activeIsSandbox = onDeck && sandboxes.some(workspace => workspace.id === activeWorkspaceId || workspace.id === beside?.workspaceId);
+  const paneProjects = new Set(sessions.filter(s => paneIds?.includes(s.id)).map(s => s.workspaceId));
+  const activeIsSandbox = onDeck && sandboxes.some(workspace => workspace.id === activeWorkspaceId || paneProjects.has(workspace.id));
   const [sandboxesOpen, setSandboxesOpen] = useState(activeIsSandbox);
   // Parents whose workers are hidden; kept while the window is open, across project switches.
   const [collapsedParentIds, setCollapsedParentIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -198,11 +196,11 @@ export function ProjectNavigator({
     const live = sessions.some((session) => isProjectLiveSession(session, workspace.id));
     const statusId = `project-${workspace.id}-status`;
     const rowIndex = visibleRows.indexOf(workspace);
-    const agents = deckAgentSessions(sessions, workspace.id);
-    const inPair = onDeck && beside !== undefined && (active || beside.workspaceId === workspace.id);
+    const agents = deckSessions(sessions, workspace.id).filter(s => !startsInDrawer(s) || isNavigableLiveSession(s));
+    const inLayout = onDeck && paneProjects.has(workspace.id);
     const hasChildren = agents.length > 0 || (active && asleepCount > 0);
-    const tree = hasChildren && (inPair || (expanded.get(workspace.id) ?? active));
-    const focusSessionId = active ? (inPair ? activeSessionId : deckFocusSession(agents, activeSessionId)?.id ?? null) : null;
+    const tree = hasChildren && (inLayout || (expanded.get(workspace.id) ?? active));
+    const focusSessionId = active ? activeSessionId ?? agents.find(s => !startsInDrawer(s))?.id ?? null : null;
     const branch = tree ? workspace.gitBranch : undefined;
     const FolderIcon = tree ? FolderOpen : Folder;
     const isPinned = pinnedProjects?.has(workspace.id);
@@ -210,8 +208,8 @@ export function ProjectNavigator({
     return (
       <section className="project-item" key={workspace.id} role="listitem">
         <div className={`project-row${active ? " is-active" : ""}${tree ? " has-tree" : ""}`}>
-          {hasChildren && inPair && <RowChevron open />}
-          {hasChildren && !inPair && (
+          {hasChildren && inLayout && <RowChevron open />}
+          {hasChildren && !inLayout && (
             <button type="button" className="project-disclosure" aria-expanded={tree}
               aria-label={`${tree ? "Collapse" : "Expand"} ${workspace.label}`}
               onClick={() => setExpanded(current => new Map(current).set(workspace.id, !tree))}>
@@ -256,12 +254,11 @@ export function ProjectNavigator({
         {tree && (
           <SessionTree
             asleepCount={active ? asleepCount : 0}
-            besideSessionId={inPair ? besideSessionId : undefined}
+            paneIds={paneIds}
             projectActive={active}
             collapsedParentIds={collapsedParentIds}
             focusSessionId={focusSessionId}
             now={now}
-            pinnedSessionId={active ? pinnedSessionId : null}
             sessions={agents}
             workspaceLabel={workspace.label}
             onFocusSession={active ? onFocusSession : id => onSelectSessionInWorkspace(workspace.id, id)}

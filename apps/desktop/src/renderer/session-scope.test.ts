@@ -3,9 +3,6 @@ import type { SessionTile } from "./session-state";
 import {
   deckAgentSessions,
   deckFocusSession,
-  resolveTerminalPair,
-  terminalPairFocus,
-  resolveVisitReturn,
   isSplitCandidate,
   drawerSessions,
   isFreeChatPath,
@@ -35,35 +32,14 @@ function shell(overrides: Partial<SessionTile> = {}): SessionTile {
 }
 
 describe("session scope", () => {
-  it("keeps the two positions while changing project focus and rejects stale or incomplete pairs", () => {
-    const a = session({ id: "agent", runtimeId: "live-a" });
-    const b = shell({ id: "shell", workspaceId: "B", runtimeId: "live-b" });
-    const sessions = [b, a];
-    const ids = [a.id, b.id] as const;
-    expect(terminalPairFocus(sessions, ids, "A", a.id)).toMatchObject({ split: [a, b], focusedPane: a });
-    expect(terminalPairFocus(sessions, ids, "B", b.id)).toMatchObject({ split: [a, b], focusedPane: b });
-    expect(terminalPairFocus(sessions, ids, "B", "other").split).toBeNull();
-    expect(terminalPairFocus([a], ids, "B", b.id).survivor).toBe(a);
-    expect(terminalPairFocus([a], ids, "B", "other").survivor).toBeUndefined();
-    expect(resolveTerminalPair(sessions, [b.id, a.id])).toEqual([b, a]);
-    expect(resolveTerminalPair(sessions, [a.id, a.id])).toBeNull();
-    expect(resolveTerminalPair([a], [a.id, b.id])).toBeNull();
+  it("only offers running terminals to open beside a pane", () => {
+    const live = session({ runtimeId: "one" });
+    expect(isSplitCandidate(live)).toBe(true);
     expect(isSplitCandidate(session())).toBe(false);
-    expect(isSplitCandidate({ ...a, stage: "staged" })).toBe(false);
+    expect(isSplitCandidate({ ...live, stage: "staged" })).toBe(false);
     for (const runtimeStatus of ["starting", "restored", "exited", "error", "unavailable"] as const) {
-      expect(resolveTerminalPair([{ ...a, runtimeStatus }, b], [a.id, b.id])).toBeNull();
+      expect(isSplitCandidate({ ...live, runtimeStatus })).toBe(false);
     }
-  });
-
-  it("returns to the same processes after a visit, keeping only survivors on exit or restart", () => {
-    const a = session({ id: "agent", runtimeId: "live-a" });
-    const b = shell({ id: "shell", workspaceId: "B", runtimeId: "live-b" });
-    const origin = { focusedRuntime: "live-b", pair: ["live-a", "live-b"] } as const;
-    expect(resolveVisitReturn([b, a], origin)).toEqual({ focus: b, pair: [a.id, b.id] });
-    expect(resolveVisitReturn([a, { ...b, runtimeId: "restarted" }], origin)).toEqual({ focus: a, pair: null });
-    expect(resolveVisitReturn([{ ...a, runtimeStatus: "exited" }, b], origin)).toEqual({ focus: b, pair: null });
-    expect(resolveVisitReturn([], origin)).toBeNull();
-    expect(resolveVisitReturn([a, b], { ...origin, pair: null })).toEqual({ focus: b, pair: null });
   });
 
   it("splits a project's live sessions into deck agents and drawer shells", () => {
@@ -79,8 +55,8 @@ describe("session scope", () => {
       shell({ id: "other-project-shell", workspaceId: "B" }),
     ];
 
-    expect(deckAgentSessions(sessions, "A").map((item) => item.id)).toEqual(["codex-1", "typed-1", "ended-codex"]);
-    expect(drawerSessions(sessions, "A").map((item) => item.id)).toEqual(["manual-1", "dev-1"]);
+    expect(deckAgentSessions(sessions, "A").map((item) => item.id)).toEqual(["codex-1", "ended-codex"]);
+    expect(drawerSessions(sessions, "A").map((item) => item.id)).toEqual(["manual-1", "dev-1", "typed-1"]);
     expect(isShellSession(shell({ command: "claude" }))).toBe(false);
     // A shell selected last never becomes the focus, which picks among agents.
     expect(deckFocusSession(deckAgentSessions(sessions, "A"), "manual-1")?.id).toBe("codex-1");

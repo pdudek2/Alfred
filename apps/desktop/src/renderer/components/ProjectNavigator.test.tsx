@@ -45,6 +45,7 @@ function liveSession(
 ): SessionTile {
   return {
     id,
+    runtimeId: "pty-" + id,
     title,
     workspaceId,
     cwd,
@@ -80,7 +81,6 @@ function navigator(props: Partial<ProjectNavigatorProps> = {}) {
       asleepCount={0}
       attentionCountsByWorkspace={new Map()}
       now={Date.now()}
-      pinnedSessionId={null}
       sessions={sessions}
       workspaces={workspaces}
       workspaceActions={<button type="button">Project actions</button>}
@@ -190,7 +190,7 @@ describe("ProjectNavigator", () => {
     expect(onNewWorker).toHaveBeenCalledWith("codex-live");
     expect(onOpenAsleep).toHaveBeenCalledOnce();
 
-    rerender(navigator({ pinnedSessionId: "claude-live" }));
+    rerender(navigator({ paneIds: ["codex-live", "claude-live"] }));
     expect(screen.queryByRole("button", { name: "Pin under the focus", description: /Claude · CSS/ })).toBeNull();
   });
 
@@ -399,11 +399,11 @@ describe("ProjectNavigator", () => {
     const user = userEvent.setup();
     const onSelectSessionInWorkspace = vi.fn();
     renderNavigator({ sessions: [...sessions, agent("review", "IRON", "working"), shell("zsh", "IRON", true)],
-      besideSessionId: "review", onSelectSessionInWorkspace });
+      paneIds: ["claude-live", "review"], onSelectSessionInWorkspace });
     const tree = screen.getByRole("list", { name: "Sessions in IronLog" });
     const row = within(tree).getByRole("button", { name: /review/ });
     expect(row).not.toHaveAttribute("aria-current");
-    expect(tree).not.toHaveTextContent("zsh");
+    expect(tree).toHaveTextContent("zsh");
     await user.click(row);
     expect(onSelectSessionInWorkspace).toHaveBeenCalledWith("IRON", "review");
   });

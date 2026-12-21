@@ -14,14 +14,14 @@ test("swaps the focused terminal from the rail's tree without remounting any xte
   // The first shell waits in the drawer; the deck holds the agents.
   await expect(page.getByTestId("terminal-tile")).toHaveCount(3);
   await expect(page.locator('[data-testid="terminal-tile"]:visible')).toHaveCount(1);
-  // The tree lists every agent, the focus included, which it marks as current.
   const rows = sessionTree(page).locator(".session-tree-row");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
+  await expect(treeRow(page, "manual-1")).toBeVisible();
   await expect(sessionTree(page).locator('.session-tree-row[aria-current="true"]')).toHaveCount(1);
 
   const beforeHosts = await captureHosts(page, 3);
   const focusedBefore = await visibleSessionId(page);
-  const target = sessionTree(page).locator('.session-tree-row:not([aria-current])').first();
+  const target = treeRow(page, "codex-1");
   const targetId = await target.getAttribute("data-session-id");
   expect(targetId).not.toBe(focusedBefore);
 
@@ -57,9 +57,8 @@ test.describe("draft plan line", () => {
     await expect(page.getByTestId("terminal-grid").locator('[data-session-id="fixture-item-1"]')).toHaveCount(0);
 
     await launchReadyDrafts(page, "Launch 1 ready draft");
-    // Launching does not take focus; the launched shell joins the drawer's tabs, not the rail's tree.
     await expect(page.getByRole("tablist", { name: "Shells" }).getByRole("tab", { name: /Fixture item 1/ })).toBeVisible();
-    await expect(treeRow(page, "fixture-item-1")).toHaveCount(0);
+    await expect(treeRow(page, "fixture-item-1")).toBeVisible();
     await expect(treeRow(page, "claude-1")).toHaveAttribute("aria-current", "true");
   });
 });

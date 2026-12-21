@@ -1,6 +1,9 @@
+import type { PaneLayout } from "../../shared/pane-layout";
+import { singlePane, togglePin } from "../pane-layout";
+import { PaneDivider, paneGrid, paneSide, startPaneDrag, usePaneDrop } from "./PaneControls";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { Check, ChevronDown, Ellipsis, Plus, X } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, Maximize2, Minimize2, Pin, PinOff, Plus, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -104,14 +107,18 @@ function captureAgentTitleInput(state: AgentTitleInputCapture, data: string): Ag
 export type TerminalStartAttempt = { readonly workspaceId: string };
 
 type TerminalSplit = {
-  panes: readonly [SessionTile, SessionTile];
+  layout: PaneLayout;
+  panes: SessionTile[];
   workspaces: readonly { id: string; label: string; rootPath?: string | undefined; gitBranch?: string | undefined }[];
-  focus: (session: SessionTile) => void;
-  keep: (session: SessionTile) => void;
+  update: (next: PaneLayout) => void;
+  resize: (next: PaneLayout) => void;
+  remove: (id: string) => void;
 };
 
 type TerminalDeskProps = {
   split?: TerminalSplit | null;
+  dropAnchor?: string | undefined;
+  onDropPane?: (next: PaneLayout) => void;
   activeWorkspaceId: string;
   armedRecoverySessionIds: Set<string>;
   /** The app's one session clock, shared with every other surface. */
@@ -128,10 +135,6 @@ type TerminalDeskProps = {
   onSelectDrawerSession: (sessionId: string) => void;
   /** With no agent on the deck, an open file takes the deck's place above the drawer. */
   filePane?: ReactNode;
-  pinnedSessionId: string | null;
-  /** The pinned terminal sits beside the focus rather than under it. */
-  pinBeside: boolean;
-  onTogglePinBeside: () => void;
   selectedSessionId: string | null;
   sessions: SessionTile[];
   /** False until the saved sessions are in; an empty deck says nothing before then. */
@@ -160,8 +163,6 @@ type TerminalDeskProps = {
   onRuntimeSessionStarting: (tileId: string, attempt: TerminalStartAttempt) => boolean;
   onRuntimeSessionUnavailable: (tileId: string) => void;
   onRenameSession: (sessionId: string, title: string, byYou?: boolean) => void;
-  /** Keeps a session under the focus in a 3:2 split, or none. */
-  onPinSession: (sessionId: string | null) => void;
   onSelectSession: (sessionId: string) => void;
   planLine?: ReactNode;
   /** The project preview while it is open and no agent is on the deck: it takes the deck's place above the drawer. */
@@ -171,7 +172,7 @@ type TerminalDeskProps = {
 };
 
 export function TerminalDesk({
-  split,
+  split, dropAnchor, onDropPane,
   activeWorkspaceId,
   armedRecoverySessionIds,
   now,
@@ -184,9 +185,6 @@ export function TerminalDesk({
   onHideDrawer,
   onSelectDrawerSession,
   filePane,
-  pinnedSessionId,
-  pinBeside,
-  onTogglePinBeside,
   selectedSessionId,
   sessions,
   sessionsLoaded,
@@ -214,13 +212,16 @@ export function TerminalDesk({
   onRuntimeSessionStarting,
   onRuntimeSessionUnavailable,
   onRenameSession,
-  onPinSession,
   onSelectSession,
   planLine,
   previewPane,
   sessionMetaSlot = null,
 }: TerminalDeskProps) {
-  const gridRef = useRef<HTMLDivElement | null>(null);
+  const layout = split?.layout;
+  const multiple = !!layout && layout.ids.length > 1;
+  const drop = usePaneDrop(multiple ? layout : dropAnchor ? singlePane(dropAnchor) : undefined, next => {
+    if (next.ids.every(id => sessions.some(s => s.id === id && s.stage === "live" && (s.runtimeStatus === "live" || layout?.ids.includes(id))))) onDropPane?.(next);
+  });
   const gridColumnRef = useRef<HTMLDivElement | null>(null);
   const activeSessions = sessions.filter(
     (session) => session.workspaceId === activeWorkspaceId && isWorkSession(session),
@@ -229,17 +230,13 @@ export function TerminalDesk({
     (session) => session.workspaceId === activeWorkspaceId && session.runtimeStatus === "restored",
   );
   const workspaceUnavailable = workspaceRootStatus === "missing";
-  // Drafts live on the plan line, not on the deck; shells live in the drawer.
   const liveSessions = deckAgentSessions(sessions, activeWorkspaceId);
-  const shells = drawerSessions(sessions, activeWorkspaceId);
+  const shells = drawerSessions(sessions, activeWorkspaceId).filter(s => !layout?.ids.includes(s.id));
   const drawerSession = drawerOpen ? shells.find((session) => session.id === drawerSessionId) ?? shells[0] ?? null : null;
   const hasDrafts = !workspaceUnavailable && activeSessions.some((session) => session.stage === "staged");
   const draftSelected = activeSessions.some((session) => session.id === selectedSessionId && session.stage === "staged");
-  // One focused agent; the rest wait in the rail's session tree.
   const focusSession = split?.panes.find(s => s.id === selectedSessionId) ?? deckFocusSession(liveSessions, selectedSessionId);
-  // Opening the pinned session makes it the focus; its pin waits until the focus moves on.
-  const pinnedSession = split ? null : liveSessions.find((session) => session.id === pinnedSessionId && session.id !== focusSession?.id) ?? null;
-  const renderedSessions = sessions.filter((session) => isWorkSession(session) && session.stage === "live");
+  const renderedSessions = sessions.filter(s => s.stage === "live" && (isWorkSession(s) || layout?.ids.includes(s.id)));
   // A draft opened in Details must not hand the selection (and terminal focus) to a live tile.
   const inspectedSession = draftSelected && !split ? null : focusSession;
 
@@ -255,37 +252,19 @@ export function TerminalDesk({
     return () => column.removeEventListener("wheel", handleWheel);
   }, []);
 
-  // Pin and Unpin remove the control you pressed, so focus goes to the inverse action or back to the focus.
-  const pinFocusRef = useRef<"unpin" | "focus" | null>(null);
-  const pinSession = (sessionId: string | null) => {
-    pinFocusRef.current = sessionId === null ? "focus" : "unpin";
-    onPinSession(sessionId);
-  };
-  // Pin on a rail row is pressed outside the deck; the new pin's Unpin takes the keyboard all the same.
-  const previousPinnedIdRef = useRef(pinnedSession?.id ?? null);
-  useEffect(() => {
-    const previous = previousPinnedIdRef.current;
-    previousPinnedIdRef.current = pinnedSession?.id ?? null;
-    if (pinnedSession && pinnedSession.id !== previous && pinFocusRef.current === null) pinFocusRef.current = "unpin";
-  }, [pinnedSession]);
-  useEffect(() => {
-    const target = pinFocusRef.current;
-    pinFocusRef.current = null;
-    if (!target) return;
-    const grid = gridRef.current;
-    const element = target === "unpin"
-      ? grid?.querySelector<HTMLElement>(".terminal-tile.pinned .terminal-pinned-unpin")
-      : Array.from(grid?.querySelectorAll<HTMLElement>(".terminal-tile") ?? [])
-        .find((tile) => tile.dataset.sessionId === focusSession?.id);
-    element?.focus({ preventScroll: true });
-  }, [focusSession?.id, pinnedSession?.id]);
-
   return (
     <section className="terminal-stage headerless" aria-label="terminals">
       <div className="terminal-stage-body">
         <div ref={gridColumnRef} className="terminal-grid-column">
           {hasDrafts && planLine}
-          <div className={`terminal-grid ${split ? "has-pair" : ""} ${pinnedSession ? "has-pin" : ""} ${pinnedSession && pinBeside ? "pin-beside" : ""} ${drawerOpen ? "has-drawer" : ""}`} data-testid="terminal-grid" ref={gridRef}>
+          <div className={`terminal-grid ${multiple ? "has-pair" : ""} ${drawerOpen ? "has-drawer" : ""}`}
+            data-count={layout?.ids.length} data-stacked={layout?.stacked || undefined} data-maximized={layout?.maximized || undefined}
+            style={paneGrid(layout)} data-testid="terminal-grid" {...drop.handlers}>
+          {multiple && !layout.maximized && split && <>
+            {!layout.stacked && <PaneDivider axis="x" layout={layout} update={split.resize} />}
+            {(layout.stacked || layout.ids.length > 2) && <PaneDivider axis="y" layout={layout} update={split.resize} />}
+          </>}
+          {drop.preview}
           {/* With no agent, Preview or an open file takes the deck's place above the drawer. */}
           {sessionsLoaded && !split && liveSessions.length === 0 && (previewPane || filePane ? (
             <div className="terminal-deck-pane">{previewPane}{filePane}</div>
@@ -350,12 +329,12 @@ export function TerminalDesk({
           )}
           {renderedSessions.map((session) => {
             // Every live terminal stays mounted; switching focus, project or drawer tab only hides it.
-            const side = split?.panes[0].id === session.id ? "left" : split?.panes[1].id === session.id ? "right" : null;
-            const project = side && split ? split.workspaces.find(w => w.id === session.workspaceId) : undefined;
-            const workspaceHidden = !side && session.workspaceId !== activeWorkspaceId;
-            const pinned = !workspaceHidden && session.id === pinnedSession?.id;
+            const placed = !!layout && layout.ids.includes(session.id);
+            const visible = placed && (!layout.maximized || session.id === layout.focus);
+            const project = placed && split ? split.workspaces.find(w => w.id === session.workspaceId) : undefined;
+            const workspaceHidden = !placed && session.workspaceId !== activeWorkspaceId;
             const inDrawer = !workspaceHidden && session.id === drawerSession?.id;
-            const layoutHidden = !workspaceHidden && !side && session.id !== focusSession?.id && !pinned && !inDrawer;
+            const layoutHidden = !workspaceHidden && !inDrawer && (layout ? !visible : session.id !== focusSession?.id);
             return (
               <ManualTerminalTile
                 cwd={session.cwd}
@@ -372,16 +351,19 @@ export function TerminalDesk({
                 workspaceId={session.workspaceId}
                 workspaceGitBranch={project ? project.gitBranch : workspaceGitBranch}
                 workspaceRootPath={project ? project.rootPath : workspaceRootPath}
-                pane={side && split ? {
-                  side,
+                pane={placed && split && multiple ? {
+                  side: paneSide(layout, session.id),
                   project: project?.label ?? session.workspaceId,
-                  remove: () => split.keep(split.panes[side === "left" ? 1 : 0]),
+                  pin: () => split.update(togglePin(layout, session.id)),
+                  zoom: () => split.update({ ...layout, focus: session.id, maximized: !layout.maximized }),
+                  maximized: layout.maximized,
+                  remove: () => split.remove(session.id),
                 } : null}
                 workTree={session.workTree}
                 title={session.title}
                 layoutHidden={layoutHidden}
                 workspaceHidden={workspaceHidden}
-                pinned={pinned}
+                pinned={placed && layout.pinned.includes(session.id)}
                 inDrawer={inDrawer}
                 drawerFocusRequestKey={inDrawer ? drawerFocusRequestKey : 0}
                 sessionMetaSlot={sessionMetaSlot}
@@ -410,12 +392,8 @@ export function TerminalDesk({
                 onClose={() => onCloseSession(session.id)}
                 onContinueRestoredSession={() => onContinueRestoredSession(session.id)}
                 onRestartSession={() => onRestartSession(session.id)}
-                // Typing in the pinned terminal or the drawer keeps the focus, the breadcrumb and Details where they are.
-                onSelectSession={side && split ? () => split.focus(session)
-                  : pinned || inDrawer ? () => {} : () => onSelectSession(session.id)}
-                onUnpin={() => pinSession(null)}
-                pinBeside={pinBeside}
-                onTogglePinBeside={onTogglePinBeside}
+                onSelectSession={placed && split ? () => { if (multiple) split.update({ ...layout, focus: session.id }); }
+                  : inDrawer ? () => {} : () => onSelectSession(session.id)}
                 onRuntimeSessionFailed={onRuntimeSessionFailed}
                 onRuntimeSessionExited={onRuntimeSessionExited}
                 onRuntimeSessionOutput={onRuntimeSessionOutput}
@@ -682,9 +660,6 @@ function ManualTerminalTile({
   onRuntimeSessionUnavailable,
   onOpenExternalTerminal,
   onRenameSession,
-  onUnpin,
-  pinBeside = false,
-  onTogglePinBeside,
   pane,
   pinned = false,
   inDrawer = false,
@@ -747,12 +722,8 @@ function ManualTerminalTile({
   onRuntimeSessionUnavailable: (tileId: string) => void;
   onOpenExternalTerminal: (cwd: string) => Promise<boolean>;
   onRenameSession: (sessionId: string, title: string, byYou?: boolean) => void;
-  onUnpin: () => void;
-  pinBeside?: boolean;
-  onTogglePinBeside?: () => void;
-  /** Shown under the focus with its own header instead of the session strip (v4 Pinned board). */
-  pinned?: boolean;
-  pane?: { side: "left" | "right"; project: string; remove: () => void } | null;
+  pinned?: boolean | undefined;
+  pane?: { side: string; project: string; remove: () => void; pin: () => void; zoom: () => void; maximized: boolean } | null;
   /** The drawer's selected shell, shown under its tabs. */
   inDrawer?: boolean;
   /** Bumped while the tile is in the drawer to give it the keyboard. */
@@ -818,8 +789,8 @@ function ManualTerminalTile({
   const kindMeta = tileKindMeta(kind);
   const restoredTranscript = runtimeStatus === "restored" && !runtimeId;
   const tileStatus = restoredTranscript ? "restored" : status;
-  // The focused, unpinned tile puts its details in the top bar.
-  const focusBox = !workspaceHidden && !layoutHidden && !pinned && !inDrawer && (!pane || selected);
+  // The focused tile puts its details in the top bar.
+  const focusBox = !workspaceHidden && !layoutHidden && !inDrawer && (!pane || selected);
   // A file dragged over a connected terminal: its path is pasted at the prompt on drop, as Ghostty does.
   const [fileDragOver, setFileDragOver] = useState(false);
   const fileDragDepthRef = useRef(0);
@@ -1590,6 +1561,8 @@ function ManualTerminalTile({
       {pane && (
         <header className="terminal-pane-head">
           <button type="button" className="pane-label" onClick={onSelectSession}
+            draggable={runtimeStatus === "live"} onDragStart={event => startPaneDrag(event, sessionKey)}
+            onDoubleClick={pane.zoom}
             aria-pressed={selected} title={locationTitle}>
             <span className={`pane-kind kind-${kind}`} title={kindMeta.label}><TileKindIcon kind={kind} size={15} /></span>
             <span className="pane-project">{pane.project}</span>
@@ -1597,28 +1570,21 @@ function ManualTerminalTile({
             <strong>{title}</strong>
             {workspaceGitBranch && <span className="pane-branch">{workTree?.branch ?? workspaceGitBranch}</span>}
           </button>
+          <button type="button" className="pane-pin" aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
+            title={pinned ? "Unpin pane" : "Pin to prevent replacement"} onClick={pane.pin} aria-pressed={pinned}>
+            {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          </button>
+          <button type="button" className="pane-zoom" aria-label={pane.maximized ? "Restore panes" : "Maximize " + title}
+            title={(pane.maximized ? "Restore panes" : "Maximize pane") + " (⌘⇧Enter)"} onClick={pane.zoom}>
+            {pane.maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
           <button type="button" className="pane-remove" onClick={pane.remove}
             title="Remove from split and keep running" aria-label={`Remove ${pane.project} / ${title} from split`}>
             <X size={14} aria-hidden="true" />
           </button>
         </header>
       )}
-      {pinned ? (
-        <header className="terminal-pinned-head">
-          <SessionStatusGlyph kind={displayStatus.kind} label={displayStatus.label} />
-          <span className="terminal-pinned-title">{title}</span>
-          <span className="terminal-pinned-kind">{kindMeta.label}</span>
-          <button
-            type="button"
-            className="terminal-pinned-place"
-            aria-label={`Show ${title} ${pinBeside ? "under" : "beside"} the focus`}
-            onClick={onTogglePinBeside}
-          >
-            {pinBeside ? "Below" : "Beside"}
-          </button>
-          <button type="button" className="terminal-pinned-unpin" aria-label={`Unpin ${title}`} onClick={onUnpin}>Unpin</button>
-        </header>
-      ) : (stripNote || resumeAction) && (
+      {(stripNote || resumeAction) && (
         <footer className="session-strip">
           {stripNote && <p className="session-strip-note" role="note">{stripNote}</p>}
           {resumeAction && (

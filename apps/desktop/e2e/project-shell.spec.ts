@@ -78,11 +78,9 @@ test("proves the project-first shell without replacing xterm", async ({ harness 
   await switchProject(page, "Fixture Beta");
   await switchProject(page, "Fixture Alpha");
 
-  // The active project lists its agent, the focus, in its tree and its five shells on the drawer's tabs;
-  // Free Chats keep their rows.
   await expect(navigator.locator(".project-session[data-session-id^='manual-']")).toHaveCount(0);
   const activeSessionGroup = page.getByRole("list", { name: "Sessions in Fixture Alpha" });
-  await expect(activeSessionGroup.locator(".session-tree-row")).toHaveCount(1);
+  await expect(activeSessionGroup.locator(".session-tree-row")).toHaveCount(6);
   const shellTabs = page.getByRole("tablist", { name: "Shells" });
   await expect(shellTabs.getByRole("tab")).toHaveCount(5);
   await expect(shellTabs.getByRole("tab", { name: new RegExp(longSessionLabel) })).toBeVisible();

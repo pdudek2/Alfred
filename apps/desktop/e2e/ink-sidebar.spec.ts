@@ -73,7 +73,8 @@ test("keeps the active pane, both project trees and a long approval in sync", as
   await expect(second.locator(".xterm-helper-textarea")).toBeFocused();
   await expect(row("codex-1")).toHaveAttribute("aria-current", "true");
   await expect(row("claude-1")).not.toHaveAttribute("aria-current");
-  await expect(rail.locator(".session-tree-row")).toHaveCount(2);
+  await expect(rail.locator(".session-tree-row")).toHaveCount(3);
+  await expect(row("manual-1")).toBeVisible();
   await capture("pair");
   await title("Restore the selected terminal and working directory across all open projects");
   await sendHook(claude, "PermissionRequest", { tool_name: "Bash", tool_input: {

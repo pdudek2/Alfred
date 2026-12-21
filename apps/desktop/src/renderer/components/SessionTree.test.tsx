@@ -16,6 +16,7 @@ const now = Date.now();
 function session(id: string, overrides: Partial<SessionTile> = {}): SessionTile {
   return {
     id,
+    runtimeId: "pty-" + id,
     title: id,
     workspaceId: "A",
     cwd: "/repo",
@@ -32,7 +33,6 @@ function renderTree(sessions: SessionTile[], overrides: Partial<Parameters<typeo
     collapsedParentIds: new Set<string>(),
     focusSessionId: null,
     now,
-    pinnedSessionId: null,
     sessions,
     workspaceLabel: "Alfred",
     onFocusSession: vi.fn(),

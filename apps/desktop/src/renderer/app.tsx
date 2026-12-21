@@ -92,7 +92,9 @@ import {
 import { shortenPath } from "./path-display";
 import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
-import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, resolveTerminalPair, resolveVisitReturn, terminalPairFocus, type TerminalPairIds, type VisitOrigin } from "./session-scope";
+import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, startsInDrawer } from "./session-scope";
+import { MAX_PANES, type PaneLayout } from "../shared/pane-layout";
+import { addPane, recoverLayout, resolveVisitReturn, retainPanes, selectPane, singlePane, swapPanes, togglePin, type VisitOrigin } from "./pane-layout";
 import type { AgentStartScreen } from "./agent-start-screen";
 import type { CodingAgentKind } from "../shared/agent-command";
 import { sessionExitSentence } from "../shared/activity-presentation";
@@ -165,10 +167,9 @@ export function App() {
   const [terminalSessions, setTerminalSessions] = useState<SessionTile[]>([]);
   const [sessionStatusAnnouncement, setSessionStatusAnnouncement] = useState<string>("");
   const [selectedSessionIdsByWorkspace, setSelectedSessionIdsByWorkspace] = useState<Record<string, string>>({});
-  // At most one session per project kept under the focus (contract: Pin). It lasts for this run of the app.
-  const [pinnedSessionIdsByWorkspace, setPinnedSessionIdsByWorkspace] = useState<Record<string, string>>({});
-  const [pinBeside, setPinBeside] = useState(false);
-  const [splitIds, setSplitIds] = useState<TerminalPairIds | null>(null);
+  const [layout, setLayout] = useState<PaneLayout | null>(null);
+  const [layoutDrawer, setLayoutDrawer] = useState(false);
+  const startBeside = useRef<PaneLayout | null>(null);
   const [visit, setVisit] = useState<{ targetId: string; origin: VisitOrigin } | null>(null);
   const [lastTerminalId, setLastTerminalId] = useState<string | null>(null);
   const [splitSource, setSplitSource] = useState<string | null>(null);
@@ -211,8 +212,6 @@ export function App() {
   const [drawerOpenByWorkspace, setDrawerOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [drawerSessionIdsByWorkspace, setDrawerSessionIdsByWorkspace] = useState<Record<string, string>>({});
   const [drawerFocusRequestKey, setDrawerFocusRequestKey] = useState(0);
-  // A shell where you started claude or codex: the deck's focus while the agent runs, without replacing your selection.
-  const [promotedShellIdsByWorkspace, setPromotedShellIdsByWorkspace] = useState<Record<string, string>>({});
   const [externalSessions, setExternalSessions] = useState<ExternalSessionSummary[]>([]);
   const [externalSessionsError, setExternalSessionsError] = useState<string | null>(null);
   const [externalSessionsLoading, setExternalSessionsLoading] = useState<boolean>(false);
@@ -257,10 +256,12 @@ export function App() {
   const closeNewSession = useCallback(() => {
     newSessionGenerationRef.current += 1;
     setNewSessionOpen(false);
+    startBeside.current = null;
   }, []);
   const openNewSession = useCallback((kind?: NewSessionKind) => {
     if (!workspacesReady) return;
     newSessionGenerationRef.current += 1;
+    startBeside.current = null;
     setNewSessionOpening(newSessionGenerationRef.current);
     setPlanning(kind === "plan");
     if (kind && kind !== "plan") setNewSessionKind(kind);
@@ -314,9 +315,25 @@ export function App() {
   }).total;
   const activeWorkSessionsById = new Map(activeWorkSessions.map((session) => [session.id, session]));
   const activeSelectedSessionId = selectedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
-  const { split, focusedPane, survivor } = terminalPairFocus(
-    terminalSessions, splitIds, activeWorkspace.id, activeSelectedSessionId,
-  );
+  const currentLayout = layout && retainPanes(layout, id => terminalSessions.some(s =>
+    s.id === id && s.stage === "live" && s.runtimeStatus !== "error" && s.runtimeStatus !== "exited" && s.runtimeStatus !== "unavailable"));
+  if (layout !== currentLayout) {
+    setLayout(currentLayout);
+    const survivor = terminalSessions.find(s => s.id === currentLayout?.focus);
+    if (survivor && !visit && layout?.focus !== survivor.id) {
+      setActiveWorkspaceId(survivor.workspaceId);
+      setSelectedSessionIdsByWorkspace({ ...selectedSessionIdsByWorkspace, [survivor.workspaceId]: survivor.id });
+      setTerminalFocusRequestKey(terminalFocusRequestKey + 1);
+    }
+  }
+  const paneFocus = terminalSessions.find(s => s.id === currentLayout?.focus);
+  const visitor = visit && terminalSessions.find(s => s.id === visit.targetId);
+  const visibleLayout = visitor ? singlePane(visitor.id) : paneFocus?.workspaceId === activeWorkspace.id ? currentLayout : null;
+  const split = visibleLayout?.ids.map(id => terminalSessions.find(s => s.id === id)!) ?? null;
+  const focusedPane = visitor ?? (visibleLayout ? paneFocus : undefined);
+  useEffect(() => {
+    if (workspacesReady) void getDesktopLayoutApi()?.setPaneLayout?.(currentLayout);
+  }, [workspacesReady, currentLayout]);
   const activePreviewCandidates = previewCandidates.flatMap((candidate) => {
     if (focusedPane && candidate.sessionId !== focusedPane.id) return [];
     const source = candidate.workspaceId === activeWorkspace.id ? activeWorkSessionsById.get(candidate.sessionId) : undefined;
@@ -331,52 +348,41 @@ export function App() {
   const activePreviewRefreshKey = previewRefreshKeysByWorkspace[activeWorkspace.id] ?? 0;
   const previewVisible = activePreviewCandidates.length > 0;
   const activePreviewDockOpen = previewVisible && (previewDockOpenByWorkspace[activeWorkspace.id] ?? false);
-  const activePinnedSessionId = split || visit ? null : pinnedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
   const newSessionParent = newSessionParentId === null || !newSessionOpen ? null : terminalSessions.find((session) => session.id === newSessionParentId) ?? null;
   const activeDeckAgents = deckAgentSessions(terminalSessions, activeWorkspace.id);
-  const activeDrawerShells = drawerSessions(terminalSessions, activeWorkspace.id);
-  const activeDrawerOpen = !split && !visit && (drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0);
+  const activeDrawerShells = drawerSessions(terminalSessions, activeWorkspace.id).filter(s => !visibleLayout?.ids.includes(s.id));
+  const activeDrawerOpen = !visit && (split ? layoutDrawer : drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0);
   const activeDrawerShell =
     activeDrawerShells.find((session) => session.id === drawerSessionIdsByWorkspace[activeWorkspace.id]) ?? activeDrawerShells[0] ?? null;
-  const activePromotedShellId = split ? undefined : promotedShellIdsByWorkspace[activeWorkspace.id];
-  // The deck's focus: a shell you started an agent in, while the agent runs; else your pick.
-  const activeFocusSessionId = activePromotedShellId && activeDeckAgents.some((session) => session.id === activePromotedShellId)
-    ? activePromotedShellId
-    : activeSelectedSessionId;
+  const activeFocusSessionId = focusedPane?.id ?? activeSelectedSessionId;
   const activeFocusableSessions = activeWorkSessions.filter((session) =>
     session === focusedPane || session.stage === "staged" || activeDeckAgents.includes(session),
   );
-  const activeSelectedSession =
+  const activeSelectedSession = focusedPane ??
     activeFocusableSessions.find((session) => session.id === activeFocusSessionId) ?? activeDeckAgents[0] ?? null;
-  if (visit && (split || activeSelectedSession?.id !== visit.targetId || !resolveVisitReturn(terminalSessions, visit.origin))) {
-    setVisit(null);
+  if (visit) {
+    const previous = resolveVisitReturn(terminalSessions, visit.origin);
+    if (!previous || !visitor || isAsleepOrEnded(visitor)) {
+      setVisit(null);
+      if (previous) {
+        setActiveWorkspaceId(previous.focus.workspaceId);
+        setSelectedSessionIdsByWorkspace({ ...selectedSessionIdsByWorkspace, [previous.focus.workspaceId]: previous.focus.id });
+        setTerminalFocusRequestKey(terminalFocusRequestKey + 1);
+      }
+    }
   }
-  const visiting = visit !== null && activeSurface === "work";
+  const visiting = (!!visit || (!!currentLayout && !visibleLayout)) && activeSurface === "work";
   const activeInspectedSession = activeSelectedSession;
-  const lastVisibleTerminal = lastTerminalId && (lastTerminalId === activePinnedSessionId
-    || (activeDrawerOpen && lastTerminalId === activeDrawerShell?.id))
-    ? activeWorkSessionsById.get(lastTerminalId)
-    : undefined;
+  const lastVisibleTerminal = !split && activeDrawerOpen && lastTerminalId === activeDrawerShell?.id ? activeDrawerShell : undefined;
   const splitAnchor = splitSource
     ? terminalSessions.find(session => session.id === splitSource)
     : [lastVisibleTerminal, activeSelectedSession, activeDrawerShell].find(session => session && isSplitCandidate(session));
-  const canSplit = !split && activeSurface === "work" && splitAnchor && isSplitCandidate(splitAnchor);
-  if (splitSource && !canSplit) {
+  const canArrange = !visit && activeSurface === "work" && splitAnchor && isSplitCandidate(splitAnchor);
+  const canSplit = canArrange && (split?.length ?? 0) < MAX_PANES;
+  if (splitSource && !canArrange) {
     setSplitSource(null);
     setCommandPaletteOpen(false);
     setCommandQuery("");
-  }
-  if (splitIds && !split) {
-    setSplitIds(null);
-    if (survivor) {
-      setActiveWorkspaceId(survivor.workspaceId);
-      setSelectedSessionIdsByWorkspace({ ...selectedSessionIdsByWorkspace, [survivor.workspaceId]: survivor.id });
-      if (isShellSession(survivor)) {
-        setDrawerSessionIdsByWorkspace({ ...drawerSessionIdsByWorkspace, [survivor.workspaceId]: survivor.id });
-        setDrawerOpenByWorkspace({ ...drawerOpenByWorkspace, [survivor.workspaceId]: true });
-        setDrawerFocusRequestKey(drawerFocusRequestKey + 1);
-      }
-    }
   }
   // Details holds the column the session stack had, so it starts open in a wide window; ⌘I hides it.
   const activeContextDrawerOpen = isDetailsOpen(detailsColumn, activeWorkspace.id);
@@ -556,8 +562,7 @@ export function App() {
 
   // A shell shows in the drawer, on its tab and with the keyboard; the deck's focus and Preview stay as they are.
   const revealShell = useCallback((workspaceId: string, sessionId: string) => {
-    setVisit(null);
-    setSplitIds(null);
+    setLayoutDrawer(true);
     setNeedsYouOpen(false);
     setActiveSurface("work");
     setActiveWorkspaceId(workspaceId);
@@ -566,6 +571,55 @@ export function App() {
     setDrawerFocusRequestKey((key) => key + 1);
   }, []);
 
+  const focusPane = useCallback((session: SessionTile) => {
+    setActiveWorkspaceId(session.workspaceId);
+    setSelectedSessionIdsByWorkspace(current => current[session.workspaceId] === session.id
+      ? current : { ...current, [session.workspaceId]: session.id });
+    setActiveSurface("work");
+    setTerminalFocusRequestKey(key => key + 1);
+  }, []);
+
+  const applyLayout = useCallback((next: PaneLayout) => {
+    const target = terminalSessionsRef.current.find(s => s.id === next.focus);
+    if (!target) return;
+    setVisit(null);
+    setLayout(next);
+    focusPane(target);
+  }, [focusPane]);
+
+  const visitSession = useCallback((target: SessionTile) => {
+    const from = focusedPane ?? lastVisibleTerminal ?? activeSelectedSession ?? activeDrawerShell;
+    if (from && from.id !== target.id && (from.runtimeId || visibleLayout)) {
+      const origin = visit?.origin ?? {
+        focusedRuntime: from.runtimeId ?? "",
+        layout: visibleLayout,
+        runtimes: new Map((split ?? [from]).map(s => [s.id, s.runtimeId])),
+      };
+      setVisit({ targetId: target.id, origin });
+    }
+    focusPane(target);
+  }, [focusedPane, lastVisibleTerminal, activeSelectedSession, activeDrawerShell, visibleLayout, visit, split, focusPane]);
+
+  const showSession = useCallback((session: SessionTile) => {
+    if (layout && session.stage === "live" && !isAsleepOrEnded(session)) {
+      const next = selectPane(layout, session.id);
+      if (next) applyLayout(next);
+      else visitSession(session);
+      return;
+    }
+    setVisit(null);
+    if (startsInDrawer(session) && session.stage === "live" && !isAsleepOrEnded(session)) {
+      setLayoutDrawer(false);
+      applyLayout(singlePane(session.id));
+      return;
+    }
+    setLayout(null);
+    focusPane(session);
+    void getDesktopLayoutApi()?.setWorkspaceViewState({
+      workspaceId: session.workspaceId, viewState: { selectedSessionId: session.id },
+    });
+  }, [applyLayout, focusPane, layout, visitSession]);
+
   const commitAddedSession = useCallback((nextSessions: SessionTile[]) => {
     const addedSession = nextSessions.at(-1);
     if (!addedSession || !workspacesReady) return;
@@ -573,6 +627,20 @@ export function App() {
 
     terminalSessionsRef.current = nextSessions;
     setTerminalSessions(nextSessions);
+    const beside = startBeside.current;
+    startBeside.current = null;
+    if (beside) {
+      const next = addPane(beside, addedSession.id);
+      if (next) {
+        setLayoutDrawer(false);
+        applyLayout(next);
+        return;
+      }
+    }
+    if (layout && (!isShellSession(addedSession) || newSessionOpen)) {
+      showSession(addedSession);
+      return;
+    }
     if (isShellSession(addedSession)) {
       revealShell(addedSession.workspaceId, addedSession.id);
       return;
@@ -588,7 +656,7 @@ export function App() {
       workspaceId: addedSession.workspaceId,
       viewState: { selectedSessionId: addedSession.id },
     });
-  }, [revealShell, workspacesReady]);
+  }, [applyLayout, layout, newSessionOpen, revealShell, showSession, workspacesReady]);
 
   const handleAddAgentSession = useCallback((kind: CodingAgentKind | "deepseek", workspace: Workspace = activeWorkspace, prompt = "", parentSessionId?: string, worktree = false) => {
     if (workspace.rootStatus === "missing") return;
@@ -845,14 +913,14 @@ export function App() {
   }, []);
 
   const handleToggleDrawer = useCallback(() => {
-    setVisit(null);
-    setSplitIds(null);
+    if (visit) return;
     const open = !activeDrawerOpen;
-    setDrawerOpenByWorkspace((current) => ({ ...current, [activeWorkspace.id]: open }));
+    if (visibleLayout) setLayoutDrawer(open);
+    else setDrawerOpenByWorkspace((current) => ({ ...current, [activeWorkspace.id]: open }));
     if (open) setDrawerFocusRequestKey((key) => key + 1);
     // Hiding the drawer that has the keyboard hands it back to the deck.
     else if (document.activeElement?.closest(".terminal-tile.in-drawer, .shell-drawer-head")) setTerminalFocusRequestKey((key) => key + 1);
-  }, [activeDrawerOpen, activeWorkspace.id]);
+  }, [activeDrawerOpen, activeWorkspace.id, visibleLayout, visit]);
 
   const handleSelectDrawerSession = useCallback((sessionId: string) => {
     setDrawerSessionIdsByWorkspace((current) => ({ ...current, [activeWorkspace.id]: sessionId }));
@@ -1122,26 +1190,11 @@ export function App() {
     persistActiveWorkspaceViewState({ previewDockOpen: true });
   }, [activeWorkspace.id, coverWithTools, handleClosePreviewDock, persistActiveWorkspaceViewState, previewInFront, previewVisible, putPreviewBehind, toolsOver]);
 
-  // Picking an agent ends a typed agent's turn as the focus; picking that shell keeps your pick for when it returns.
-  const takeFocusFromPromotedShell = useCallback((workspaceId: string, sessionId: string): boolean => {
-    if (promotedShellIdsByWorkspace[workspaceId] === sessionId) return false;
-    if (promotedShellIdsByWorkspace[workspaceId] !== undefined) {
-      setPromotedShellIdsByWorkspace((current) => omitWorkspaceRecord(current, workspaceId));
-    }
-    return true;
-  }, [promotedShellIdsByWorkspace]);
-
   const handleSelectSession = useCallback((sessionId: string) => {
-    if (!takeFocusFromPromotedShell(activeWorkspace.id, sessionId)) return;
-    if (selectedSessionIdsByWorkspace[activeWorkspace.id] === sessionId) return;
-
-    const layoutApi = getDesktopLayoutApi();
-    setSelectedSessionIdsByWorkspace((current) => ({ ...current, [activeWorkspace.id]: sessionId }));
-    void layoutApi?.setWorkspaceViewState({
-      workspaceId: activeWorkspace.id,
-      viewState: { selectedSessionId: sessionId },
-    });
-  }, [activeWorkspace.id, selectedSessionIdsByWorkspace, takeFocusFromPromotedShell]);
+    if (activeSelectedSessionId === sessionId || visit) return;
+    setSelectedSessionIdsByWorkspace(current => ({ ...current, [activeWorkspace.id]: sessionId }));
+    void getDesktopLayoutApi()?.setWorkspaceViewState({ workspaceId: activeWorkspace.id, viewState: { selectedSessionId: sessionId } });
+  }, [activeWorkspace.id, activeSelectedSessionId, visit]);
 
   const handleAddManualSession = useCallback((workspace: Workspace = activeWorkspace, parentSessionId?: string) => {
     if (workspace.rootStatus === "missing") return;
@@ -1159,34 +1212,24 @@ export function App() {
     commitAddedSession,
   ]);
 
-  const handlePinSession = useCallback((sessionId: string | null) => {
-    setSplitIds(null);
-    setPinnedSessionIdsByWorkspace((current) => {
-      const { [activeWorkspace.id]: _previous, ...others } = current;
-      return sessionId === null ? others : { ...others, [activeWorkspace.id]: sessionId };
-    });
-  }, [activeWorkspace.id]);
+  const handlePinSession = (target: string) => {
+    if (!splitAnchor || visit) return;
+    const base = visibleLayout ?? singlePane(splitAnchor.id);
+    if (base.ids.includes(target)) {
+      if (base.ids.length > 1) applyLayout(togglePin(base, target));
+    } else {
+      const pair = addPane(base, target);
+      if (!pair) return;
+      setLayoutDrawer(false);
+      applyLayout(togglePin({ ...pair, stacked: base.ids.length === 1, y: base.ids.length === 1 ? .6 : pair.y, focus: base.focus }, target));
+    }
+  };
+
   const handleFocusSession = useCallback((sessionId: string) => {
-    if (isDrawerShell(terminalSessionsRef.current, sessionId)) {
-      revealShell(activeWorkspace.id, sessionId);
-      return;
-    }
-    setActiveSurface("work");
-    if (!takeFocusFromPromotedShell(activeWorkspace.id, sessionId)) return;
-    setSelectedSessionIdsByWorkspace((current) => {
-      if (current[activeWorkspace.id] === sessionId) return current;
-      return {
-        ...current,
-        [activeWorkspace.id]: sessionId,
-      };
-    });
-    if (selectedSessionIdsByWorkspace[activeWorkspace.id] !== sessionId) {
-      void getDesktopLayoutApi()?.setWorkspaceViewState({
-        workspaceId: activeWorkspace.id,
-        viewState: { selectedSessionId: sessionId },
-      });
-    }
-  }, [activeWorkspace.id, revealShell, selectedSessionIdsByWorkspace, takeFocusFromPromotedShell]);
+    const session = terminalSessionsRef.current.find(s => s.id === sessionId);
+    if (session) showSession(session);
+  }, [showSession]);
+
   // The deck links to History for this project and for what Alfred ran here: ended sessions can be
   // resumed too, not only asleep ones.
   const openProjectHistory = useCallback((selectedSessionKey: string | null = null) => {
@@ -1214,6 +1257,12 @@ export function App() {
   const handleOpenRecoveryHistory = useCallback(() => openProjectHistory(), [openProjectHistory]);
 
   const handleFocusSessionByDelta = useCallback((delta: number) => {
+    if (visibleLayout && visibleLayout.ids.length > 1) {
+      const { ids, focus } = visibleLayout;
+      const next = (ids.indexOf(focus) + delta + ids.length) % ids.length;
+      applyLayout({ ...visibleLayout, focus: ids[next]! });
+      return;
+    }
     if (activeDeckAgents.length === 0) return;
     const currentIndex = Math.max(
       0,
@@ -1224,7 +1273,7 @@ export function App() {
     if (nextSession) {
       handleFocusSession(nextSession.id);
     }
-  }, [activeDeckAgents, activeSelectedSession?.id, handleFocusSession]);
+  }, [activeDeckAgents, activeSelectedSession?.id, applyLayout, handleFocusSession, visibleLayout]);
 
   const refreshLiveSessions = useCallback(async () => {
     const terminalApi = getDesktopTerminalApi();
@@ -1239,70 +1288,27 @@ export function App() {
   }, []);
 
   const handleSelectWorkspace = useCallback((workspaceId: string) => {
-    setActiveWorkspaceId(workspaceId);
-    void refreshLiveSessions();
-  }, [refreshLiveSessions]);
-
-  const handleSelectSessionInWorkspace = useCallback((workspaceId: string, sessionId: string) => {
-    const targetExists = terminalSessionsRef.current.some(
-      (session) => session.workspaceId === workspaceId && session.id === sessionId,
-    );
-    if (!targetExists) return;
-    if (isDrawerShell(terminalSessionsRef.current, sessionId)) {
-      revealShell(workspaceId, sessionId);
-      void refreshLiveSessions();
-      return;
-    }
-
-    setActiveSurface("work");
-    setActiveWorkspaceId(workspaceId);
-    if (!takeFocusFromPromotedShell(workspaceId, sessionId)) return;
-    setSelectedSessionIdsByWorkspace((current) =>
-      current[workspaceId] === sessionId ? current : { ...current, [workspaceId]: sessionId },
-    );
-    void getDesktopLayoutApi()?.setWorkspaceViewState({
-      workspaceId,
-      viewState: { selectedSessionId: sessionId },
-    });
-    void refreshLiveSessions();
-  }, [refreshLiveSessions, revealShell, takeFocusFromPromotedShell]);
-
-  const handleFocusSessionInWorkspace = useCallback((workspaceId: string, sessionId: string) => {
-    const targetExists = terminalSessionsRef.current.some((session) => (
-      session.workspaceId === workspaceId && (isWorkSession(session) || session.id === sessionId)
-    ));
-    if (!targetExists) return;
-    if (isDrawerShell(terminalSessionsRef.current, sessionId)) {
-      revealShell(workspaceId, sessionId);
-      void refreshLiveSessions();
-      return;
-    }
-
-    const layoutApi = getDesktopLayoutApi();
-    const viewStateChanged = selectedSessionIdsByWorkspace[workspaceId] !== sessionId;
-
-    setActiveSurface("work");
-    if (activeWorkspaceId !== workspaceId) {
+    const sessions = terminalSessionsRef.current;
+    const available = sessions.filter(s => s.workspaceId === workspaceId && isSplitCandidate(s));
+    const visible = available.find(s => layout?.ids.includes(s.id) && s.id === selectedSessionIdsByWorkspace[workspaceId])
+      ?? available.find(s => layout?.ids.includes(s.id));
+    const target = visible ?? available.find(s => s.id === selectedSessionIdsByWorkspace[workspaceId]) ?? available[0];
+    if (layout && target) showSession(target);
+    else {
+      setVisit(null);
       setActiveWorkspaceId(workspaceId);
     }
-    if (!takeFocusFromPromotedShell(workspaceId, sessionId)) return;
-    setSelectedSessionIdsByWorkspace((current) =>
-      current[workspaceId] === sessionId ? current : { ...current, [workspaceId]: sessionId },
-    );
-    if (viewStateChanged) {
-      void layoutApi?.setWorkspaceViewState({
-        workspaceId,
-        viewState: { selectedSessionId: sessionId },
-      });
-    }
     void refreshLiveSessions();
-  }, [
-    activeWorkspaceId,
-    refreshLiveSessions,
-    revealShell,
-    selectedSessionIdsByWorkspace,
-    takeFocusFromPromotedShell,
-  ]);
+  }, [layout, refreshLiveSessions, selectedSessionIdsByWorkspace, showSession]);
+
+  const handleFocusSessionInWorkspace = useCallback((workspaceId: string, sessionId: string) => {
+    const target = terminalSessionsRef.current.find(s => s.id === sessionId && s.workspaceId === workspaceId);
+    if (!target) return;
+    if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    else if (!layout && startsInDrawer(target)) revealShell(workspaceId, sessionId);
+    else showSession(target);
+    void refreshLiveSessions();
+  }, [applyLayout, layout, refreshLiveSessions, revealShell, showSession]);
 
   useEffect(() => {
     for (const [conversationId] of externalResumeReservationsRef.current) {
@@ -1439,8 +1445,9 @@ export function App() {
         detail: "Resumed",
       }),
     );
-    if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
-  }, [armedRecoverySessionIds, revealShell]);
+    if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    else if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
+  }, [applyLayout, armedRecoverySessionIds, layout, revealShell]);
 
   const handleRestartSession = useCallback((sessionId: string) => {
     const sessions = terminalSessionsRef.current;
@@ -1467,8 +1474,9 @@ export function App() {
         detail: "Resumed",
       }),
     );
-    if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
-  }, [armedRecoverySessionIds, revealShell]);
+    if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    else if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
+  }, [applyLayout, armedRecoverySessionIds, layout, revealShell]);
 
   const handleRenameSession = useCallback((sessionId: string, title: string, byYou = false) => {
     const normalizedTitle = normalizeSessionTitle(title);
@@ -1499,8 +1507,12 @@ export function App() {
   const handleCloseSelectedSession = useCallback(() => {
     const drawerSessionId = document.activeElement?.closest<HTMLElement>(".terminal-tile.in-drawer")?.dataset.sessionId;
     const sessionId = drawerSessionId ?? activeSelectedSession?.id;
-    if (sessionId) void handleCloseSession(sessionId);
-  }, [activeSelectedSession, handleCloseSession]);
+    if (!drawerSessionId && visibleLayout && activeSelectedSession?.runtimeStatus === "restored") {
+      const remaining = retainPanes(visibleLayout, id => id !== activeSelectedSession.id);
+      if (remaining) applyLayout({ ...remaining, maximized: false });
+      else setLayout(null);
+    } else if (sessionId) void handleCloseSession(sessionId);
+  }, [activeSelectedSession, applyLayout, handleCloseSession, visibleLayout]);
 
   const handleRuntimeSessionStarting = useCallback((tileId: string, attempt: TerminalStartAttempt): boolean => {
     const current = startingSessionIdsRef.current.get(tileId);
@@ -1594,14 +1606,6 @@ export function App() {
   const handleRuntimeSessionOutput = useCallback((event: TerminalDataEvent) => {
     const session = terminalSessionsRef.current.find((item) => terminalEventMatchesSession(item, event));
     if (session) {
-      // A shell where you start claude or codex leads the deck while the agent runs; back at its prompt it returns to
-      // the drawer, and the focus to your pick.
-      const agentNow = !isShellSession({ ...session, detectedAgentKind: event.foregroundAgentKind });
-      if (agentNow !== !isShellSession(session)) {
-        setPromotedShellIdsByWorkspace((current) => agentNow
-          ? { ...current, [session.workspaceId]: session.id }
-          : current[session.workspaceId] === session.id ? omitWorkspaceRecord(current, session.workspaceId) : current);
-      }
       const generatedTitle = generatedTitleForDetectedAgent(terminalSessionsRef.current, session, event.foregroundAgentKind);
       if (generatedTitle !== session.title) {
         void getDesktopTerminalApi()?.rename({ clientId: session.id, title: generatedTitle });
@@ -1947,32 +1951,22 @@ export function App() {
     setPendingPlans(pendingPlansRef.current);
   }, [workspaces]);
 
-  const focusPane = useCallback((session: SessionTile) => {
-    setActiveWorkspaceId(session.workspaceId);
-    setSelectedSessionIdsByWorkspace(current => ({ ...current, [session.workspaceId]: session.id }));
-    setActiveSurface("work");
-    setTerminalFocusRequestKey(key => key + 1);
-  }, []);
-
   function openBeside(id: string) {
     if (!splitAnchor) return;
-    const ids: TerminalPairIds = [splitAnchor.id, id];
-    const next = resolveTerminalPair(terminalSessionsRef.current, ids);
-    if (!next || next[0].runtimeId !== splitAnchor.runtimeId) return;
+    const sessions = terminalSessionsRef.current;
+    if (!sessions.some(s => s.id === id && isSplitCandidate(s))
+      || !sessions.some(s => s.id === splitAnchor.id && s.runtimeId === splitAnchor.runtimeId && isSplitCandidate(s))) return;
+    const next = addPane(visibleLayout ?? singlePane(splitAnchor.id), id);
+    if (!next) return;
     closeNewSession();
-    setSplitIds(ids);
-    setSelectedSessionIdsByWorkspace(current => ({ ...current, [next[0].workspaceId]: next[0].id }));
-    focusPane(next[1]);
+    setLayoutDrawer(false);
+    applyLayout(next);
   }
 
-  function keepPane(session: SessionTile) {
-    setSplitIds(null);
-    if (isShellSession(session)) {
-      revealShell(session.workspaceId, session.id);
-    } else {
-      takeFocusFromPromotedShell(session.workspaceId, session.id);
-      focusPane(session);
-    }
+  function removePane(id: string) {
+    if (!visibleLayout) return;
+    const next = retainPanes(visibleLayout, key => key !== id);
+    if (next) applyLayout({ ...next, maximized: false });
   }
 
   const handleOpenCommandPalette = useCallback(() => {
@@ -2143,42 +2137,30 @@ export function App() {
       return;
     }
     const target = terminalSessions.find(session => session.id === item.sessionId);
-    if (target && isSplitCandidate(target) && !isShellSession(target)) {
+    if (target && isSplitCandidate(target)) {
       closeNewSession();
-      if (split?.includes(target)) {
-        focusPane(target);
-        return;
-      }
-      const from = focusedPane ?? lastVisibleTerminal ?? activeSelectedSession ?? activeDrawerShell;
-      if (from?.runtimeId && from !== target && isSplitCandidate(from)) {
-        const origin = visit?.origin ?? {
-          focusedRuntime: from.runtimeId,
-          pair: split?.[0].runtimeId && split[1].runtimeId ? [split[0].runtimeId, split[1].runtimeId] as const : null,
-        };
-        setVisit({ targetId: target.id, origin });
-        setSplitIds(null);
-      }
+      if (visibleLayout?.ids.includes(target.id)) applyLayout({ ...visibleLayout, focus: target.id });
+      else visitSession(target);
+      return;
     }
     handleFocusSessionInWorkspace(item.workspaceId, item.sessionId);
-    setTerminalFocusRequestKey(key => key + 1);
   }
 
   const returnToWorkspace = useCallback(() => {
-    if (!visit) return;
+    if (!visit) {
+      if (currentLayout) applyLayout(currentLayout);
+      return;
+    }
     const previous = resolveVisitReturn(terminalSessionsRef.current, visit.origin);
     setVisit(null);
     setNeedsYouOpen(false);
     if (!previous) return;
     closeNewSession();
-    const { focus, pair } = previous;
-    if (!pair && isShellSession(focus)) {
-      revealShell(focus.workspaceId, focus.id);
-      return;
-    }
-    setSplitIds(pair);
-    takeFocusFromPromotedShell(focus.workspaceId, focus.id);
-    focusPane(focus);
-  }, [visit, closeNewSession, revealShell, takeFocusFromPromotedShell, focusPane]);
+    const { focus, layout: previousLayout } = previous;
+    if (previousLayout) applyLayout(previousLayout);
+    else if (startsInDrawer(focus)) revealShell(focus.workspaceId, focus.id);
+    else focusPane(focus);
+  }, [visit, currentLayout, closeNewSession, revealShell, applyLayout, focusPane]);
 
   const handleOpenNeedsYou = useCallback(() => {
     flushSync(() => {
@@ -2350,7 +2332,7 @@ export function App() {
     }
   }, [activeSurface]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // On a Mac, Control keys edit text (Control W deletes a word), so only Command takes app shortcuts.
       const primary = navigator.platform.includes("Mac") ? event.metaKey : event.ctrlKey;
@@ -2596,6 +2578,14 @@ export function App() {
           hydratedSessions.filter((session) => !isAsleepOrEnded(session)),
         ));
         setTerminalSessions(hydratedSessions);
+        const saved = recoverLayout(layoutResult.paneLayout, hydratedSessions.filter(s =>
+          !workspaceStateResult || workspaceStateResult.workspaces.some(w => w.id === s.workspaceId && w.rootStatus !== "missing")));
+        setLayout(saved);
+        const selected = hydratedSessions.find(s => s.id === saved?.focus);
+        if (selected) {
+          setActiveWorkspaceId(selected.workspaceId);
+          setSelectedSessionIdsByWorkspace(state => ({ ...state, [selected.workspaceId]: selected.id }));
+        }
         setPreviewCandidates(previewCandidatesFromSessions(hydratedSessions));
         const hydratedPendingPlans = Object.fromEntries(stagedPlanResult.plans.flatMap((plan) => {
           const pendingPlan = toSquadPlan({ plan, omittedSessionIds: alreadyLaunchedStagedIds });
@@ -2678,7 +2668,7 @@ export function App() {
       } : undefined}
     />
   ) : null;
-  const pointSession = activeSelectedSession && activeDeckAgents.includes(activeSelectedSession) ? activeSelectedSession : null;
+  const pointSession = activeSelectedSession && !isShellSession(activeSelectedSession) ? activeSelectedSession : null;
   const previewPanel = activePreviewDockOpen ? (
     <WorkspacePreviewPanel
       key={activeWorkspace.id}
@@ -2694,8 +2684,8 @@ export function App() {
       onPointSent={(sessionId) => {
         const target = terminalSessionsRef.current.find(session => session.runtimeId === sessionId && isSplitCandidate(session));
         if (!target) return;
-        takeFocusFromPromotedShell(target.workspaceId, target.id);
-        focusPane(target);
+        if (target.id === activeSelectedSession?.id) focusPane(target);
+        else showSession(target);
       }}
       behind={!previewInFront}
       candidates={activePreviewCandidates}
@@ -2733,6 +2723,14 @@ export function App() {
         }
       }}
       onKeyDownCapture={(event) => {
+        const primary = shortcutModifier === "Cmd" ? event.metaKey : event.ctrlKey;
+        if (primary && event.shiftKey && event.key === "Enter" && activeSurface === "work" && visibleLayout
+          && visibleLayout.ids.length > 1 && !newSessionOpen && !needsYouOpen && !commandPaletteOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          applyLayout({ ...visibleLayout, maximized: !visibleLayout.maximized });
+          return;
+        }
         // The composer is not a dialog, so it claims Escape only while it holds the keyboard.
         if (event.key === "Escape" && !visiting && activeSurface === "work" && armedRecoverySessionIds.size > 0
           && !activeAccessibleDismissalOwner(event.currentTarget)
@@ -2761,7 +2759,7 @@ export function App() {
       >
         <ProjectNavigator
           activeSessionId={activeFocusSessionId}
-          besideSessionId={split?.find(session => session.id !== activeFocusSessionId)?.id}
+          paneIds={visibleLayout?.ids}
           onHideSidebar={() => setSidebarHidden(true)}
           pinnedProjects={pinnedProjects}
           onToggleProjectPin={id => setPinnedProjects(current => {
@@ -2788,7 +2786,6 @@ export function App() {
           activeWorkspaceId={activeWorkspace.id}
           attentionCountsByWorkspace={attentionCountsByWorkspace}
           now={now}
-          pinnedSessionId={activePinnedSessionId}
           railResizer={(
             <ColumnResizeHandle
               label="Resize sidebar"
@@ -2837,11 +2834,7 @@ export function App() {
           onOpenAsleep={handleOpenSavedSessions}
           onOpenSettings={() => handleSelectPrimarySurface("settings")}
           onPinSession={handlePinSession}
-          onSelectSessionInWorkspace={(workspaceId, id) => {
-            const pane = split?.find(session => session.id === id);
-            if (pane) focusPane(pane);
-            else handleSelectSessionInWorkspace(workspaceId, id);
-          }}
+          onSelectSessionInWorkspace={(_workspaceId, id) => handleFocusSession(id)}
           onSelectSurface={handleSelectPrimarySurface}
           onSelectWorkspace={handleSelectWorkspaceFromRail}
         />
@@ -2863,15 +2856,15 @@ export function App() {
             projectLabel={activeWorkspace.label}
             selectedSession={activeSelectedSession}
             sessionMetaRef={setSessionMetaSlot}
-            onSplit={canSplit && splitAnchor ? () => {
+            onSplit={canArrange && splitAnchor ? () => {
               setSplitSource(splitAnchor.id);
               setCommandQuery("");
               setCommandPaletteOpen(true);
             } : undefined}
-            onSwap={split ? () => {
-              setSplitIds([split[1].id, split[0].id]);
-              setTerminalFocusRequestKey(key => key + 1);
-            } : undefined}
+            multiple={!!visibleLayout && visibleLayout.ids.length > 1}
+            onSwap={visibleLayout?.ids.length === 2 ? () => applyLayout(swapPanes(visibleLayout, visibleLayout.ids[0]!, visibleLayout.ids[1]!)) : undefined}
+            onRotate={visibleLayout?.ids.length === 2 ? () => applyLayout({ ...visibleLayout, stacked: !visibleLayout.stacked }) : undefined}
+            stacked={visibleLayout?.stacked ?? false}
             onTogglePreview={handleTogglePreviewDock}
           />
         </div>
@@ -2961,6 +2954,7 @@ export function App() {
         <div
           className={[
             "workspace-layout",
+            visibleLayout && visibleLayout.ids.length > 1 && !visibleLayout.stacked && !visibleLayout.maximized ? "pane-columns" : "",
             `surface-${activeSurface}`,
             activePreviewDockOpen ? "preview-visible" : "",
             detailsVisible ? "context-visible" : "",
@@ -2976,7 +2970,9 @@ export function App() {
               inert={workSurfaceHidden || undefined}
             >
                 <TerminalDesk
-                  split={split ? { panes: split, workspaces, focus: focusPane, keep: keepPane } : null}
+                  split={visibleLayout && split ? { layout: visibleLayout, panes: split, workspaces, update: applyLayout, resize: setLayout, remove: removePane } : null}
+                  dropAnchor={canSplit && splitAnchor ? splitAnchor.id : undefined}
+                  onDropPane={next => { setLayoutDrawer(false); applyLayout(next); }}
                   activeWorkspaceId={activeWorkspace.id}
                   sessionsLoaded={workspacesReady}
                   sessionMetaSlot={sessionMetaSlot}
@@ -2992,9 +2988,6 @@ export function App() {
                   onHideDrawer={handleToggleDrawer}
                   onSelectDrawerSession={handleSelectDrawerSession}
                   filePane={pageInColumn || previewInFront ? null : pagePanel}
-                  pinnedSessionId={activePinnedSessionId}
-                  pinBeside={pinBeside}
-                  onTogglePinBeside={() => setPinBeside((current) => !current)}
                   selectedSessionId={activeFocusSessionId}
                   sessions={terminalSessions}
                   surfaceActive={!workSurfaceHidden}
@@ -3021,7 +3014,6 @@ export function App() {
                   onRuntimeSessionStarting={handleRuntimeSessionStarting}
                   onRuntimeSessionUnavailable={handleRuntimeSessionUnavailable}
                   onRenameSession={handleRenameSession}
-                  onPinSession={handlePinSession}
                   onSelectSession={handleSelectSession}
                   planLine={
                     <PlanLine
@@ -3181,11 +3173,15 @@ export function App() {
         )}
         {commandPaletteOpen && (
           <CommandPalette
-            split={canSplit && splitAnchor ? { anchor: splitAnchor, picking: splitSource !== null, open: openBeside } : undefined}
+            split={canArrange && splitAnchor ? {
+              anchor: splitAnchor, picking: splitSource !== null, open: openBeside,
+              arrange: applyLayout,
+              start: () => { openNewSession(); startBeside.current = visibleLayout ?? singlePane(splitAnchor.id); },
+            } : undefined}
+            layout={visibleLayout}
             activeWorkspaceId={activeWorkspace.id}
             allSessions={workSessions}
             now={now}
-            pinnedSessionId={activePinnedSessionId}
             query={commandQuery}
             reviewQueuePreview={reviewQueuePreview}
             selectedSessionId={activeSelectedSession?.id ?? null}
@@ -3257,11 +3253,6 @@ function createStagedPlanSnapshot({
     prompt,
     sessions: planSessions,
   };
-}
-
-function isDrawerShell(sessions: readonly SessionTile[], sessionId: string): boolean {
-  const session = sessions.find((item) => item.id === sessionId);
-  return session !== undefined && drawerSessions(sessions, session.workspaceId).includes(session);
 }
 
 function removePendingPlanSession(plans: Record<string, SquadPlan>, sessionId: string): Record<string, SquadPlan> {

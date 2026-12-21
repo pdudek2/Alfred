@@ -1,3 +1,4 @@
+import { launchedAgent } from "../shared/agent-command";
 import type { SessionTile } from "./session-state";
 import { isAgentSession } from "./session-status";
 
@@ -20,14 +21,17 @@ export function isShellSession(session: Pick<SessionTile, "agentKind" | "command
   return !isAgentSession(session);
 }
 
-/** The deck and the rail tree hold a project's live agents; its shells sit in the drawer. */
+export function startsInDrawer(session: SessionTile): boolean {
+  return !launchedAgent(session);
+}
+
 export function deckAgentSessions(sessions: readonly SessionTile[], workspaceId: string): SessionTile[] {
-  return deckSessions(sessions, workspaceId).filter((session) => !isShellSession(session));
+  return deckSessions(sessions, workspaceId).filter((session) => !startsInDrawer(session));
 }
 
 /** The drawer's tabs: a project's running shells. An ended shell waits in History. */
 export function drawerSessions(sessions: readonly SessionTile[], workspaceId: string): SessionTile[] {
-  return deckSessions(sessions, workspaceId).filter((session) => isShellSession(session) && !isAsleepOrEnded(session));
+  return deckSessions(sessions, workspaceId).filter((session) => startsInDrawer(session) && !isAsleepOrEnded(session));
 }
 
 /** The deck focuses the selected session, else the project's first. It follows the selection only, never runtime events. */
@@ -42,49 +46,8 @@ export function isNavigableLiveSession(session: SessionTile): boolean {
     && session.runtimeStatus !== "error";
 }
 
-export type TerminalPairIds = readonly [string, string];
-
 export function isSplitCandidate(session: SessionTile): boolean {
   return session.stage === "live" && session.runtimeStatus === "live" && Boolean(session.runtimeId);
-}
-
-export function resolveTerminalPair(
-  sessions: readonly SessionTile[],
-  ids: TerminalPairIds | null,
-): readonly [SessionTile, SessionTile] | null {
-  if (!ids || ids[0] === ids[1]) return null;
-  const left = sessions.find(session => session.id === ids[0]);
-  const right = sessions.find(session => session.id === ids[1]);
-  return left && right && isSplitCandidate(left) && isSplitCandidate(right) ? [left, right] : null;
-}
-
-export function terminalPairFocus(
-  sessions: readonly SessionTile[],
-  ids: TerminalPairIds | null,
-  workspaceId: string,
-  selectedId: string | null,
-) {
-  const pair = resolveTerminalPair(sessions, ids);
-  const focusedPane = pair?.find(session => session.workspaceId === workspaceId && session.id === selectedId);
-  const survivor = !pair && ids && selectedId && ids.includes(selectedId)
-    ? sessions.find(session => ids.includes(session.id) && isSplitCandidate(session))
-    : undefined;
-  return { split: focusedPane ? pair : null, focusedPane, survivor };
-}
-
-export type VisitOrigin = {
-  focusedRuntime: string;
-  pair: readonly [string, string] | null;
-};
-
-export function resolveVisitReturn(sessions: readonly SessionTile[], origin: VisitOrigin) {
-  const running = (id: string) => sessions.find(session => session.runtimeId === id && isSplitCandidate(session));
-  const left = origin.pair && running(origin.pair[0]);
-  const right = origin.pair && running(origin.pair[1]);
-  const focus = running(origin.focusedRuntime) ?? left ?? right;
-  if (!focus) return null;
-  const pair: TerminalPairIds | null = left && right ? [left.id, right.id] : null;
-  return { focus, pair };
 }
 
 export function isFreeChatScope(session: Pick<SessionTile, "cwd">): boolean {

@@ -1,3 +1,5 @@
+import { startPaneDrag } from "./PaneControls";
+import { isSplitCandidate } from "../session-scope";
 import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { activitySentence, approvalLabel, pendingApproval, waitingSentence } from "../../shared/activity-presentation";
@@ -37,12 +39,11 @@ const PEEK_LINGER_MS = 100;
 
 type SessionTreeProps = {
   asleepCount: number;
-  besideSessionId?: string | undefined;
+  paneIds?: string[] | undefined;
   projectActive?: boolean;
   collapsedParentIds: ReadonlySet<string>;
   focusSessionId: string | null;
   now: number;
-  pinnedSessionId: string | null;
   /** The active project's sessions on the deck. */
   sessions: readonly SessionTile[];
   workspaceLabel: string;
@@ -86,12 +87,11 @@ function hasShownParent(session: SessionTile, byId: ReadonlyMap<string, TreeNode
 
 export function SessionTree({
   asleepCount,
-  besideSessionId,
+  paneIds,
   projectActive = true,
   collapsedParentIds,
   focusSessionId,
   now,
-  pinnedSessionId,
   sessions,
   workspaceLabel,
   onFocusSession,
@@ -129,7 +129,7 @@ export function SessionTree({
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   const peekNode = peek ? findNode(roots, peek.sessionId) : undefined;
   const peekControl: PeekControl = { peekId, openPeekSessionId: peekNode ? peek!.sessionId : null, showPeek, hidePeek };
-  const rowProps = { focusSessionId, besideSessionId, projectActive, now, peekControl, pinnedSessionId, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
+  const rowProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
   if (roots.length === 0 && asleepCount === 0) return null;
   return (
     <div className="session-tree">
@@ -175,12 +175,11 @@ function findNode(nodes: readonly TreeNode[], sessionId: string): TreeNode | und
 function TreeItem({
   node,
   parentTitle,
-  besideSessionId,
+  paneIds,
   projectActive,
   focusSessionId,
   now,
   peekControl,
-  pinnedSessionId,
   collapsedParentIds,
   onFocusSession,
   onNewWorker,
@@ -189,12 +188,11 @@ function TreeItem({
 }: {
   node: TreeNode;
   parentTitle?: string;
-  besideSessionId: string | undefined;
+  paneIds: string[] | undefined;
   projectActive: boolean;
   focusSessionId: string | null;
   now: number;
   peekControl: PeekControl;
-  pinnedSessionId: string | null;
   collapsedParentIds: ReadonlySet<string>;
   onFocusSession: (sessionId: string) => void;
   onNewWorker: (parentSessionId: string) => void;
@@ -208,7 +206,7 @@ function TreeItem({
   const collapsed = workers.length > 0 && collapsedParentIds.has(session.id);
   const focused = session.id === focusSessionId;
   const kind = sessionTileKind(session);
-  const canPin = projectActive && !besideSessionId && !focused && session.id !== pinnedSessionId;
+  const canPin = projectActive && !!focusSessionId && !paneIds && !focused && isSplitCandidate(session);
   const agent = isAgentTile(kind);
   const canAddWorker = projectActive && parentTitle === undefined && agent;
   const preview = agent || PREVIEW_KINDS.has(status.kind) ? sessionPreviewLine(session, status) : null;
@@ -226,12 +224,12 @@ function TreeItem({
   // The title makes room for the row's actions on hover instead of running under them.
   const actionsWidth = (workers.length > 0 ? ICON_ACTION_WIDTH : 0) + (canPin ? PIN_ACTION_WIDTH : 0)
     + (canAddWorker ? ICON_ACTION_WIDTH : 0) + Math.max(0, actions - 1) * ACTION_GAP;
-  const childProps = { focusSessionId, besideSessionId, projectActive, now, peekControl, pinnedSessionId, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
+  const childProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
 
   return (
     <li className={`session-tree-item${parentTitle === undefined ? "" : " is-worker"}`}>
       <div
-        className={`session-tree-entry${focused ? " is-focused" : session.id === besideSessionId ? " is-beside" : ""}`}
+        className={`session-tree-entry${focused ? " is-focused" : paneIds?.includes(session.id) ? " is-beside" : ""}`}
         style={{ "--tree-actions": `${actionsWidth}px` } as CSSProperties}
         onMouseEnter={(event) => peekControl.showPeek(session.id, event.currentTarget, "after-delay")}
         onMouseLeave={() => peekControl.hidePeek("after-delay")}
@@ -239,6 +237,11 @@ function TreeItem({
         <button
           type="button"
           className="session-tree-row"
+          draggable={isSplitCandidate(session)}
+          onDragStart={event => {
+            peekControl.hidePeek("now");
+            startPaneDrag(event, session.id);
+          }}
           data-session-id={session.id}
           aria-current={focused ? "true" : undefined}
           aria-describedby={describedBy || undefined}

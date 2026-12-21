@@ -15,7 +15,6 @@ test("each session names its kind in the top bar and the deck keeps one terminal
   await expect(kind).toHaveText("Claude");
   await expect(page.locator(".terminal-tile.kind-codex")).toHaveCount(1);
 
-  // codex typed in the drawer's shell brings it to the deck as the focus, named by the agent it runs.
   const manualTile = page.locator('.terminal-tile[data-session-id="manual-1"]');
   await expect(manualTile).toHaveClass(/in-drawer/);
   const manualInput = manualTile.getByRole("textbox", { name: "Terminal input" });
@@ -23,6 +22,10 @@ test("each session names its kind in the top bar and the deck keeps one terminal
   await expect(page.locator(".terminal-tile.kind-claude").getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   await manualInput.fill("codex");
   await manualInput.press("Enter");
+  await expect(treeRow(page, "manual-1").locator(".kind-codex")).toBeVisible();
+  await expect(manualTile).toHaveClass(/in-drawer/);
+  await expect(kind).toHaveText("Claude");
+  await treeRow(page, "manual-1").click();
   await expect(kind).toHaveText("Codex");
   await expect(tiles).toHaveCount(3);
   await expect.poll(() => tiles.evaluateAll(
@@ -128,7 +131,8 @@ test("manual terminal adopts the Claude runtime identity", async ({ harness }, t
   await manualInput.fill("claude");
   await manualInput.press("Enter");
 
-  await expect(page.getByTestId("workbench-header").locator(".session-meta-kind")).toHaveText("Claude");
+  await expect(page.locator('.session-tree-row[data-session-id="manual-1"] .kind-claude')).toBeVisible();
+  await expect(manualTile).toHaveClass(/in-drawer/);
   await page.screenshot({ path: testInfo.outputPath("manual-claude-runtime-identity.png") });
 });
 

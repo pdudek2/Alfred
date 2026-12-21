@@ -650,7 +650,6 @@ function renderTerminalDeskForSessions(sessions: SessionTile[]) {
     onRuntimeSessionStarting: vi.fn(() => true),
     onRuntimeSessionUnavailable: vi.fn(),
     onRenameSession: vi.fn(),
-    onPinSession: vi.fn(),
     onSelectSession: vi.fn(),
     onApproveTile: vi.fn(),
     onRejectTile: vi.fn(),
@@ -671,14 +670,11 @@ function renderTerminalDeskForSessions(sessions: SessionTile[]) {
       onNewShell={() => {}}
       onHideDrawer={() => {}}
       onSelectDrawerSession={() => {}}
-      pinnedSessionId={null}
       selectedSessionId={selectedSessionId}
       sessions={nextSessions}
       sessionsLoaded
       surfaceActive
       terminalFocusRequestKey={0}
-      pinBeside={false}
-      onTogglePinBeside={() => {}}
       terminalPasteRequest={null}
       onOpenFile={() => {}}
       workspaceLabel="Alfred"
@@ -966,8 +962,9 @@ describe("App integration", () => {
     await user.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(bridge.createTerminal).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "Split terminal" }));
-    const target = screen.getByRole("option");
-    expect(target).toHaveTextContent("codex-2");
+    const picker = screen.getByRole("dialog", { name: "Open beside" });
+    const target = within(picker).getByRole("option", { name: /codex-2/ });
+    expect(within(picker).queryByRole("option", { name: /zsh/ })).toBeNull();
     await user.click(target);
     await screen.findByRole("button", { name: "Swap panes" });
     const focusCalls = terminalFocusSessionIds.length;
@@ -1156,7 +1153,7 @@ describe("App integration", () => {
     expect(document.querySelector('[data-testid="terminal-tile"][data-session-id="staged-1"]')).toBeNull();
   });
 
-  it("moves a shell running an agent to the deck focus and back to the drawer at its prompt", async () => {
+  it("updates a shell's identity without moving it or changing the active agent", async () => {
     const { emitData, renameTerminal } = installDesktopBridge(undefined, null, [
       liveSnapshot("codex-1", { title: "Reviewer" }),
       manualLiveSnapshot("manual-1", "zsh"),
@@ -1168,7 +1165,7 @@ describe("App integration", () => {
     const breadcrumb = () => screen.getByRole("navigation", { name: "Breadcrumb" });
     await waitFor(() => expect(breadcrumb()).toHaveTextContent("Reviewer"));
     expect(drawerTile("manual-1")).toBe(shellTile);
-    expect(within(railSessions()).queryByText("zsh")).not.toBeInTheDocument();
+    expect(within(railSessions()).getByText("zsh")).toBeInTheDocument();
 
     await emitData({
       id: "runtime-manual-1",
@@ -1178,13 +1175,11 @@ describe("App integration", () => {
       foregroundAgentKind: "claude",
     } as TerminalDataEvent);
 
-    // While claude runs in it, the shell is the deck's focus and a row in the tree; the tile never remounts.
     expect(await screen.findByRole("article", { name: "Claude" })).toBe(shellTile);
-    expect(drawerTile("manual-1")).toBeNull();
+    expect(drawerTile("manual-1")).toBe(shellTile);
     expect(shellTile).not.toHaveAttribute("aria-hidden");
     expect(shellTile.querySelector(".xterm-host")).toBe(host);
-    expect(screen.getByTestId("workbench-header").querySelector(".session-meta-kind")).toHaveTextContent("Claude");
-    expect(breadcrumb()).toHaveTextContent("Claude");
+    expect(breadcrumb()).toHaveTextContent("Reviewer");
     expect(within(railSessions()).getByText("Claude")).toBeInTheDocument();
     expect(renameTerminal).toHaveBeenLastCalledWith({ clientId: "manual-1", title: "Claude" });
 
@@ -1194,7 +1189,7 @@ describe("App integration", () => {
       data: "% ",
       activities: [],
     });
-    // Back at its prompt, it returns to the drawer and the focus to the agent focused before.
+    expect(railSessions().querySelector('[data-session-id="manual-1"] .kind-manual')).toBeInTheDocument();
     await waitFor(() => expect(drawerTile("manual-1")).toBe(shellTile));
     expect(breadcrumb()).toHaveTextContent("Reviewer");
     expect(shellTile.querySelector(".xterm-host")).toBe(host);
@@ -1478,7 +1473,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("desk-runtime-surface")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("lists the active project's agents under its row in the project navigator, not its shells", async () => {
+  it("lists agents and shells together and marks the active terminal", async () => {
     installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), manualLiveSnapshot("manual-1", "zsh")]);
     render(<App />);
 
@@ -1487,7 +1482,7 @@ describe("App integration", () => {
     expect(within(panel).getByText("Projects")).toBeInTheDocument();
     expect(within(panel).getByRole("list", { name: /^projects$/i })).toBeInTheDocument();
     expect(within(railSessions()).getByRole("button", { name: /^Codex · codex-1/ })).toHaveAttribute("aria-current", "true");
-    expect(within(railSessions()).queryByRole("button", { name: /^zsh/ })).not.toBeInTheDocument();
+    expect(within(railSessions()).getByRole("button", { name: /^zsh/ })).not.toHaveAttribute("aria-current");
   });
 
   it("keeps Recovery out of the project signal and Needs you count", async () => {
@@ -2629,27 +2624,15 @@ describe("App integration", () => {
     const pinned = screen.getByRole("article", { name: /^Pinned: Codex · two/ });
     expect(pinned).not.toHaveAttribute("aria-hidden");
     expect(screen.getByRole("article", { name: /^Codex · one/ })).not.toHaveAttribute("aria-hidden");
-    expect(screen.getByTestId("terminal-grid")).toHaveClass("has-pin");
-    // The pinned session keeps its row; only its Pin goes.
-    expect(within(railSessions()).getByRole("button", { name: /^Codex · two/ })).toBeInTheDocument();
+    expect(screen.getByTestId("terminal-grid")).toHaveAttribute("data-stacked", "true");
     expect(pinTwo()).not.toBeInTheDocument();
-    // Pin went with its row's control, so the keyboard lands on the new pin's Unpin.
-    expect(within(pinned).getByRole("button", { name: "Unpin Codex · two" })).toHaveFocus();
-    expect(hostOf("one")).toBe(focusHost);
-    expect(hostOf("two")).toBe(pinnedHost);
-
-    // Typing in the pinned terminal leaves the focus, the breadcrumb and Details on the focused session.
     fireEvent.focusIn(within(pinned).getByTestId("xterm-host"));
-    expect(breadcrumb).toHaveTextContent("Codex · one");
+    expect(breadcrumb).toHaveTextContent("Codex · two");
     showDetailsTab();
-    expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · one");
-
+    expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · two");
     await user.click(within(pinned).getByRole("button", { name: "Unpin Codex · two" }));
-
+    expect(pinned).not.toHaveAttribute("aria-hidden");
     expect(screen.queryByRole("article", { name: /^Pinned:/ })).not.toBeInTheDocument();
-    expect(screen.getByTestId("terminal-grid")).not.toHaveClass("has-pin");
-    expect(pinTwo()).toBeInTheDocument();
-    expect(screen.getByRole("article", { name: /^Codex · one/ })).toHaveFocus();
     expect(hostOf("one")).toBe(focusHost);
     expect(hostOf("two")).toBe(pinnedHost);
     expect(terminalDisposeCalls).toHaveLength(0);
@@ -2659,8 +2642,7 @@ describe("App integration", () => {
     });
     const palette = screen.getByRole("dialog", { name: "Command palette" });
     await user.type(within(palette).getByRole("textbox", { name: "Search commands" }), "pin");
-    expect(within(palette).queryByRole("option", { name: /Pin Codex · one/ })).not.toBeInTheDocument();
-    await user.click(within(palette).getByRole("option", { name: /Pin Codex · two under the focus/ }));
+    await user.click(within(palette).getByRole("option", { name: /Pin Codex · two/ }));
     expect(screen.getByRole("article", { name: /^Pinned: Codex · two/ })).toBeInTheDocument();
   });
 
@@ -7690,8 +7672,8 @@ showDetailsTab();
       "Claude · claude: needs-you",
       "Codex · one: your-turn",
       "Codex · two: your-turn",
+      "zsh: running",
     ]));
-    // The busy shell shows its state on its drawer tab, not in the tree.
     const shellRunning = () => within(screen.getByRole("tablist", { name: "Shells" })).getByLabelText("status running");
     expect(shellRunning()).toBeInTheDocument();
     // A signal the main process sent after the list was read, which the list then lacks.
@@ -7705,7 +7687,7 @@ showDetailsTab();
     // A start screen is read off the terminal, which the list never carries either.
     terminalLines.splice(0, terminalLines.length, "  Folder access", "  Trust this folder?", "  enter continue · esc quit");
     await bridge.emitData({ id: "runtime-one", clientId: "one", data: "  Folder access", activities: [] });
-    const waiting = ["Codex · one: needs-you", "Claude · claude: needs-you", "Codex · two: needs-you"];
+    const waiting = ["Codex · one: needs-you", "Claude · claude: needs-you", "Codex · two: needs-you", "zsh: running"];
     await waitFor(() => expect(railRows()).toEqual(waiting));
 
     const listed = list.mock.calls.length;

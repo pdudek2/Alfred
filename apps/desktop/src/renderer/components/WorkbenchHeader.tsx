@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, ArrowLeftRight, ChevronRight, Columns2, FolderOpen, PanelLeftOpen } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, LayoutGrid, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 import type { ReactNode, Ref } from "react";
@@ -34,6 +34,9 @@ export type WorkbenchHeaderProps = {
   onShowSidebar?: (() => void) | undefined;
   onBrowseFiles?: (() => void) | undefined;
   onSplit?: (() => void) | undefined;
+  multiple?: boolean;
+  stacked?: boolean;
+  onRotate?: (() => void) | undefined;
   onSwap?: (() => void) | undefined;
 };
 
@@ -56,7 +59,7 @@ export function WorkbenchHeader({
   onShowSidebar,
   onBrowseFiles,
   onSplit,
-  onSwap,
+  onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
@@ -64,7 +67,7 @@ export function WorkbenchHeader({
   const state = session ? sessionState(session, "ready", now) : null;
 
   return (
-    <header className={`workbench-header${onSwap && onDeck ? " has-pair" : ""}`} data-testid="workbench-header">
+    <header className={`workbench-header${multiple && onDeck ? " has-pair" : ""}`} data-testid="workbench-header">
       {onShowSidebar && (
         <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
           onMouseDown={event => event.preventDefault()} onClick={onShowSidebar}>
@@ -79,7 +82,7 @@ export function WorkbenchHeader({
         </button>
       )}
       {needsYouButton}
-      <nav className={onSwap && onDeck ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+      <nav className={multiple && onDeck ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
         {session && kind && state ? (
           <>
             <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
@@ -149,16 +152,21 @@ export function WorkbenchHeader({
             <FolderOpen size={15} /> Files
           </button>
         )}
-        {onDeck && (onSplit || onSwap) && (
-          <button
-            type="button"
-            className="workbench-preview-toggle terminal-split-action"
-            aria-label={onSwap ? "Swap panes" : "Split terminal"}
-            title={onSwap ? "Swap panes" : "Open another running terminal beside this one"}
-            onClick={onSwap ?? onSplit}
-          >
-            {onSwap ? <ArrowLeftRight size={14} /> : <Columns2 size={14} />}
-            <span>{onSwap ? "Swap" : "Split"}</span>
+        {onDeck && onRotate && (
+          <button type="button" className="workbench-preview-toggle" onClick={onRotate}
+            title={stacked ? "Arrange side by side" : "Stack vertically"} aria-label={stacked ? "Arrange side by side" : "Stack vertically"}>
+            {stacked ? <Columns2 size={15} /> : <Rows2 size={15} />}
+          </button>
+        )}
+        {onDeck && onSwap && (
+          <button type="button" className="workbench-preview-toggle" aria-label="Swap panes" title="Swap panes" onClick={onSwap}>
+            <ArrowLeftRight size={15} />
+          </button>
+        )}
+        {onDeck && onSplit && (
+          <button type="button" className="workbench-preview-toggle terminal-split-action" aria-label={multiple ? "Layout" : "Split terminal"}
+            title={multiple ? "Arrange terminals" : "Open a running terminal or start a new one beside this one"} onClick={onSplit}>
+            {multiple ? <LayoutGrid size={14} /> : <Columns2 size={14} />}<span>{multiple ? "Layout" : "Split"}</span>
           </button>
         )}
       </div>
