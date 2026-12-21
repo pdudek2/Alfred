@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeftRight, ChevronRight, Columns2, FolderOpen, PanelLeftOpen } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowLeftRight, ChevronRight, Columns2, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 import type { ReactNode, Ref } from "react";
@@ -26,6 +26,7 @@ export type WorkbenchHeaderProps = {
   projectDetail: string;
   projectLabel: string;
   selectedSession: SessionTile | null;
+  onReturn?: (() => void) | undefined;
   needsYouButton?: ReactNode;
   sessionMetaRef?: Ref<HTMLDivElement>;
   onTogglePreview: () => void;
@@ -48,6 +49,7 @@ export function WorkbenchHeader({
   projectLabel,
   selectedSession,
   needsYouButton,
+  onReturn,
   sessionMetaRef,
   onTogglePreview,
   onToggleFiles,
@@ -67,6 +69,13 @@ export function WorkbenchHeader({
         <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
           onMouseDown={event => event.preventDefault()} onClick={onShowSidebar}>
           <PanelLeftOpen size={16} />
+        </button>
+      )}
+      {onReturn && (
+        <button type="button" className="visit-back" onClick={onReturn}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to workspace
+          <kbd aria-hidden="true">{navigator.platform.includes("Mac") ? "⌘J" : "Ctrl J"}</kbd>
         </button>
       )}
       {needsYouButton}

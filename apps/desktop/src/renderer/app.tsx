@@ -92,7 +92,7 @@ import {
 import { shortenPath } from "./path-display";
 import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
-import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, resolveTerminalPair, terminalPairFocus, type TerminalPairIds } from "./session-scope";
+import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, resolveTerminalPair, resolveVisitReturn, terminalPairFocus, type TerminalPairIds, type VisitOrigin } from "./session-scope";
 import type { AgentStartScreen } from "./agent-start-screen";
 import { sessionExitSentence } from "../shared/activity-presentation";
 import { normalizeSessionTitle } from "../shared/session-title";
@@ -169,6 +169,7 @@ export function App() {
   const [pinnedSessionIdsByWorkspace, setPinnedSessionIdsByWorkspace] = useState<Record<string, string>>({});
   const [pinBeside, setPinBeside] = useState(false);
   const [splitIds, setSplitIds] = useState<TerminalPairIds | null>(null);
+  const [visit, setVisit] = useState<{ targetId: string; origin: VisitOrigin } | null>(null);
   const [lastTerminalId, setLastTerminalId] = useState<string | null>(null);
   const [splitSource, setSplitSource] = useState<string | null>(null);
   const [alfredStatus, setAlfredStatus] = useState<AlfredStatus>(idle());
@@ -330,11 +331,11 @@ export function App() {
   const activePreviewRefreshKey = previewRefreshKeysByWorkspace[activeWorkspace.id] ?? 0;
   const previewVisible = activePreviewCandidates.length > 0;
   const activePreviewDockOpen = previewVisible && (previewDockOpenByWorkspace[activeWorkspace.id] ?? false);
-  const activePinnedSessionId = split ? null : pinnedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
+  const activePinnedSessionId = split || visit ? null : pinnedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
   const newSessionParent = newSessionParentId === null || !newSessionOpen ? null : terminalSessions.find((session) => session.id === newSessionParentId) ?? null;
   const activeDeckAgents = deckAgentSessions(terminalSessions, activeWorkspace.id);
   const activeDrawerShells = drawerSessions(terminalSessions, activeWorkspace.id);
-  const activeDrawerOpen = !split && (drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0);
+  const activeDrawerOpen = !split && !visit && (drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0);
   const activeDrawerShell =
     activeDrawerShells.find((session) => session.id === drawerSessionIdsByWorkspace[activeWorkspace.id]) ?? activeDrawerShells[0] ?? null;
   const activePromotedShellId = split ? undefined : promotedShellIdsByWorkspace[activeWorkspace.id];
@@ -347,6 +348,10 @@ export function App() {
   );
   const activeSelectedSession =
     activeFocusableSessions.find((session) => session.id === activeFocusSessionId) ?? activeDeckAgents[0] ?? null;
+  if (visit && (split || activeSelectedSession?.id !== visit.targetId || !resolveVisitReturn(terminalSessions, visit.origin))) {
+    setVisit(null);
+  }
+  const visiting = visit !== null && activeSurface === "work";
   const activeInspectedSession = activeSelectedSession;
   const lastVisibleTerminal = lastTerminalId && (lastTerminalId === activePinnedSessionId
     || (activeDrawerOpen && lastTerminalId === activeDrawerShell?.id))
@@ -550,6 +555,7 @@ export function App() {
 
   // A shell shows in the drawer, on its tab and with the keyboard; the deck's focus and Preview stay as they are.
   const revealShell = useCallback((workspaceId: string, sessionId: string) => {
+    setVisit(null);
     setSplitIds(null);
     setNeedsYouOpen(false);
     setActiveSurface("work");
@@ -838,6 +844,7 @@ export function App() {
   }, []);
 
   const handleToggleDrawer = useCallback(() => {
+    setVisit(null);
     setSplitIds(null);
     const open = !activeDrawerOpen;
     setDrawerOpenByWorkspace((current) => ({ ...current, [activeWorkspace.id]: open }));
@@ -1939,12 +1946,12 @@ export function App() {
     setPendingPlans(pendingPlansRef.current);
   }, [workspaces]);
 
-  function focusPane(session: SessionTile) {
+  const focusPane = useCallback((session: SessionTile) => {
     setActiveWorkspaceId(session.workspaceId);
     setSelectedSessionIdsByWorkspace(current => ({ ...current, [session.workspaceId]: session.id }));
     setActiveSurface("work");
     setTerminalFocusRequestKey(key => key + 1);
-  }
+  }, []);
 
   function openBeside(id: string) {
     if (!splitAnchor) return;
@@ -2128,15 +2135,49 @@ export function App() {
     setDetailsColumn((current) => withDetailsOpen(current, workspaceId, true));
   }, [closePreviewIn, handleFocusSessionInWorkspace]);
 
-  const handleRunNeedsYouAction = useCallback((item: AttentionProjection) => {
+  function handleRunNeedsYouAction(item: AttentionProjection) {
     setNeedsYouOpen(false);
     if (item.action.kind === "review-edit") {
       handleReviewBlockedSession(item.workspaceId, item.sessionId);
       return;
     }
+    const target = terminalSessions.find(session => session.id === item.sessionId);
+    if (target && isSplitCandidate(target) && !isShellSession(target)) {
+      closeNewSession();
+      if (split?.includes(target)) {
+        focusPane(target);
+        return;
+      }
+      const from = focusedPane ?? lastVisibleTerminal ?? activeSelectedSession ?? activeDrawerShell;
+      if (from?.runtimeId && from !== target && isSplitCandidate(from)) {
+        const origin = visit?.origin ?? {
+          focusedRuntime: from.runtimeId,
+          pair: split?.[0].runtimeId && split[1].runtimeId ? [split[0].runtimeId, split[1].runtimeId] as const : null,
+        };
+        setVisit({ targetId: target.id, origin });
+        setSplitIds(null);
+      }
+    }
     handleFocusSessionInWorkspace(item.workspaceId, item.sessionId);
-    setTerminalFocusRequestKey((key) => key + 1);
-  }, [handleFocusSessionInWorkspace, handleReviewBlockedSession]);
+    setTerminalFocusRequestKey(key => key + 1);
+  }
+
+  const returnToWorkspace = useCallback(() => {
+    if (!visit) return;
+    const previous = resolveVisitReturn(terminalSessionsRef.current, visit.origin);
+    setVisit(null);
+    setNeedsYouOpen(false);
+    if (!previous) return;
+    closeNewSession();
+    const { focus, pair } = previous;
+    if (!pair && isShellSession(focus)) {
+      revealShell(focus.workspaceId, focus.id);
+      return;
+    }
+    setSplitIds(pair);
+    takeFocusFromPromotedShell(focus.workspaceId, focus.id);
+    focusPane(focus);
+  }, [visit, closeNewSession, revealShell, takeFocusFromPromotedShell, focusPane]);
 
   const handleOpenNeedsYou = useCallback(() => {
     flushSync(() => {
@@ -2389,7 +2430,8 @@ export function App() {
 
       if (primary && !event.shiftKey && event.key.toLowerCase() === "j") {
         event.preventDefault();
-        handleToggleNeedsYou();
+        if (visiting) returnToWorkspace();
+        else handleToggleNeedsYou();
         return;
       }
 
@@ -2452,6 +2494,8 @@ export function App() {
     handleOpenSessionTerminal,
     handleSelectWorkspaceFromRail,
     handleToggleNeedsYou,
+    visiting,
+    returnToWorkspace,
     handleFilterFiles,
     handleToggleContextDrawer,
     handleToggleDrawer,
@@ -2666,9 +2710,9 @@ export function App() {
   const needsYouButton = (
     <button type="button" className="needs-you-trigger" ref={needsYouTriggerRef} aria-expanded={needsYouOpen} aria-haspopup="dialog"
       aria-label={needsYouCount ? `Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}` : "Needs you"}
-      onClick={handleToggleNeedsYou} title={shortcutModifier === "Cmd" ? "Needs you (⌘J)" : "Needs you (Ctrl J)"}>
+      onClick={handleToggleNeedsYou} title={visiting ? "Needs you" : shortcutModifier === "Cmd" ? "Needs you (⌘J)" : "Needs you (Ctrl J)"}>
       <ListFilter size={16} /> Needs you
-      {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : <kbd>{shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}</kbd>}
+      {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : !visiting && <kbd>{shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}</kbd>}
     </button>
   );
 
@@ -2689,7 +2733,7 @@ export function App() {
       }}
       onKeyDownCapture={(event) => {
         // The composer is not a dialog, so it claims Escape only while it holds the keyboard.
-        if (event.key === "Escape" && activeSurface === "work" && armedRecoverySessionIds.size > 0
+        if (event.key === "Escape" && !visiting && activeSurface === "work" && armedRecoverySessionIds.size > 0
           && !activeAccessibleDismissalOwner(event.currentTarget)
           && !(event.target instanceof Element && event.target.closest(".new-session-composer"))) {
           event.preventDefault();
@@ -2804,6 +2848,7 @@ export function App() {
           <WorkbenchHeader
             activeSurface={activeSurface}
             onShowSidebar={sidebarHidden ? () => setSidebarHidden(false) : undefined}
+            onReturn={visiting ? returnToWorkspace : undefined}
             needsYouButton={sidebarHidden && needsYouCount > 0 && needsYouButton}
             onBrowseFiles={activeInspectedSession && !detailsVisible ? handleFilterFiles : undefined}
             historySelection={historySelection}
@@ -3126,7 +3171,7 @@ export function App() {
           <NeedsYouPopover
             dismissalSuspended={commandPaletteOpen}
             items={needsYouAttention}
-            shortcutLabel={shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}
+            shortcutLabel={visiting ? "Esc" : shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}
             triggerRef={needsYouTriggerRef}
             onClose={handleCloseNeedsYou}
             onRunAction={handleRunNeedsYouAction}

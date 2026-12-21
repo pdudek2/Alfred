@@ -619,6 +619,7 @@ button {
 .navigator-footer > button:last-child { margin-left: auto; }
 
 .show-sidebar,
+.visit-back,
 .workbench-header .needs-you-trigger,
 .project-navigator-titlebar button,
 .navigator-actions button,
@@ -649,6 +650,18 @@ button {
 :is(.navigator-actions, .navigator-footer) svg { color: var(--icon-muted); stroke-width: 1.65; }
 .navigator-actions kbd { margin-left: auto; color: var(--text-faint); font: 400 12px/16px var(--sans); }
 .navigator-count { margin-left: auto; color: var(--signal); font-variant-numeric: tabular-nums; }
+.visit-back {
+  flex: none;
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+.visit-back kbd { color: var(--text-muted); font: inherit; }
+.visit-back:hover { background: var(--border-strong); }
+.workbench-header:has(.visit-back) .workbench-breadcrumb-parent {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .workbench-header .needs-you-trigger { flex: none; }
 
 .show-sidebar:hover,

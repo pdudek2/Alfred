@@ -72,6 +72,21 @@ export function terminalPairFocus(
   return { split: focusedPane ? pair : null, focusedPane, survivor };
 }
 
+export type VisitOrigin = {
+  focusedRuntime: string;
+  pair: readonly [string, string] | null;
+};
+
+export function resolveVisitReturn(sessions: readonly SessionTile[], origin: VisitOrigin) {
+  const running = (id: string) => sessions.find(session => session.runtimeId === id && isSplitCandidate(session));
+  const left = origin.pair && running(origin.pair[0]);
+  const right = origin.pair && running(origin.pair[1]);
+  const focus = running(origin.focusedRuntime) ?? left ?? right;
+  if (!focus) return null;
+  const pair: TerminalPairIds | null = left && right ? [left.id, right.id] : null;
+  return { focus, pair };
+}
+
 export function isFreeChatScope(session: Pick<SessionTile, "cwd">): boolean {
   return isFreeChatPath(session.cwd);
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import type {
   TerminalApi,
@@ -7,7 +7,8 @@ import type {
 } from "../src/shared/terminal-ipc";
 import { expect, test } from "./support/electron-app";
 import { listMainProcessTerminals, requiredHandle, setWindowSize } from "./support/app-state";
-import { addManualTerminal, surfaceButton } from "./support/work-layout";
+import { sendHook } from "./support/fixture-agents";
+import { addManualTerminal, startAgent, surfaceButton } from "./support/work-layout";
 
 type DesktopTerminalWindow = Window & {
   alfredDesktop?: { terminal: TerminalApi };
@@ -21,6 +22,82 @@ type DesktopTerminalWindow = Window & {
 };
 
 test.use({ fixtureOptions: { activeWorkspaceId: "A" } });
+
+test("visits a waiting agent without losing either shell's input, order or focus", async ({ harness }, info) => {
+  const { page, paths } = harness;
+  const hook = paths.root + "/visit-hook";
+  await writeFile(paths.home + "/bin/claude", [
+    "#!/bin/zsh -f",
+    'print -rl -- "$ALFRED_HOOK_SOCKET" "$ALFRED_SESSION_ID" > "' + hook + '"',
+    "stty -icanon -echo min 1",
+    "print 'claude fixture ready'",
+    "print 'Run pnpm test?'",
+    "key=$(od -An -tx1 -N1 | tr -d ' ')",
+    'print "Received byte $key"',
+    "exec cat",
+  ].join("\n"));
+  const agent = await startAgent(page, "claude-1");
+  const [socketPath, sessionId] = (await readFile(hook, "utf8")).trim().split("\n");
+  const request = () => sendHook({ socketPath: socketPath!, sessionId: sessionId!, args: [] },
+    "PermissionRequest", { tool_name: "Bash", tool_input: { command: "pnpm test" } });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const alpha = page.locator('article[data-session-id="manual-1"]');
+  const beta = page.locator('article[data-session-id="manual-2"]');
+  await button("Fixture Beta project").click();
+  await addManualTerminal(page);
+  await expect(beta).toHaveClass(/\bready\b/);
+  await beta.locator(".xterm-screen").click();
+  await page.keyboard.type("echo $((2100+");
+  await button("Split terminal").click();
+  await page.getByRole("option", { name: /Fixture Alpha.*zsh/i }).click();
+  const ids = async () => (await listMainProcessTerminals(page)).sessions.map(session => session.id).sort();
+  const processes = await ids();
+  expect(processes).toHaveLength(3);
+  const checkPair = async () => {
+    await expect(alpha.locator(".xterm-helper-textarea")).toBeFocused();
+    await expect(beta).toBeVisible();
+    expect((await beta.boundingBox())!.x).toBeLessThan((await alpha.boundingBox())!.x);
+    expect(await ids()).toEqual(processes);
+  };
+  await checkPair();
+  await page.keyboard.type("echo $((1200+");
+  await expect(alpha).toContainText("1200+");
+  await page.screenshot({ path: info.outputPath("before-visit.png") });
+  const visit = async () => {
+    await request();
+    await expect(button("Needs you, 1 session")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+j");
+    const queue = page.getByRole("dialog", { name: "Needs you" });
+    await expect(queue.getByRole("button", { name: /Open Claude/ })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(agent.locator(".xterm-helper-textarea")).toBeFocused();
+    await expect(button("Back to workspace")).toBeVisible();
+  };
+  await visit();
+  await page.screenshot({ path: info.outputPath("visit.png") });
+  await page.keyboard.press("Escape");
+  await expect(agent).toContainText("Received byte 1b");
+  await expect(button("Needs you, 1 session")).toBeHidden();
+  await expect(button("Back to workspace")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+j");
+  await checkPair();
+  await page.keyboard.type("3");
+  await expect(alpha).toContainText("1200+3");
+  await visit();
+  await page.keyboard.type("yes");
+  await expect(agent).toContainText("yes");
+  await button("Back to workspace").click();
+  await checkPair();
+  await expect(button("Back to workspace")).toBeHidden();
+  await page.screenshot({ path: info.outputPath("returned.png") });
+  await page.keyboard.type("4))");
+  await page.keyboard.press("Enter");
+  await expect(alpha).toContainText("1234");
+  await beta.locator(".xterm-screen").click();
+  await page.keyboard.type("56))");
+  await page.keyboard.press("Enter");
+  await expect(beta).toContainText("2156");
+});
 
 test("two project terminals keep separate input, file targets and processes across a split", async ({ harness }, info) => {
   const { app, page, paths } = harness;

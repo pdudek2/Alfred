@@ -5,6 +5,7 @@ import {
   deckFocusSession,
   resolveTerminalPair,
   terminalPairFocus,
+  resolveVisitReturn,
   isSplitCandidate,
   drawerSessions,
   isFreeChatPath,
@@ -52,6 +53,17 @@ describe("session scope", () => {
     for (const runtimeStatus of ["starting", "restored", "exited", "error", "unavailable"] as const) {
       expect(resolveTerminalPair([{ ...a, runtimeStatus }, b], [a.id, b.id])).toBeNull();
     }
+  });
+
+  it("returns to the same processes after a visit, keeping only survivors on exit or restart", () => {
+    const a = session({ id: "agent", runtimeId: "live-a" });
+    const b = shell({ id: "shell", workspaceId: "B", runtimeId: "live-b" });
+    const origin = { focusedRuntime: "live-b", pair: ["live-a", "live-b"] } as const;
+    expect(resolveVisitReturn([b, a], origin)).toEqual({ focus: b, pair: [a.id, b.id] });
+    expect(resolveVisitReturn([a, { ...b, runtimeId: "restarted" }], origin)).toEqual({ focus: a, pair: null });
+    expect(resolveVisitReturn([{ ...a, runtimeStatus: "exited" }, b], origin)).toEqual({ focus: b, pair: null });
+    expect(resolveVisitReturn([], origin)).toBeNull();
+    expect(resolveVisitReturn([a, b], { ...origin, pair: null })).toEqual({ focus: b, pair: null });
   });
 
   it("splits a project's live sessions into deck agents and drawer shells", () => {
