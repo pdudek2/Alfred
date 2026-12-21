@@ -8,6 +8,7 @@
   align-items: end;
   min-width: 0;
   pointer-events: none;
+  container: session-launch / inline-size;
 }
 .new-session-dock[data-open] { align-items: center; }
 .desk-surface-panel:has(.terminal-grid.has-drawer) .new-session-dock {
@@ -27,6 +28,7 @@
   color: var(--text-primary);
   font: 400 13px/18px var(--sans);
 }
+.new-session-composer:has(.new-session-kinds label:nth-of-type(5)) { width: min(492px, 100%); }
 .new-session-composer kbd { font: 400 12px/16px var(--sans); opacity: .7; }
 .new-session-target, .new-session-composer footer {
   display: flex;
@@ -117,7 +119,7 @@
 .new-session-kinds label {
   position: relative;
   height: 30px;
-  flex: 1;
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -135,6 +137,9 @@
 .new-session-mark { display: inline-flex; width: 16px; justify-content: center; opacity: 0.6; }
 .new-session-mark.kind-codex .kind-brand-icon { width: 16px; height: 16px; }
 .new-session-kinds label.selected .new-session-mark { opacity: 1; }
+@container session-launch (width < 452px) {
+  .new-session-kinds:has(label:nth-of-type(5)) .new-session-mark { display: none; }
+}
 .new-session-prompt textarea {
   display: block;
   width: 100%;

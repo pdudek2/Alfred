@@ -5860,6 +5860,9 @@ showDetailsTab();
     expect(screen.getByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
     expect(screen.getByText("Launch")).toBeInTheDocument();
     expect(screen.getByText("Review and resume")).toBeInTheDocument();
+    const launches = screen.getAllByRole("option");
+    const claude = screen.getByRole("option", { name: "New Claude session" });
+    expect(launches[launches.indexOf(claude) + 1]).toBe(screen.getByRole("option", { name: "New Gemini session" }));
     await pressCommandPaletteEnter(screen.getByRole("textbox", { name: "Search commands" }));
 
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();

@@ -609,11 +609,7 @@ function commandGroupLabel(commandId: string): string {
     return "Projects";
   }
 
-  if (
-    commandId === "new-terminal" ||
-    commandId === "new-codex-session" ||
-    commandId === "new-claude-session"
-  ) {
+  if (commandId === "new-terminal" || (commandId.startsWith("new-") && commandId.endsWith("-session"))) {
     return "Launch";
   }
 

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import type { ElementHandle, Page } from "@playwright/test";
 import type { TerminalListResult } from "../src/shared/terminal-ipc";
 import { resolveDesktopStateFilePath } from "../src/main/persisted-desktop-state";
@@ -180,6 +180,33 @@ test("widens the rail by dragging its edge, within its range, and remembers the 
   await expect(restarted).toHaveCSS("width", "392px");
   await page.getByRole("separator", { name: "Resize sidebar" }).dblclick();
   await expect(restarted).toHaveCSS("width", "264px");
+});
+
+test("starts Gemini from the command palette with the chosen project and first prompt", async ({ harness }, info) => {
+  await writeFile(harness.paths.home + "/bin/agy", [
+    "#!/bin/sh",
+    'printf "Gemini received %s %s\\n" "$1" "$2"',
+    "exec cat",
+  ].join("\n"), { mode: 0o755 });
+  const { page } = await harness.restart();
+  await expect(page.getByRole("button", { name: "New session", exact: true })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("textbox", { name: "Search commands" }).fill("Gemini");
+  const option = page.getByRole("option", { name: /New Gemini session/ });
+  await expect(option).toBeVisible();
+  await page.screenshot({ path: info.outputPath("gemini-command.png") });
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("form", { name: "New session" });
+  await expect(sheet.getByRole("radio", { name: "Gemini" })).toBeChecked();
+  await sheet.getByRole("button", { name: "Choose project" }).click();
+  await page.getByRole("menuitemradio", { name: "Fixture Beta" }).click();
+  const prompt = sheet.getByRole("textbox", { name: "First prompt" });
+  await prompt.fill("Check the chart");
+  await page.screenshot({ path: info.outputPath("gemini-start.png") });
+  await prompt.press("Enter");
+  await expect(page.getByTestId("terminal-tile").filter({ visible: true })).toContainText("Gemini received -i Check the chart");
+  await expect(sessionTree(page).locator(".kind-gemini")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Fixture Beta project" })).toHaveAttribute("aria-current", "location");
 });
 
 test("creates a scratch folder only when Start launches the selected CLI", async ({ harness }, info) => {
