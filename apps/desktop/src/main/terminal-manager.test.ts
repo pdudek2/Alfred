@@ -3720,10 +3720,12 @@ describe("terminal-manager IPC", () => {
         pty.process = "2.1.285";
         pty.onDataHandler?.("claude ready");
         const target = pointTargets().get(id);
+        expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("pasted");
         pty.process = "zsh";
-        pty.onDataHandler?.("% \x1b[?2004h");
         expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("ended");
-        expect(pty.writes).toEqual(["claude\r"]);
+        // The same when it had quit before the pick.
+        expect(pastePreviewNote(sender(), id, pointTargets().get(id), NOTE)).toBe("ended");
+        expect(pty.writes).toEqual(["claude\r", PASTED]);
       });
 
       it("is not pasted while a question may be open, which a key press alone does not close", async () => {

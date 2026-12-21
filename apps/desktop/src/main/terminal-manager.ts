@@ -1881,7 +1881,7 @@ export function pointTargets(): Map<TerminalSessionId, PointTarget> {
 function pointTarget(session: TerminalSession): PointTarget {
   const root = session.workTree?.root;
   const inRoot = root !== undefined && !path.relative(root, session.cwd).startsWith("..");
-  return { folder: root === undefined || inRoot ? session.cwd : root, agentKind: session.foregroundAgentKind };
+  return { folder: root === undefined || inRoot ? session.cwd : root, agentKind: updateForegroundAgentKind(session) };
 }
 
 /** Pastes a note pointed at in Preview at a terminal's prompt, for the user to send, unless it could do anything else there. */
@@ -1894,7 +1894,8 @@ export function pastePreviewNote(
   const session = getOwnedSession(sender, sessionId);
   if (!session || !target) return "ended";
   const now = pointTarget(session);
-  if (target.agentKind && now.agentKind !== target.agentKind) return "ended";
+  // An agent started in a shell can quit to its prompt, where a note does not belong.
+  if (!isAgentSession(session) && (!now.agentKind || now.agentKind !== target.agentKind)) return "ended";
   if (now.folder !== target.folder) return "moved";
   // Enter for a message Alfred has just typed to an agent is still on its way, and would send the note too.
   if (session.questionOpen || pasteSubmitsPending > 0) return "waiting";
