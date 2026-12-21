@@ -150,6 +150,7 @@ type ShellActionResult = {
 const ACCESSIBLE_DISMISSAL_OWNER_SELECTOR =
   'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]';
 
+const NEW_SCRATCH = { id: ":new-scratch", label: "Scratch project" };
 const DEFAULT_WORKSPACE_ID = "A";
 const DEFAULT_WORKSPACE: Workspace = { id: DEFAULT_WORKSPACE_ID, label: "Alfred", shortLabel: "A" };
 const DEFAULT_WORKSPACES: Workspace[] = [DEFAULT_WORKSPACE];
@@ -242,7 +243,9 @@ export function App() {
   const [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] = useState<Record<string, string>>({});
   const commandPaletteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const newSessionRestRef = useRef<HTMLButtonElement | null>(null);
-  const [newSessionKind, setNewSessionKind] = useState<NewSessionKind>("codex");
+  const [planGoals, setPlanGoals] = useState<Record<string, string>>({});
+  const [planning, setPlanning] = useState(false);
+  const [newSessionKind, setNewSessionKind] = useState<Exclude<NewSessionKind, "plan">>("codex");
   const [newSessionProjectId, setNewSessionProjectId] = useState(DEFAULT_WORKSPACE_ID);
   // "New worker" on a rail row: the session the new one is started under.
   const [newSessionParentId, setNewSessionParentId] = useState<string | null>(null);
@@ -258,7 +261,8 @@ export function App() {
     if (!workspacesReady) return;
     newSessionGenerationRef.current += 1;
     setNewSessionOpening(newSessionGenerationRef.current);
-    if (kind) setNewSessionKind(kind);
+    setPlanning(kind === "plan");
+    if (kind && kind !== "plan") setNewSessionKind(kind);
     setNewSessionProjectId(activeWorkspaceId);
     setNewSessionParentId(null);
     setNewSessionOpen(true);
@@ -266,15 +270,16 @@ export function App() {
     setActiveSurface("work");
   }, [activeWorkspaceId, workspacesReady]);
   const showNewSession = useCallback(() => {
-    if (!newSessionOpen || activeSurface !== "work") openNewSession();
-    else document.querySelector<HTMLElement>(".new-session-composer :is(textarea, input:checked)")?.focus();
-  }, [activeSurface, newSessionOpen, openNewSession]);
+    if (!newSessionOpen || activeSurface !== "work" || planning || newSessionParentId) openNewSession();
+    else document.querySelector<HTMLElement>(".new-session-composer textarea, .new-session-composer input:checked")?.focus();
+  }, [activeSurface, newSessionOpen, openNewSession, planning, newSessionParentId]);
   const openNewWorker = useCallback((parentSessionId: string) => {
-    openNewSession();
+    const parent = terminalSessions.find(session => session.id === parentSessionId);
+    if (!parent) return;
+    openNewSession(newSessionKind === "terminal" ? "codex" : newSessionKind);
+    setNewSessionProjectId(parent.workspaceId);
     setNewSessionParentId(parentSessionId);
-    // A plan is not a session, so it cannot be a worker.
-    setNewSessionKind((kind) => (kind === "plan" ? "codex" : kind));
-  }, [openNewSession]);
+  }, [openNewSession, newSessionKind, terminalSessions]);
   const needsYouTriggerRef = useRef<HTMLButtonElement | null>(null);
   const contextReturnFocusRef = useRef<HTMLElement | null>(null);
   const workReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -397,10 +402,17 @@ export function App() {
   // on ⌘N or a click.
   const composerExpanded = workspacesReady && (newSessionOpen
     || (activeSurface === "work" && !split && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
+  const planAvailable = runtimeStatus?.openRouterConfigured === true;
+  const deepSeekAvailable = runtimeStatus?.deepSeekConfigured === true;
+  const composerKind = newSessionOpen && planning && planAvailable ? "plan"
+    : newSessionKind === "deepseek" && !deepSeekAvailable ? "codex" : newSessionKind;
+  const [drafts, setDrafts] = composerKind === "plan"
+    ? [planGoals, setPlanGoals] as const
+    : [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] as const;
   // Asked on every opening: you may have trusted the folder in Claude since.
   useEffect(() => {
     const workspaceApi = getDesktopWorkspaceApi();
-    if (!composerExpanded || (newSessionKind !== "claude" && newSessionKind !== "deepseek") || !workspaceApi?.claudeTrustsProject) return;
+    if (!composerExpanded || composerProjectId === NEW_SCRATCH.id || (composerKind !== "claude" && composerKind !== "deepseek") || !workspaceApi?.claudeTrustsProject) return;
     let current = true;
     void workspaceApi.claudeTrustsProject({ workspaceId: composerProjectId }).then(
       (trusted) => {
@@ -411,7 +423,7 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [composerExpanded, newSessionOpening, newSessionKind, composerProjectId]);
+  }, [composerExpanded, newSessionOpening, composerKind, composerProjectId]);
   // A project closes once nothing runs in it; its asleep and ended sessions stay in History.
   const canCloseActiveWorkspace =
     activeWorkspace.id !== DEFAULT_WORKSPACE_ID && workspaces.length > 1 && activeSessions.every(isAsleepOrEnded);
@@ -424,7 +436,7 @@ export function App() {
     ...terminalSessions
       .filter((session) => isAgentSession(session) && ["working", "needs-you"].includes(sessionState(session, "ready", now).kind))
       .map((session) => session.title),
-    ...(Object.values(newSessionDraftsByWorkspace).some((draft) => draft.trim()) ? ["your New session draft"] : []),
+    ...([...Object.values(newSessionDraftsByWorkspace), ...Object.values(planGoals)].some((draft) => draft.trim()) ? ["your New session draft"] : []),
   ];
   // It stops running commands and the agents that cannot return to their own conversation; the banner names both.
   const restartStops = terminalSessions.filter((session) => isAgentSession(session)
@@ -467,10 +479,6 @@ export function App() {
     attentionItems.filter((item) => projectSessionIds.has(item.sessionId)),
   );
   const reviewQueuePreview = attentionItems.find((item) => item.blocksAgent) ?? null;
-  // Plan with Alfred plans through OpenRouter; without a key it is not offered anywhere.
-  const planAvailable = runtimeStatus?.openRouterConfigured === true;
-  const deepSeekAvailable = runtimeStatus?.deepSeekConfigured === true;
-  const composerKind = (newSessionKind === "plan" && !planAvailable) || (newSessionKind === "deepseek" && !deepSeekAvailable) ? "codex" : newSessionKind;
   const composerBlockedReason =
     terminalSessions.some((session) => session.workspaceId === newSessionProjectId && session.stage === "staged")
       ? "Resolve the current Alfred plan before asking for another."
@@ -668,15 +676,10 @@ export function App() {
     const snapshot = createScratchWorkspaceState(workspaces);
     const workspaceApi = getDesktopWorkspaceApi();
 
-    if (workspaceApi) {
-      const persisted = await workspaceApi.setWorkspaceState(snapshot);
-      setWorkspaces(persisted.workspaces);
-      setActiveWorkspaceId(persisted.activeWorkspaceId);
-      return;
-    }
-
-    setWorkspaces(snapshot.workspaces);
-    setActiveWorkspaceId(snapshot.activeWorkspaceId);
+    const persisted = workspaceApi ? await workspaceApi.setWorkspaceState(snapshot) : snapshot;
+    setWorkspaces(persisted.workspaces);
+    setActiveWorkspaceId(persisted.activeWorkspaceId);
+    return persisted.workspaces.find(item => item.id === snapshot.activeWorkspaceId);
   }, [workspaces]);
 
   const handleBindWorkspaceFromFolder = useCallback(async () => {
@@ -749,6 +752,7 @@ export function App() {
     setSelectedSessionIdsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setDetailsColumn((current) => withoutWorkspace(current, activeWorkspace.id));
     setNewSessionDraftsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
+    setPlanGoals((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setPointNotes((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setSelectedPreviewUrlsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setPreviewRefreshKeysByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
@@ -1720,10 +1724,12 @@ export function App() {
   }, [alfredStatus]);
 
   const handleStartNewSession = async (worktree: boolean) => {
-    const workspace = workspaces.find((item) => item.id === composerProjectId);
-    if (!workspace || workspace.rootStatus === "missing") return false;
-    const draft = newSessionDraftsByWorkspace[workspace.id] ?? "";
     const generation = newSessionGenerationRef.current;
+    const workspace = composerProjectId === NEW_SCRATCH.id
+      ? await handleAddWorkspace()
+      : workspaces.find(item => item.id === composerProjectId);
+    if (!workspace || workspace.rootStatus === "missing" || newSessionGenerationRef.current !== generation) return false;
+    const draft = drafts[composerProjectId] ?? "";
     const parentSessionId = newSessionParent?.workspaceId === workspace.id ? newSessionParent.id : undefined;
     if (composerKind === "plan") {
       if (composerBlockedReason) return false;
@@ -1736,7 +1742,7 @@ export function App() {
     } else {
       handleAddAgentSession(composerKind, workspace, draft.trim(), parentSessionId, worktree);
     }
-    setNewSessionDraftsByWorkspace((current) => omitWorkspaceRecord(current, workspace.id));
+    if (composerKind !== "terminal") setDrafts(current => omitWorkspaceRecord(current, composerProjectId));
     return true;
   };
 
@@ -2990,25 +2996,28 @@ export function App() {
                     expanded={composerExpanded}
                     autoFocus={newSessionOpen}
                     restRef={newSessionRestRef}
-                    projects={workspaces}
+                    projects={newSessionParent ? workspaces.filter(item => item.id === newSessionParent.workspaceId)
+                      : composerKind === "plan" ? workspaces : [...workspaces, NEW_SCRATCH]}
                     projectId={composerProjectId}
                     kind={composerKind}
-                    planAvailable={planAvailable}
                     deepSeekAvailable={deepSeekAvailable}
                     parentTitle={newSessionParent?.workspaceId === composerProjectId ? newSessionParent.title : undefined}
-                    draft={newSessionDraftsByWorkspace[composerProjectId] ?? ""}
+                    draft={drafts[composerProjectId] ?? ""}
                     claudeTrusted={claudeTrustByProject[composerProjectId]}
                     initialWorktree={terminalSessions.some((session) => session.workspaceId === composerProjectId && (session.runtimeStatus === "live" || session.runtimeStatus === "starting") && isAgentSession(session))}
                     disabled={commandPaletteOpen}
                     blockedReason={composerBlockedReason}
                     requestError={alfredStatus.kind === "error" ? alfredStatus.error.message : undefined}
                     onProjectChange={(id) => {
-                      if (!newSessionOpen) setNewSessionParentId(null);
+                      if (!newSessionOpen) {
+                        setNewSessionParentId(null);
+                        setPlanning(false);
+                      }
                       setNewSessionProjectId(id);
                       setNewSessionOpen(true);
                     }}
                     onKindChange={setNewSessionKind}
-                    onDraftChange={(draft) => setNewSessionDraftsByWorkspace((current) => ({ ...current, [composerProjectId]: draft }))}
+                    onDraftChange={(draft) => setDrafts((current) => ({ ...current, [composerProjectId]: draft }))}
                     onStart={handleStartNewSession}
                     onClose={closeNewSession}
                   />

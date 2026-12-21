@@ -30,6 +30,8 @@ test("starts workers from their parent's row and keeps them under the parent acr
   const sheet = page.getByRole("form", { name: "New session", exact: true });
   await expect(sheet.getByText(`Worker of ${parentTitle}`)).toBeVisible();
   await expect(sheet.getByRole("radio", { name: /^Plan with Alfred/ })).toHaveCount(0);
+  await expect(sheet.getByText(paths.workspaceA, { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("new-worker.png") });
   // Shells sit in the drawer, not the tree, so the workers here are agents.
   await sheet.getByRole("radio", { name: /^Claude/ }).click();
   await sheet.getByRole("button", { name: "Start", exact: true }).click();
@@ -180,6 +182,34 @@ test("widens the rail by dragging its edge, within its range, and remembers the 
   await expect(restarted).toHaveCSS("width", "264px");
 });
 
+test("creates a scratch folder only when Start launches the selected CLI", async ({ harness }, info) => {
+  const { page, paths } = harness;
+  await startSession(page, /^Codex/);
+  const sheet = await openNewSession(page);
+  const pickScratch = async () => {
+    await sheet.getByRole("button", { name: "Choose project" }).click();
+    await page.getByRole("menuitemradio", { name: "Scratch project" }).click();
+  };
+  await expect(sheet.getByText(paths.workspaceA, { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("new-session.png") });
+  await pickScratch();
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Project 3 project" })).toHaveCount(0);
+
+  await page.keyboard.press("Meta+n");
+  await pickScratch();
+  await sheet.getByRole("radio", { name: /^Claude/ }).click();
+  await expect(sheet.getByRole("checkbox")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("scratch.png") });
+  await sheet.getByRole("textbox", { name: "First prompt" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Project 3 project" })).toHaveAttribute("aria-current", "location");
+  await expect(page.getByTestId("terminal-tile").filter({ visible: true })).toContainText("claude fixture ready");
+  const sessions = await page.evaluate(async () => (await (window as DesktopTerminalWindow).alfredDesktop!.terminal.list()).sessions);
+  const started = sessions.find(session => session.workspaceId === "W3");
+  expect(started?.cwd).toMatch(/\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\/alfred-W3$/);
+  expect(started?.parentClientId).toBeUndefined();
+});
+
 async function startSession(page: Page, kind: RegExp): Promise<void> {
   await openNewSession(page);
   const sheet = page.getByRole("form", { name: "New session", exact: true });
@@ -197,4 +227,3 @@ async function captureHosts(page: Page): Promise<ElementHandle<HTMLElement>[]> {
   }
   return handles;
 }
-

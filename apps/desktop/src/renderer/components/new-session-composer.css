@@ -1,112 +1,142 @@
+.desk-surface-panel { position: relative; }
 .new-session-dock {
-  position: relative;
-  z-index: 3;
-  min-width: 0;
-  height: 0;
-}
-.new-session-composer kbd { color: var(--text-muted); font: 400 12px/16px var(--sans); }
-
-.new-session-composer {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  display: flex;
-  flex-direction: column;
-  border-radius: 10px;
+  inset: 12px;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  min-width: 0;
+  pointer-events: none;
+}
+.new-session-dock[data-open] { align-items: center; }
+.desk-surface-panel:has(.terminal-grid.has-drawer) .new-session-dock {
+  bottom: min(calc(var(--drawer-height, 250px) + 10px), 100% - 310px);
+}
+.new-session-composer {
+  pointer-events: auto;
+  width: min(440px, 100%);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
   background: var(--surface-raised);
-  box-shadow: 0 -2px 24px 4px rgba(0, 0, 0, 0.55), 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 14px 44px #0008;
   color: var(--text-primary);
   font: 400 13px/18px var(--sans);
 }
-/* The shell drawer stays in sight under the open composer. */
-.desk-surface-panel:has(.terminal-grid.has-drawer) .new-session-composer { bottom: calc(100% + var(--drawer-height, 250px) + 10px); }
-
-.new-session-target {
+.new-session-composer kbd { font: 400 12px/16px var(--sans); opacity: .7; }
+.new-session-target, .new-session-composer footer {
   display: flex;
   align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 10px 14px 0;
-  color: var(--text-muted);
-  font: 400 12px/16px var(--sans);
+  gap: 10px;
 }
-.new-session-target > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-session-target strong { color: var(--text-secondary); font-weight: 500; }
-.new-session-target .chrome-menu { flex: none; position: relative; }
+.new-session-target { justify-content: space-between; font-weight: 500; }
+.new-session-target > span, .new-session-target > strong, .new-session-worktree span,
+.new-session-composer .chrome-menu-trigger span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-session-target strong { font-weight: 500; }
+.new-session-target > strong { flex: none; max-width: 48%; color: var(--text-secondary); }
+.new-session-target .chrome-menu { position: relative; max-width: 62%; min-width: 0; }
 .new-session-composer .chrome-menu-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   width: auto;
-  height: 24px;
-  padding: 0 6px;
+  max-width: 100%;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: 500 12px/16px var(--sans);
-  cursor: pointer;
-}
-.new-session-composer .chrome-menu-trigger:hover { background: var(--surface-control-hover); color: var(--text-primary); }
-.new-session-composer .chrome-menu-trigger > svg { flex: none; color: var(--text-muted); }
-.new-session-composer .chrome-menu-popover { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; max-width: min(400px, 80vw); }
-
-.new-session-prompt { display: flex; padding: 4px 4px 0; }
-.new-session-prompt textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 46px;
-  max-height: 30vh;
-  field-sizing: content;
-  resize: none;
-  overflow-y: auto;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  padding: 0 8px 0 10px;
+  border-radius: 7px;
+  background: var(--surface-control-hover);
   color: var(--text-primary);
-  font: 400 14px/20px var(--sans);
-  caret-color: var(--text-primary);
 }
-.new-session-prompt textarea::placeholder { color: var(--text-muted); }
-.new-session-prompt textarea:focus-visible { outline: none; }
-.new-session-shell { min-height: 46px; margin: 0; padding: 10px 14px 0; color: var(--text-muted); font: 400 14px/20px var(--sans); }
-
-.new-session-status { padding: 2px 14px 0; color: var(--text-muted); font: 400 12px/16px var(--sans); }
+.new-session-composer .chrome-menu-trigger:hover { background: var(--border-strong); }
+.new-session-composer .chrome-menu-trigger svg { flex: none; color: var(--text-muted); }
+.new-session-composer .chrome-menu-popover {
+  top: calc(100% + 5px);
+  right: 0;
+  left: auto;
+  width: max-content;
+  min-width: 220px;
+  max-height: min(40vh, 360px);
+  max-width: min(385px, 50vw);
+  overflow: auto;
+}
+.new-session-path, .new-session-shell, .new-session-status, .new-session-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font: 400 12px/17px var(--sans);
+}
+.new-session-path { margin-top: -6px; overflow-wrap: anywhere; max-height: 51px; overflow: auto; }
 .new-session-status:empty { display: none; }
-
-.new-session-composer footer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 8px 8px; }
-.new-session-kinds { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.new-session-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  min-width: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-panel);
+}
 .new-session-kinds label {
   position: relative;
-  height: 28px;
+  height: 30px;
+  flex: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 5px;
+  border-radius: 6px;
   color: var(--text-muted);
-  white-space: nowrap;
   cursor: pointer;
 }
 /* The radio covers its label, so a click anywhere on the choice is a click on the radio. */
 .new-session-kinds input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .new-session-kinds label:hover { color: var(--text-secondary); }
-.new-session-kinds label.selected { background: var(--surface-control-hover); color: var(--text-primary); font-weight: 500; }
+.new-session-kinds label.selected { background: var(--border-strong); color: var(--text-primary); font-weight: 500; }
 .new-session-kinds label:has(input:focus-visible) { outline: 2px solid var(--focus-border); outline-offset: -2px; }
 .new-session-mark { display: inline-flex; width: 16px; justify-content: center; opacity: 0.6; }
 .new-session-mark.kind-codex .kind-brand-icon { width: 16px; height: 16px; }
 .new-session-kinds label.selected .new-session-mark { opacity: 1; }
-
-.new-session-worktree { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; color: var(--text-muted); white-space: nowrap; cursor: pointer; }
+.new-session-prompt textarea {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  resize: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-panel);
+  font: 400 14px/20px var(--sans);
+  color: var(--text-primary);
+}
+.new-session-prompt textarea::placeholder { color: var(--text-muted); }
+.new-session-prompt textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--border-focus); }
+.new-session-worktree { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
 .new-session-worktree input { margin: 0; accent-color: var(--text-primary); }
-
-.new-session-composer footer button { height: 28px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; border-radius: 8px; font: 400 13px/18px var(--sans); cursor: pointer; }
-.new-session-hint { margin-left: auto; padding: 0 8px; color: var(--text-muted); font: 400 12px/16px var(--sans); white-space: nowrap; }
-.new-session-cancel { margin-left: auto; background: transparent; color: var(--text-muted); }
-.new-session-hint + .new-session-cancel { margin-left: 0; }
-.new-session-cancel:hover { color: var(--text-secondary); }
-.new-session-start { background: rgba(255, 255, 255, 0.1); color: var(--text-primary); font-weight: 500; }
-.new-session-start:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+.new-session-worktree span, .new-session-worktree:has(input:disabled) { color: var(--text-muted); }
+.new-session-composer footer { margin-top: 2px; }
+.new-session-composer footer button {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  font: 500 13px/18px var(--sans);
+}
+.new-session-cancel { margin-left: auto; background: transparent; color: var(--text-secondary); }
+.new-session-cancel:hover { background: var(--surface-control-hover); }
+.new-session-start { background: var(--text-primary); color: var(--surface-panel); }
+.new-session-start:hover:not(:disabled) { background: white; }
 .new-session-composer button:disabled { opacity: 0.45; cursor: default; }

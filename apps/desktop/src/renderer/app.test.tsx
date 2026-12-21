@@ -745,8 +745,10 @@ async function openComposer(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openNewPlan(user: ReturnType<typeof userEvent.setup>) {
-  await openComposer(user);
-  await user.click(screen.getByRole("radio", { name: /^Plan with Alfred/ }));
+  await waitFor(() => expect(document.querySelector(".new-session-dock")).not.toBeNull());
+  await user.keyboard("{Meta>}k{/Meta}");
+  await submitCommandPalette(user, "Plan with Alfred");
+  expect(screen.getByLabelText("Goal")).toBeInTheDocument();
   return screen.getByRole("form", { name: "New session" });
 }
 
@@ -1338,9 +1340,9 @@ describe("App integration", () => {
     expect(screen.queryByRole("form", { name: "New session" })).not.toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "New session" })).toHaveAttribute("aria-expanded", "false");
-    const dispatch = await openNewPlan(user);
+    const dispatch = await openComposer(user);
     expect(dispatch).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /^Plan with Alfred/ })).toHaveFocus();
+    expect(screen.getByLabelText("First prompt")).toHaveFocus();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("form", { name: "New session" })).not.toBeInTheDocument();
@@ -1356,6 +1358,9 @@ describe("App integration", () => {
     await screen.findByRole("article", { name: /(?<!\/)zsh(?! \d)(?! ·)/i });
     await openNewPlan(user);
     await user.type(screen.getByRole("textbox", { name: "Goal" }), "keep this draft");
+    await user.keyboard("{Escape}");
+    await openComposer(user);
+    expect(screen.getByLabelText("First prompt")).toHaveValue("");
     await user.keyboard("{Escape}");
     await selectSurface(user, "History");
     await selectSurface(user, "Work");
@@ -4596,7 +4601,6 @@ describe("App integration", () => {
       "Claude",
       "DeepSeek",
       "Terminal",
-      "Plan with Alfred",
     ]);
     expect(composer).not.toContainElement(document.activeElement as HTMLElement);
     expect(within(emptyState).getByRole("button", { name: "Choose folder" })).toBeInTheDocument();
@@ -9930,7 +9934,7 @@ showDetailsTab();
     await act(async () => pending.resolve({ ok: true, plan: { sessions: [{ kind: "codex", title: "Beta draft", command: "codex", args: ["Plan Beta"] }] } }));
     // Beta's deck is empty, so the composer stays in view, done and cleared.
     await waitFor(() => expect(screen.getByRole("form", { name: "New session" })).not.toHaveAttribute("aria-busy", "true"));
-    expect(screen.getByLabelText("Goal")).toHaveValue("");
+    expect(screen.getByLabelText("First prompt")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Beta project" })).toHaveAttribute("aria-current", "location");
     await openPlan(user);
     expect(screen.getByRole("listitem", { name: /Draft Beta draft/ })).toBeInTheDocument();

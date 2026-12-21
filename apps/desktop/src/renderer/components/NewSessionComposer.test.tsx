@@ -131,7 +131,7 @@ it("names the parent of a worker and offers only sessions, not a plan", () => {
   expect(screen.getByRole("radio", { name: /^Codex/ })).toBeChecked();
   rerender(<NewSessionComposer {...props} parentTitle={undefined} />);
   expect(screen.queryByText("Worker of", { exact: false })).not.toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: /^Plan with Alfred/ })).toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: /^Plan with Alfred/ })).not.toBeInTheDocument();
 });
 it("starts an agent in a new worktree when asked, never a terminal", async () => {
   const { props, rerender } = setup({ initialWorktree: true });
@@ -150,6 +150,7 @@ it("leaves a worktree unticked, and says why, while Claude does not trust the fo
   const { props, rerender } = setup({ kind: "claude", initialWorktree: true, claudeTrusted: false });
   const worktree = screen.getByRole("checkbox", { name: /New worktree/ });
   expect(worktree).not.toBeChecked();
+  expect(worktree).toBeDisabled();
   expect(screen.getByText(/Claude asks to trust Alpha first/)).toBeVisible();
   // Codex asks for trust itself, so only Claude's worktree waits for it.
   rerender(<NewSessionComposer {...props} kind="codex" />);
@@ -157,9 +158,8 @@ it("leaves a worktree unticked, and says why, while Claude does not trust the fo
   expect(worktree.closest("label")).toHaveAttribute("title", "Alpha stays untouched until you merge");
 
   rerender(<NewSessionComposer {...props} />);
-  await userEvent.click(worktree);
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
-  expect(props.onStart).toHaveBeenLastCalledWith(true);
+  expect(props.onStart).toHaveBeenLastCalledWith(false);
 });
 it("offers no worktree in a folder that is not a git repository", () => {
   setup({ projects: [{ id: "alpha", label: "Alpha", rootPath: "/alpha" }], initialWorktree: true });
