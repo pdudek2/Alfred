@@ -1,4 +1,4 @@
-import { readPaneLayout, type PaneLayout } from "../shared/pane-layout.js";
+import { MAX_PANES, readPaneLayout, type PaneLayout } from "../shared/pane-layout.js";
 import { link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -124,6 +124,8 @@ export function createPersistedDesktopStateStore(
   options: PersistedDesktopStateStoreOptions = {},
 ): PersistedDesktopStateStore {
   const filePath = resolveDesktopStateFilePath(options);
+  const panePath = `${filePath}.panes`;
+  let savedPanes: string | undefined | null = null;
   let hydrated = false;
   let cachedState = cloneDesktopState(DEFAULT_DESKTOP_STATE);
   let failedState: DesktopStateSnapshot | null = null;
@@ -140,6 +142,12 @@ export function createPersistedDesktopStateStore(
       if (hydrated) return;
       await removeUnfinishedSaves(filePath);
       const result = await readDesktopStateFile(filePath, options.onWarning);
+      // Older builds rewrite desktop-state.json without unknown fields. Import the original inline layout once.
+      if (!result.state.paneLayout) {
+        const panes = await readSavedPanes(panePath, result.state, options.onWarning);
+        if (panes) result.state.paneLayout = panes;
+        savedPanes = encodePanes(result.state);
+      }
       cachedState = withoutOrphanClosedWorkspaces(result.state);
       hydrated = true;
       if (result.rewrite) {
@@ -167,10 +175,17 @@ export function createPersistedDesktopStateStore(
 
   const persistState = async (state: DesktopStateSnapshot, keepPrevious = true): Promise<DesktopStateSnapshot> => {
     const nextState = normalizeDesktopState(state);
-    const diskState = { ...nextState, stagedPlans: redactStagedPlansForDisk(nextState) };
+    const { paneLayout: _layout, ...desktop } = nextState;
+    const diskState = { ...desktop, stagedPlans: redactStagedPlansForDisk(nextState) };
 
     try {
       await writeDesktopStateFile(filePath, diskState, keepPrevious);
+      const panes = encodePanes(nextState);
+      if (panes !== savedPanes) {
+        if (panes) await writeSavedPanes(panePath, panes);
+        else await rm(panePath, { force: true });
+        savedPanes = panes;
+      }
     } catch (error) {
       failedState = nextState;
       setSaveStatus({ status: "saveFailed", message: "Failed to persist desktop state.", failedAt: Date.now() });
@@ -695,6 +710,43 @@ function redactStagedPlansForDisk(state: DesktopStateSnapshot): Record<string, A
       return { ...session, command, args, ...(safetyNote === undefined ? {} : { safetyNote }) };
     }),
   }]));
+}
+
+function encodePanes(state: DesktopStateSnapshot): string | undefined {
+  const layout = state.paneLayout;
+  if (!layout) return undefined;
+  const keys = layout.ids.map(id => state.restoredTerminalSessions.find(s => s.clientId === id)?.eventLogKey);
+  return JSON.stringify({ ...layout, keys });
+}
+
+async function readSavedPanes(
+  panePath: string,
+  state: DesktopStateSnapshot,
+  onWarning: PersistedDesktopStateStoreOptions["onWarning"],
+): Promise<PaneLayout | null> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(panePath, "utf8"));
+    if (!isRecord(raw) || !Array.isArray(raw.ids) || !Array.isArray(raw.keys)) return null;
+    // A previous release can discard a session and reuse its client id for a different conversation.
+    const keys = raw.keys;
+    const ids = raw.ids.slice(0, MAX_PANES).filter((id, i) => !keys[i]
+      || state.restoredTerminalSessions.some(s => s.clientId === id && s.eventLogKey === keys[i]));
+    return readPaneLayout({ ...raw, ids });
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "ENOENT") onWarning?.("Could not read the pane layout.", error);
+    return null;
+  }
+}
+
+async function writeSavedPanes(filePath: string, value: string): Promise<void> {
+  const temp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, value, { encoding: "utf8", flush: true });
+    await rename(temp, filePath);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 async function readDesktopStateFile(

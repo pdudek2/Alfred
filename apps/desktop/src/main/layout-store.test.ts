@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -82,7 +82,7 @@ describe("layout-store", () => {
     expect(autoPageWidth(4000)).toBe(MAX_PAGE_WIDTH);
   });
 
-  it("keeps the page panel's width within its range across a restart", async () => {
+  it("keeps panel sizes and the split across a restart and an older build’s save", async () => {
     const filePath = await temporaryStateFile();
     configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
     await expect(getLayoutsSnapshot()).resolves.not.toHaveProperty("pageWidth");
@@ -106,8 +106,47 @@ describe("layout-store", () => {
     expect((await getLayoutsSnapshot()).paneLayout).toEqual({
       ids: ["a", "b"], pinned: ["b"], focus: "a", x: .8, y: .35, stacked: false, maximized: false,
     });
+    // Preview serializes the v1 fields it knows and drops the rest.
+    const written = JSON.parse(await readFile(filePath, "utf8"));
+    const { paneLayout: _unsupported, ...preview } = written;
+    await writeFile(filePath, JSON.stringify({ ...preview, railWidth: 315 }));
+    configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
+    await expect(getLayoutsSnapshot()).resolves.toMatchObject({
+      railWidth: 315, paneLayout: { ids: ["a", "b"], pinned: ["b"], focus: "a" },
+    });
+
+    const withLayout = await getLayoutsSnapshot();
     await setPaneLayoutSnapshot(null);
+    await writeFile(filePath, JSON.stringify({ ...preview, paneLayout: withLayout.paneLayout,
+      restoredTerminalSessions: [{ clientId: "a", eventLogKey: "original", title: "First", source: "manual" }] }));
+    configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
+    expect((await getLayoutsSnapshot()).paneLayout).toEqual(withLayout.paneLayout);
+    await setRailWidthSnapshot(310);
+    const migrated = JSON.parse(await readFile(filePath, "utf8"));
+    expect(migrated).not.toHaveProperty("paneLayout");
+    migrated.restoredTerminalSessions[0].eventLogKey = "replacement";
+    await writeFile(filePath, JSON.stringify(migrated));
+    configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
+    expect((await getLayoutsSnapshot()).paneLayout?.ids).toEqual(["b"]);
+    await setPaneLayoutSnapshot(null);
+    configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
     await expect(getLayoutsSnapshot()).resolves.not.toHaveProperty("paneLayout");
+  });
+
+  it("retries a failed pane save without holding back the session data", async () => {
+    const filePath = await temporaryStateFile();
+    const store = createPersistedDesktopStateStore({ filePath });
+    configureLayoutPersistence(store);
+    await store.getState();
+    await mkdir(`${filePath}.panes`);
+    await expect(setPaneLayoutSnapshot({ ids: ["a"] })).rejects.toThrow("Failed to persist");
+    await expect(setRailWidthSnapshot(310)).rejects.toThrow("Failed to persist");
+    expect(JSON.parse(await readFile(filePath, "utf8")).railWidth).toBe(310);
+    expect(store.getSaveStatus().status).toBe("saveFailed");
+    await rm(`${filePath}.panes`, { recursive: true });
+    await store.retrySave();
+    configureLayoutPersistence(createPersistedDesktopStateStore({ filePath }));
+    await expect(getLayoutsSnapshot()).resolves.toMatchObject({ railWidth: 310, paneLayout: { ids: ["a"] } });
   });
 
   it("does not expose a retired context drawer value from persisted layout state", async () => {
