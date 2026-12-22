@@ -64,7 +64,7 @@ test("reads final scrollback after a managed terminal exits", async ({ harness }
 
   await selectSurface(page, "History");
   const results = page.getByRole("listbox", { name: "Session results" });
-  await results.getByRole("option", { name: /(?<!\/)zsh(?! \d)(?! ·)/i }).click();
+  await results.getByRole("option").filter({ has: page.getByText("zsh", { exact: true }) }).click();
   await expect(page.getByRole("article", { name: /(?<!\/)zsh(?! \d)(?! ·)/i }))
     .toContainText("final scrollback proof");
 

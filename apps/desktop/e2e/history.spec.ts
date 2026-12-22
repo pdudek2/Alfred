@@ -13,10 +13,9 @@ test("History recovery safety requires review, supports Escape disarm, and start
   const history = page.getByRole("region", { name: "History" });
   await history.getByRole("button", { name: "Filters" }).click();
   await history.getByRole("tab", { name: "From Alfred" }).click();
-  // Asleep sessions are told apart by their glyph; History has no Asleep filter of its own.
   await expect(
     history.getByRole("listbox", { name: "Session results" }).getByRole("option")
-      .filter({ has: page.getByLabel("status asleep") }),
+      .filter({ has: page.getByText("Asleep", { exact: true }) }),
   ).toHaveCount(6);
   await history.getByRole("option", { name: /Restored fixture 1\b/ }).click();
 

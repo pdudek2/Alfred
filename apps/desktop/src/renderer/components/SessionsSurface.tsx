@@ -22,7 +22,8 @@ import { SESSION_STATE_LABELS, sessionState, type SessionDisplayStatus } from ".
 import { sessionRelaunchSafety } from "../relaunch-safety";
 import { appendTranscriptPage, type SessionsViewState } from "../sessions-view-state";
 import { historySummarySentence, type HistorySelection } from "../history-presentation";
-import { SessionsNavigator } from "./SessionsNavigator";
+import { sessionTileKind } from "../tile-kind";
+import { SessionsNavigator, type HistoryRow } from "./SessionsNavigator";
 import "./history.css";
 import {
   SessionsReader,
@@ -127,16 +128,19 @@ export function SessionsSurface({
     }),
     [externalSessions, ranSessions, workspaces],
   );
-  const statusByKey = useMemo(() => {
-    const statuses = new Map<string, SessionDisplayStatus>();
+  const rowsByKey = useMemo(() => {
+    const rows = new Map<string, HistoryRow>();
     for (const item of projection.items) {
       const target = projection.managedTargets.get(item.sessionKey);
       const session = target
         ? sessions.find((candidate) => candidate.id === target.sessionId && candidate.workspaceId === target.workspaceId)
         : undefined;
-      statuses.set(item.sessionKey, session ? sessionState(session, "ready", now) : ENDED_STATUS);
+      rows.set(item.sessionKey, {
+        kind: session ? sessionTileKind(session) : item.kind,
+        status: session ? sessionState(session, "ready", now) : ENDED_STATUS,
+      });
     }
-    return statuses;
+    return rows;
   }, [now, projection.items, projection.managedTargets, sessions]);
   const [activeSessionKey, setActiveSessionKey] = useState<string | null>(
     state.selectedSessionKey ?? projection.items[0]?.sessionKey ?? null,
@@ -406,7 +410,7 @@ export function SessionsSurface({
     if (preset) void selectSession(preset);
   }, [projection.items, selectSession]);
 
-  const selectedStatus = selected ? statusByKey.get(selected.sessionKey) ?? ENDED_STATUS : null;
+  const selectedStatus = selected ? rowsByKey.get(selected.sessionKey)?.status ?? ENDED_STATUS : null;
   const selectedTitle = selected?.title ?? null;
   useEffect(() => {
     onSelectionChange?.(selectedTitle !== null && selectedStatus ? { title: selectedTitle, status: selectedStatus } : null);
@@ -465,7 +469,7 @@ export function SessionsSurface({
         searchRef={searchRef}
         showControls={loadingExternalSessions || projection.total > 0 || hasActiveFilters}
         state={state}
-        statusByKey={statusByKey}
+        rowsByKey={rowsByKey}
         now={now}
         workspaces={workspaces}
         onActiveSessionKeyChange={setActiveSessionKey}

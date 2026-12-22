@@ -705,8 +705,8 @@ describe("renderer CSS contracts", () => {
     // 380px of list on the canvas, plus the column's 16px padding and hairline.
     expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-navigator")).toContain("width: 397px");
     const row = singleTopLevelRuleBodyIn(historyStyles, ".sessions-result");
-    expect(row).toContain("height: 34px");
-    expect(row).toContain("border-radius: 9px");
+    expect(row).toContain("grid-template-columns: 16px minmax(0, 1fr) auto");
+    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-result__meta")).toContain("grid-column: 2 / -1");
     // 760px of text on the canvas, plus the article's 36px and 8px side padding.
     expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-transcript")).toContain("max-width: 804px");
     // The old back button, heading and time filter have no styles left to come back to.

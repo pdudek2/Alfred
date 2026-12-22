@@ -1,5 +1,3 @@
-/* History, after the v4 canvas: a quiet list on the left and one session on the right. */
-
 .workspace-layout.surface-sessions .orchestrator-surface {
   min-height: 0;
   overflow: hidden;
@@ -263,13 +261,13 @@
 
 .sessions-result {
   width: 100%;
-  height: 34px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 3px 8px;
   border: 0;
-  border-radius: 9px;
-  padding: 0 10px;
+  border-radius: 7px;
+  padding: 9px 10px;
   background: transparent;
   color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
@@ -293,27 +291,38 @@
   outline-offset: -2px;
 }
 
-.sessions-result__title {
-  flex: 1 1 auto;
-  min-width: 0;
+.sessions-result__program {
+  display: grid;
+  place-items: center;
+}
+
+.sessions-result__title,
+.sessions-result__project {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sessions-result__kind,
 .sessions-result__age {
-  flex: none;
   color: var(--text-faint);
+  font: 400 12px/16px var(--sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sessions-result__meta {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
   font: 400 12px/16px var(--sans);
   white-space: nowrap;
 }
 
-.sessions-result__age {
-  min-width: 26px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
+.sessions-result__meta [aria-hidden] { display: flex; }
+.sessions-result__meta :is([data-state="needs-you"], [data-state="your-turn"]) { color: var(--signal); }
+.sessions-result__meta [data-state="failed"] { color: var(--signal-danger); }
 
 .sessions-navigator__maintenance {
   flex: none;

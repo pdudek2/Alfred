@@ -151,7 +151,7 @@ afterEach(() => {
 });
 
 describe("SessionsSurface", () => {
-  it("draws one line per session, grouped by day, with its state glyph, kind and a short age", () => {
+  it("groups sessions by day and identifies the program, time, project and state", () => {
     const day = 24 * 60 * 60_000;
     renderSurface({
       externalSessions: [externalSession(0, {
@@ -163,6 +163,16 @@ describe("SessionsSurface", () => {
         title: "Parked refactor",
         runtimeStatus: "restored",
         createdAt: Date.now() - 20 * day,
+        agentKind: "claude",
+        command: "claude",
+        args: ["--model", "deepseek-chat"],
+      }), managedSession(2, {
+        title: "Check import",
+        agentKind: "shell",
+        command: "/bin/zsh",
+        detectedAgentKind: "gemini",
+        runtimeStatus: "error",
+        createdAt: Date.now(),
       })],
     });
 
@@ -170,20 +180,26 @@ describe("SessionsSurface", () => {
     // The rail owns the way back and the surface name; the list starts at the search field.
     expect(within(navigator).queryByRole("button", { name: "Back to Work" })).not.toBeInTheDocument();
     expect(within(navigator).queryByText("History", { selector: "strong" })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Session count" })).toHaveTextContent("2");
+    expect(screen.getByRole("status", { name: "Session count" })).toHaveTextContent("3");
 
     const results = screen.getByRole("listbox", { name: "Session results" });
     const thisWeek = within(within(results).getByRole("group", { name: "This week" })).getByRole("option");
     expect(within(thisWeek).getAllByText("Review Alfred navigation")).toHaveLength(1);
-    expect(thisWeek).toHaveTextContent("Codex CLI");
-    expect(thisWeek).toHaveTextContent(/3d$/);
-    expect(within(thisWeek).getByLabelText("status done")).toBeInTheDocument();
+    expect(within(thisWeek).getByRole("img", { name: "Codex CLI" })).toBeVisible();
+    expect(thisWeek.querySelector("time")).toHaveTextContent("3d");
+    expect(within(thisWeek).getByText("Alfred")).toBeVisible();
+    expect(within(thisWeek).getByText("Done")).toBeVisible();
 
     const earlier = within(within(results).getByRole("group", { name: "Earlier" })).getByRole("option");
     expect(earlier).toHaveTextContent("Parked refactor");
-    expect(earlier).toHaveTextContent(/Codex2w$/);
-    expect(within(earlier).getByLabelText("status asleep")).toBeInTheDocument();
-    expect(within(results).queryByRole("group", { name: "Today" })).not.toBeInTheDocument();
+    expect(within(earlier).getByRole("img", { name: "DeepSeek" })).toBeVisible();
+    expect(earlier.querySelector("time")).toHaveTextContent("2w");
+    expect(within(earlier).getByText("Asleep")).toBeVisible();
+
+    const today = within(within(results).getByRole("group", { name: "Today" })).getByRole("option");
+    expect(within(today).getByRole("img", { name: "Gemini" })).toBeVisible();
+    expect(within(today).getByText("Failed")).toBeVisible();
+    expect(today.querySelector("time")).toHaveTextContent(/^\d{2}:\d{2}$/);
   });
 
   it("leaves drafts out of the archive: a plan item has not run", () => {
@@ -270,7 +286,7 @@ describe("SessionsSurface", () => {
     expect(view.getState().source).toBe("external-claude");
     expect(within(screen.getByRole("listbox", { name: "Session results" })).getAllByRole("option").map((option) => option.textContent))
       .toEqual([expect.stringContaining("Claude Code conversation")]);
-    expect(screen.getByRole("option", { name: /Claude Code conversation/ })).toHaveTextContent("Claude Code");
+    expect(within(screen.getByRole("option", { name: /Claude Code conversation/ })).getByRole("img", { name: "Claude Code" })).toBeVisible();
 
     await user.click(within(tabs).getByRole("tab", { name: "Codex CLI" }));
     expect(view.getState().source).toBe("external-codex");

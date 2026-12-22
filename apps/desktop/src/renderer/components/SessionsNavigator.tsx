@@ -12,9 +12,14 @@ import type { SessionDisplayStatus } from "../session-status";
 import type { SessionsViewState } from "../sessions-view-state";
 import { historyDayGroup, sessionAgeShort, sessionDateTimeLabel, type HistoryDayGroup } from "../session-time";
 import { moveTabFocus } from "../tab-keys";
+import { tileKindMeta, type TileKind } from "../tile-kind";
+import { TileKindIcon } from "../tile-kind-icon";
+import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
 const RESULTS_DOM_ID = "sessions-results";
-import { SessionStatusGlyph } from "./SessionStatusGlyph";
+const timeOfDay = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+export type HistoryRow = { kind: TileKind; status: SessionDisplayStatus };
 
 const SOURCE_TABS: ReadonlyArray<{ id: SessionsViewState["source"]; label: string }> = [
   { id: "all", label: "All" },
@@ -35,7 +40,7 @@ type SessionsNavigatorProps = {
   showControls: boolean;
   dayOnly: boolean;
   state: SessionsViewState;
-  statusByKey: ReadonlyMap<string, SessionDisplayStatus>;
+  rowsByKey: ReadonlyMap<string, HistoryRow>;
   workspaces: SessionsProjectInput[];
   onActiveSessionKeyChange: (sessionKey: string | null) => void;
   onRefreshExternalSessions: () => void;
@@ -57,7 +62,7 @@ export function SessionsNavigator({
   showControls,
   dayOnly,
   state,
-  statusByKey,
+  rowsByKey,
   workspaces,
   onActiveSessionKeyChange,
   onRefreshExternalSessions,
@@ -203,7 +208,10 @@ export function SessionsNavigator({
           <div className="sessions-results__day" role="group" aria-label={group.label} key={group.label}>
             <div className="sessions-results__day-label" aria-hidden="true">{group.label}</div>
             {group.rows.map(({ session, index }) => {
-              const status = statusByKey.get(session.sessionKey);
+              const { kind, status } = rowsByKey.get(session.sessionKey)!;
+              const program = session.source === "managed" ? tileKindMeta(kind).label : historyKindLabel(session);
+              const project = session.project.id ? session.project.label : session.locationLabel;
+              const signal = status.kind === "needs-you" || status.kind === "your-turn" || status.kind === "failed";
               return (
                 <button
                   type="button"
@@ -218,16 +226,24 @@ export function SessionsNavigator({
                     onSelectSession(session);
                   }}
                 >
-                  {status && <SessionStatusGlyph kind={status.kind} label={status.label} />}
-                  <span className="sessions-result__title">{session.title}</span>
-                  <span className="sessions-result__kind">{historyKindLabel(session)}</span>
+                  <span className="sessions-result__program" role="img" aria-label={program} title={program}>
+                    <TileKindIcon kind={kind} size={kind === "codex" ? 16 : 14} />
+                  </span>
+                  <span className="sessions-result__title" title={session.title}>{session.title}</span>
                   <time
                     className="sessions-result__age"
                     dateTime={new Date(session.updatedAt).toISOString()}
                     title={sessionDateTimeLabel(session.updatedAt) ?? undefined}
                   >
-                    {sessionAgeShort(session.updatedAt, now)}
+                    {group.label === "Today" ? timeOfDay.format(session.updatedAt) : sessionAgeShort(session.updatedAt, now)}
                   </time>
+                  <span className="sessions-result__meta">
+                    <span className="sessions-result__project" title={project}>{project}</span>
+                    <span aria-hidden="true">
+                      {signal ? <SessionStatusGlyph kind={status.kind} label={status.label} size={12} /> : "·"}
+                    </span>
+                    <span data-state={status.kind}>{status.label.charAt(0).toUpperCase() + status.label.slice(1)}</span>
+                  </span>
                 </button>
               );
             })}

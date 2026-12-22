@@ -21,13 +21,16 @@ test("keeps the active pane, both project trees and a long approval in sync", as
     await field.press("Enter");
     await expect(header.locator(".workbench-session-title")).toHaveText(label);
   };
-  const pin = async (before: string, name: string) => {
+  const rename = async (before: string, name: string) => {
     await button(before + " project").hover();
     await button("Project menu for " + before).click();
     await page.getByRole("button", { name: /Rename project/i }).click();
     const field = page.getByRole("textbox", { name: "Project name" });
     await field.fill(name);
     await field.press("Enter");
+  };
+  const pin = async (before: string, name: string) => {
+    await rename(before, name);
     await button(name + " project").hover();
     await button("Pin " + name).click();
   };
@@ -127,6 +130,26 @@ test("keeps the active pane, both project trees and a long approval in sync", as
     command: "vitest run " + "src/renderer/components/SessionTree.test.tsx ".repeat(6) + "&& rm -rf dist",
   } });
   await expect(row("claude-1")).toContainText("Run command?");
+  const project = "IronLog training history and weekly volume reports across all programs";
+  await row("claude-1").click();
+  await rename("IronLog", project);
+  await row("codex-1").click();
+  await button("History").click();
+  const results = page.getByRole("listbox", { name: "Session results" });
+  const volume = results.getByRole("option", { name: /Weekly volume totals/ });
+  await expect(volume.getByText(project, { exact: true })).toBeVisible();
+  await expect(volume.getByText("Needs you", { exact: true })).toBeVisible();
+  await expect(results.getByRole("option", { name: /Restore the selected terminal/ })).toContainText("Your turn");
+  await volume.click();
+  for (const [width, height] of [[1120, 720], [1440, 900]] as const) {
+    await setWindowSize(app, page, width, height);
+    expect(await volume.evaluate(node => node.scrollWidth <= node.clientWidth
+      && [...node.querySelectorAll("time, [data-state]")].every(el => el.getBoundingClientRect().right <= node.getBoundingClientRect().right)
+    )).toBe(true);
+    await capture(`history-long-${width}`);
+  }
+  await button("Back to workspace").click();
+  await setWindowSize(app, page, 1120, 720);
   await button("Views").click();
   await page.getByRole("menuitem", { name: "Pin Analytics" }).click();
   await button("Analytics").click();

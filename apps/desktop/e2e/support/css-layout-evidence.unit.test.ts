@@ -24,7 +24,8 @@ describe("CSS layout evidence support", () => {
     expect(privacySafeScreenshotStyle).not.toContain(".agent-context-essentials");
     expect(privacySafeScreenshotStyle).toContain(".project-row-label");
     expect(privacySafeScreenshotStyle).toContain(".project-session-title");
-    expect(privacySafeScreenshotStyle).toContain(".sessions-result > span:not(.session-status-glyph)");
+    expect(privacySafeScreenshotStyle).toContain(".sessions-result__title");
+    expect(privacySafeScreenshotStyle).toContain(".sessions-result__project");
     expect(privacySafeScreenshotStyle).toContain(".workbench-history-title");
     expect(privacySafeScreenshotStyle).not.toContain(".sessions-reader__breadcrumb");
     expect(privacySafeScreenshotStyle).toContain(".sessions-transcript > header > *");
@@ -65,7 +66,10 @@ describe("CSS layout evidence support", () => {
         <aside class="sessions-navigator">
           <label class="sessions-navigator__search"><input value="private query"></label>
           <div class="sessions-results">
-            <button class="sessions-result"><span class="session-status-glyph"></span><span class="sessions-result__title" data-private>Private session</span><span class="sessions-result__kind">Codex</span><time>9d</time></button>
+            <button class="sessions-result">
+              <span class="sessions-result__title" data-private>Private session</span><time>9d</time>
+              <span class="sessions-result__meta"><span class="sessions-result__project" data-private>Private project</span></span>
+            </button>
           </div>
         </aside>
         <main class="sessions-reader">

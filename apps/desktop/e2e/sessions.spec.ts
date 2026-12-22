@@ -57,8 +57,8 @@ test("Sessions gates search, privacy, resources, geometry, lifecycle, and xterm 
   const mappedSession = results.getByRole("option", { name: /Mapped resumable session 01/i });
   await expect(mappedSession.locator(":scope > span:not([class])")).toHaveCount(0);
   await expect(mappedSession.locator("time")).toHaveAttribute("title", /20 Jul 2026/);
-  await expect(mappedSession).toContainText("Codex CLI");
-  await expect(mappedSession.getByLabel("status done")).toBeVisible();
+  await expect(mappedSession.getByRole("img", { name: "Codex CLI" })).toBeVisible();
+  await expect(mappedSession.getByText("Done", { exact: true })).toBeVisible();
 
   await search.fill("Free chat");
   await expect(results.getByRole("option")).toHaveCount(3);

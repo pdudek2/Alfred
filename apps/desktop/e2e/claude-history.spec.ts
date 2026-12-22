@@ -17,7 +17,7 @@ test("lists Claude Code conversations in History and resumes one beside the term
   await history.getByRole("button", { name: "Filters" }).click();
   await history.getByRole("tab", { name: "Claude Code" }).click();
   const row = history.getByRole("listbox", { name: "Session results" }).getByRole("option", { name: /Launch check explained/ });
-  await expect(row).toContainText("Claude Code");
+  await expect(row.getByRole("img", { name: "Claude Code" })).toBeVisible();
   await row.click();
   await expect(history).toContainText("It runs before every start.");
 

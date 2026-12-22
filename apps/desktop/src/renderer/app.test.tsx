@@ -8963,7 +8963,7 @@ showDetailsTab();
     expect(screen.getByRole("option", { name: /(?<!\/)zsh(?! \d)(?! ·)/i })).toBeInTheDocument();
     const preselected = within(screen.getByRole("listbox", { name: "Session results" }))
       .getByRole("option", { selected: true });
-    expect(within(preselected).getByLabelText("status asleep")).toBeInTheDocument();
+    expect(within(preselected).getByText("Asleep")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Scrollback" })).toHaveTextContent("asleep output");
     await user.click(screen.getByRole("option", { name: /(?<!\/)Codex 9(?! \d)(?! ·)/i }));
     await user.click(screen.getByRole("button", { name: "Resume" }));
@@ -9027,7 +9027,7 @@ showDetailsTab();
     expect(await within(results).findByRole("option", { name: /Saved free chat/ })).toBeInTheDocument();
     expect(within(results).getByRole("option", { name: /Codex · restored visible/ })).toBeInTheDocument();
     expect(
-      within(results).getAllByRole("option").filter((row) => within(row).queryByLabelText("status asleep")),
+      within(results).getAllByRole("option").filter((row) => within(row).queryByText("Asleep")),
     ).toHaveLength(2);
   });
 
