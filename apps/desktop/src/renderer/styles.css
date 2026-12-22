@@ -2083,32 +2083,31 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   padding: 10px 12px 10px 20px;
   color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
+  overflow-wrap: anywhere;
 }
 
 .session-strip-action {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .session-strip-action > span {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .session-strip .continue-button {
   flex: none;
-  height: 30px;
+  max-width: 100%;
+  min-height: 30px;
   border: 0;
   border-radius: 10px;
-  padding: 0 12px;
+  padding: 6px 12px;
   background: var(--surface-control-hover);
   color: var(--text-primary);
   font: 400 13px/18px var(--sans);
-  white-space: nowrap;
   cursor: pointer;
 }
 
