@@ -1,3 +1,4 @@
+import { usePreferences, shortcutLabel } from "../preferences";
 import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, PanelLeft, LayoutGrid, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
@@ -65,6 +66,7 @@ export function WorkbenchHeader({
   onSplit,
   onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
+  const { prefs } = usePreferences();
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
   const kind = session && sessionTileKind(session);
@@ -87,7 +89,7 @@ export function WorkbenchHeader({
         <button type="button" className="visit-back" onClick={onReturn}>
           <ArrowLeft size={15} aria-hidden="true" />
           Back to workspace
-          <kbd aria-hidden="true">{navigator.platform.includes("Mac") ? "⌘J" : "Ctrl J"}</kbd>
+          <kbd aria-hidden="true">{shortcutLabel(prefs.keys.visit)}</kbd>
         </button>
       )}
       {needsYouButton}

@@ -49,7 +49,7 @@
   row-gap: 1px;
   border: 0;
   border-radius: 8px;
-  padding: 7px 10px 7px 30px;
+  padding: var(--session-padding, 7px) 10px var(--session-padding, 7px) 30px;
   background: var(--tree-row-bg);
   color: var(--text-secondary);
   text-align: left;

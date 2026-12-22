@@ -1,3 +1,4 @@
+import { usePreferences } from "../preferences";
 import { useEffect, useRef, useState } from "react";
 import { ListCollapse } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
@@ -50,6 +51,8 @@ export function ContextColumn({
   session,
   timelineProps,
 }: ContextColumnProps) {
+  const { prefs } = usePreferences();
+  const shortcut = (key: string) => (shortcutModifier === "Cmd" ? "⌘" : "Ctrl ") + key.toUpperCase();
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
   const [collapseRequest, setCollapseRequest] = useState(0);
@@ -119,8 +122,8 @@ export function ContextColumn({
             </button>
           )}
           <button type="button" className="tools-action tools-shortcut" aria-label="Close tools" onClick={onClose}
-            title={shortcutModifier === "Cmd" ? "Close tools (⌘I)" : "Close tools (Ctrl I)"}>
-            <kbd>{shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I"}</kbd>
+            title={"Close tools (" + shortcut(prefs.keys.tools) + ")"}>
+            <kbd>{shortcut(prefs.keys.tools)}</kbd>
           </button>
         </div>
         <div id="tools-panel" className={`tools-panel tools-panel-${tab}`} role="tabpanel" aria-labelledby={`tools-tab-${tab}`}>
@@ -131,7 +134,7 @@ export function ContextColumn({
                 key={session.folder}
                 folder={session.folder}
                 refreshKey={changesSignature}
-                shortcut={shortcutModifier === "Cmd" ? "⌘P" : "Ctrl P"}
+                shortcut={shortcut(prefs.keys.files)}
                 inputRef={filterRef}
                 onOpen={session.onOpen}
                 onPastePath={session.onPastePath}

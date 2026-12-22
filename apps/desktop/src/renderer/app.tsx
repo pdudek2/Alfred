@@ -1,5 +1,5 @@
 import { ListFilter, Pencil, Search, X } from "lucide-react";
-import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   getDesktopAlfredApi,
@@ -28,6 +28,7 @@ import { PlanLine } from "./components/PlanLine";
 import { WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
 import { WorkspaceActionsMenu } from "./components/WorkspaceActionsMenu";
 import { WorkspacePreviewPanel, type PreviewPointNote } from "./components/WorkspacePreviewPanel";
+import { PreferencesContext, usePreferenceStore, actions, shortcutLabel } from "./preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import {
   initialDetailsColumnState,
@@ -206,8 +207,11 @@ export function App() {
   // Until the saved sessions are in, a new session could take one of their ids, and loading them would replace it.
   const workspacesReady = workspaceHydrationStatus.status === "ready";
   const [sidebarHidden, setSidebarHidden] = useState(false);
-  const [solid, setSolid] = useState(false);
-  const [pinnedProjects, setPinnedProjects] = useState<ReadonlySet<string>>(() => new Set());
+  const store = usePreferenceStore();
+  const { prefs, update } = store;
+  const { keys } = prefs;
+  const restoreAtLaunch = useRef(prefs.restore);
+  const pinnedProjects = useMemo(() => new Set(prefs.projects), [prefs.projects]);
   const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   // null until the user drags the panel: then it sizes itself in styles.css.
   const [pageWidth, setPageWidth] = useState<number | null>(null);
@@ -250,7 +254,7 @@ export function App() {
   const newSessionRestRef = useRef<HTMLButtonElement | null>(null);
   const [planGoals, setPlanGoals] = useState<Record<string, string>>({});
   const [planning, setPlanning] = useState(false);
-  const [newSessionKind, setNewSessionKind] = useState<Exclude<NewSessionKind, "plan">>("codex");
+  const [newSessionKind, setNewSessionKind] = useState<Exclude<NewSessionKind, "plan">>(prefs.program === "last" ? prefs.last : prefs.program);
   const [newSessionProjectId, setNewSessionProjectId] = useState(DEFAULT_WORKSPACE_ID);
   // "New worker" on a rail row: the session the new one is started under.
   const [newSessionParentId, setNewSessionParentId] = useState<string | null>(null);
@@ -270,12 +274,13 @@ export function App() {
     setNewSessionOpening(newSessionGenerationRef.current);
     setPlanning(kind === "plan");
     if (kind && kind !== "plan") setNewSessionKind(kind);
+    else if (!kind && prefs.program !== "last") setNewSessionKind(prefs.program);
     setNewSessionProjectId(activeWorkspaceId);
     setNewSessionParentId(null);
     setNewSessionOpen(true);
     setNeedsYouOpen(false);
     setActiveSurface("work");
-  }, [activeWorkspaceId, workspacesReady]);
+  }, [activeWorkspaceId, workspacesReady, prefs.program]);
   const showNewSession = useCallback(() => {
     if (!newSessionOpen || activeSurface !== "work" || planning || newSessionParentId) openNewSession();
     else document.querySelector<HTMLElement>(".new-session-composer textarea, .new-session-composer input:checked")?.focus();
@@ -1812,6 +1817,7 @@ export function App() {
       handleAddAgentSession(composerKind, workspace, draft.trim(), parentSessionId, worktree);
     }
     setComparison(null);
+    if (composerKind !== "plan" && composerKind !== prefs.last) update({last: composerKind});
     if (composerKind !== "terminal") setDrafts(current => omitWorkspaceRecord(current, composerProjectId));
     return true;
   };
@@ -2394,7 +2400,9 @@ export function App() {
     const handleKeyDown = (event: KeyboardEvent) => {
       // On a Mac, Control keys edit text (Control W deletes a word), so only Command takes app shortcuts.
       const primary = navigator.platform.includes("Mac") ? event.metaKey : event.ctrlKey;
-      if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+      const action = primary && !event.shiftKey && !event.altKey && !event.isComposing
+        ? actions.find(id => keys[id] && keys[id] === event.key.toLowerCase()) : undefined;
+      if (action === "drawer") {
         event.preventDefault();
         if (activeSurface === "work" && !commandPaletteOpen) {
           setComparison(null);
@@ -2407,19 +2415,14 @@ export function App() {
         const appShortcut =
           primary && (
             /^[1-9]$/.test(event.key) ||
-            key === "i" ||
-            key === "j" ||
-            key === "k" ||
-            key === "t" ||
-            key === "n" ||
-            key === "w" ||
+            action || key === "t" || key === "w" ||
             (event.shiftKey && key === "o") ||
             (event.shiftKey && (event.code === "BracketRight" || event.code === "BracketLeft"))
           );
 
         if (appShortcut) {
           event.preventDefault();
-          if (key === "k") {
+          if (action === "search") {
             if (commandPaletteOpen) {
               handleCloseCommandPalette();
             } else {
@@ -2430,7 +2433,17 @@ export function App() {
         return;
       }
 
-      if (primary && event.key.toLowerCase() === "n") {
+      if (action === "sidebar") {
+        event.preventDefault();
+        setSidebarHidden(hidden => !hidden);
+        return;
+      }
+      if (action === "sessions" || action === "analytics" || action === "settings") {
+        event.preventDefault();
+        handleSelectPrimarySurface(action);
+        return;
+      }
+      if (action === "new") {
         event.preventDefault();
         showNewSession();
         return;
@@ -2458,7 +2471,7 @@ export function App() {
         return;
       }
 
-      if (primary && !event.shiftKey && event.key.toLowerCase() === "i") {
+      if (action === "tools") {
         event.preventDefault();
         if (activeSurface === "work" && !workspaceMenuOpen) {
           handleToggleContextDrawer();
@@ -2466,20 +2479,20 @@ export function App() {
         return;
       }
 
-      if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "p") {
+      if (action === "files") {
         event.preventDefault();
         if (activeSurface === "work" && !workspaceMenuOpen) handleFilterFiles();
         return;
       }
 
-      if (primary && !event.shiftKey && event.key.toLowerCase() === "j") {
+      if (action === "visit") {
         event.preventDefault();
         if (visiting) returnToWorkspace();
         else handleToggleNeedsYou();
         return;
       }
 
-      if (primary && event.key.toLowerCase() === "k") {
+      if (action === "search") {
         event.preventDefault();
         if (commandPaletteOpen) {
           handleCloseCommandPalette();
@@ -2547,6 +2560,8 @@ export function App() {
     handleFilterFiles,
     handleToggleContextDrawer,
     handleToggleDrawer,
+    keys,
+    handleSelectPrimarySurface,
     pinnedProjects,
     workspaceMenuOpen,
     workspaces,
@@ -2584,8 +2599,9 @@ export function App() {
         setRailWidth(clampRailWidth(layoutResult.railWidth));
         setPageWidth(layoutResult.pageWidth === undefined ? null : clampPageWidth(layoutResult.pageWidth));
         setDrawerHeight(clampDrawerHeight(layoutResult.drawerHeight));
+        const savedViews = restoreAtLaunch.current ? Object.entries(layoutResult.viewStateByWorkspace) : [];
         const hydratedSelectedSessionIds = Object.fromEntries(
-          Object.entries(layoutResult.viewStateByWorkspace).flatMap(([workspaceId, viewState]) =>
+          savedViews.flatMap(([workspaceId, viewState]) =>
             viewState.selectedSessionId ? [[workspaceId, viewState.selectedSessionId]] : [],
           ),
         );
@@ -2595,7 +2611,7 @@ export function App() {
         }));
         setPreviewDockOpenByWorkspace(
           Object.fromEntries(
-            Object.entries(layoutResult.viewStateByWorkspace).flatMap(([workspaceId, viewState]) =>
+            savedViews.flatMap(([workspaceId, viewState]) =>
               viewState.previewDockOpen === undefined ? [] : [[workspaceId, viewState.previewDockOpen]],
             ),
           ),
@@ -2643,7 +2659,7 @@ export function App() {
           hydratedSessions.filter((session) => !isAsleepOrEnded(session)),
         ));
         setTerminalSessions(hydratedSessions);
-        const saved = recoverLayout(layoutResult.paneLayout, hydratedSessions.filter(s =>
+        const saved = recoverLayout(restoreAtLaunch.current ? layoutResult.paneLayout : null, hydratedSessions.filter(s =>
           !workspaceStateResult || workspaceStateResult.workspaces.some(w => w.id === s.workspaceId && w.rootStatus !== "missing")));
         setLayout(saved);
         const selected = hydratedSessions.find(s => s.id === saved?.focus);
@@ -2767,13 +2783,14 @@ export function App() {
   const needsYouButton = (
     <button type="button" className="needs-you-trigger" ref={needsYouTriggerRef} aria-expanded={needsYouOpen} aria-haspopup="dialog"
       aria-label={needsYouCount ? `Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}` : "Needs you"}
-      onClick={handleToggleNeedsYou} title={visiting ? "Needs you" : shortcutModifier === "Cmd" ? "Needs you (⌘J)" : "Needs you (Ctrl J)"}>
+      onClick={handleToggleNeedsYou} title={visiting ? "Needs you" : "Needs you (" + shortcutLabel(keys.visit) + ")"}>
       <ListFilter size={16} /> Needs you
-      {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : !visiting && <kbd>{shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}</kbd>}
+      {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : !visiting && <kbd>{shortcutLabel(keys.visit)}</kbd>}
     </button>
   );
 
   return (
+    <PreferencesContext value={store}>
     <main
       className="agent-space-shell"
       onFocusCapture={(event) => {
@@ -2817,7 +2834,8 @@ export function App() {
         {sessionStatusAnnouncement}
       </div>
       <section
-        data-solid={solid || undefined}
+        data-solid={prefs.solid || undefined}
+        data-compact={prefs.compact || undefined}
         data-sidebar-hidden={sidebarHidden || undefined}
         className={`desktop-frame ${shortcutModifier === "Cmd" ? "mac-frame" : ""}`}
         style={{ "--rail-width": `${railWidth}px`, ...(pageWidth === null ? {} : { "--page-width": `${pageWidth}px` }), "--drawer-height": `${drawerHeight}px` } as CSSProperties}
@@ -2828,20 +2846,17 @@ export function App() {
           paneIds={visibleLayout?.ids}
           onHideSidebar={() => setSidebarHidden(true)}
           pinnedProjects={pinnedProjects}
-          onToggleProjectPin={id => setPinnedProjects(current => {
-            const next = new Set(current);
-            if (!next.delete(id)) next.add(id);
-            return next;
-          })}
+          onToggleProjectPin={id => update({ projects: pinnedProjects.has(id)
+            ? prefs.projects.filter(project => project !== id) : [...prefs.projects, id] })}
           actions={(
             <div className="navigator-actions">
               <button type="button" ref={commandPaletteTriggerRef} aria-label="Open command palette" onClick={handleOpenCommandPalette}>
-                <Search size={16} /> Search &amp; actions <kbd>{shortcutModifier === "Cmd" ? "⌘K" : "Ctrl K"}</kbd>
+                <Search size={16} /> Search &amp; actions <kbd>{shortcutLabel(keys.search)}</kbd>
               </button>
               {workspacesReady && (
                 <button type="button" aria-label="New session" aria-expanded={composerExpanded && activeSurface === "work"}
                   ref={newSessionRestRef} onClick={showNewSession}>
-                  <Pencil size={15} /> New session <kbd>{shortcutModifier === "Cmd" ? "⌘N" : "Ctrl N"}</kbd>
+                  <Pencil size={15} /> New session <kbd>{shortcutLabel(keys.new)}</kbd>
                 </button>
               )}
               {!sidebarHidden && needsYouButton}
@@ -3183,7 +3198,8 @@ export function App() {
             {activeSurface === "settings" && (
               <div className="surface-panel active">
                 <SettingsPage
-                  appearance={{ solid, setSolid }}
+                  gemini={geminiAvailable}
+                  deepSeek={deepSeekAvailable}
                   saveStatus={desktopSaveStatus}
                   settings={privacySettings}
                   onClearSavedTerminalData={handleClearSavedTerminalData}
@@ -3257,7 +3273,7 @@ export function App() {
           <NeedsYouPopover
             dismissalSuspended={commandPaletteOpen}
             items={needsYouAttention}
-            shortcutLabel={visiting ? "Esc" : shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}
+            shortcutLabel={visiting ? "Esc" : shortcutLabel(keys.visit)}
             triggerRef={needsYouTriggerRef}
             onClose={handleCloseNeedsYou}
             onRunAction={handleRunNeedsYouAction}
@@ -3311,6 +3327,7 @@ export function App() {
         )}
       </section>
     </main>
+    </PreferencesContext>
   );
 }
 

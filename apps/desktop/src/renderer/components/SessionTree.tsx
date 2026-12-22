@@ -1,3 +1,4 @@
+import { usePreferences } from "../preferences";
 import { startPaneDrag } from "./PaneControls";
 import { isSplitCandidate } from "../session-scope";
 import { ChevronDown, Plus } from "lucide-react";
@@ -101,10 +102,12 @@ export function SessionTree({
   onToggleWorkers,
 }: SessionTreeProps) {
   const roots = sessionTree(sessions, now);
+  const { prefs } = usePreferences();
   const peekId = useId();
   const [peek, setPeek] = useState<{ sessionId: string; anchor: DOMRect } | null>(null);
   const peekTimer = useRef<number | undefined>(undefined);
   const showPeek: PeekControl["showPeek"] = (sessionId, entry, at) => {
+    if (at === "after-delay" && !prefs.preview) return;
     window.clearTimeout(peekTimer.current);
     const open = () => setPeek({ sessionId, anchor: entry.getBoundingClientRect() });
     if (at === "now" || peek) open();

@@ -132,6 +132,7 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
 
   await selectSurface(page, "Settings");
   const privacy = page.getByRole("region", { name: "Settings" });
+  await privacy.getByRole("button", { name: "Privacy" }).click();
   await expect(privacy).toBeVisible();
   await expectSansFont(privacy);
   // Settings uses the New sheet's 30 px buttons.

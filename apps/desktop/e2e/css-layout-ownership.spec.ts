@@ -572,6 +572,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
 
   await selectSurface(page, "Settings");
   const narrowPrivacy = page.getByRole("region", { name: "Settings" });
+  await narrowPrivacy.getByRole("button", { name: "Privacy" }).click();
   await expect(narrowPrivacy).toBeVisible();
   const narrowPrivacyEvidence = await capture("settings-narrow", [...frameProbes, ...overlayProbes.settings]);
   expect(narrowPrivacyEvidence.documentOverflowX, "Narrow Settings must not create horizontal document overflow")
@@ -604,6 +605,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
 
   await selectSurface(page, "Settings");
   const widePrivacy = page.getByRole("region", { name: "Settings" });
+  await widePrivacy.getByRole("button", { name: "Privacy" }).click();
   await expect(widePrivacy).toBeVisible();
   const widePrivacyEvidence = await capture("settings-wide", [...frameProbes, ...overlayProbes.settings]);
   expect(widePrivacyEvidence.documentOverflowX, "Wide Settings must not create horizontal document overflow")

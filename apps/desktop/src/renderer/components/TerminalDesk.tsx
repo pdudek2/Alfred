@@ -1,3 +1,4 @@
+import { usePreferences, shortcutLabel, textOptions } from "../preferences";
 import type { PaneLayout } from "../../shared/pane-layout";
 import { singlePane, togglePin } from "../pane-layout";
 import { PaneDivider, paneGrid, paneSide, startPaneDrag, usePaneDrop } from "./PaneControls";
@@ -212,6 +213,7 @@ export function TerminalDesk({
   previewPane,
   sessionMetaSlot = null,
 }: TerminalDeskProps) {
+  const { prefs } = usePreferences();
   const layout = split?.layout;
   const multiple = !!layout && layout.ids.length > 1;
   const drop = usePaneDrop(multiple ? layout : dropAnchor ? singlePane(dropAnchor) : undefined, next => {
@@ -317,7 +319,7 @@ export function TerminalDesk({
               <button type="button" className="shell-drawer-new" aria-label="New shell" title="New shell" onClick={onNewShell}>
                 <Plus aria-hidden="true" size={14} />
               </button>
-              <button type="button" className="shell-drawer-new shell-drawer-hide" aria-label="Hide shells" title="Hide shells (⌘B)" onClick={onHideDrawer}>
+              <button type="button" className="shell-drawer-new shell-drawer-hide" aria-label="Hide shells" title={"Hide shells (" + shortcutLabel(prefs.keys.drawer) + ")"} onClick={onHideDrawer}>
                 <ChevronDown aria-hidden="true" size={14} />
               </button>
             </div>
@@ -1230,6 +1232,15 @@ function ManualTerminalTile({
       terminal.dispose();
     };
   }, [sessionKey]);
+
+  const { prefs } = usePreferences();
+  const { fontSize, fontFamily, lineHeight, cursorStyle } = textOptions(prefs);
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    Object.assign(terminal.options, { fontSize, fontFamily, lineHeight, cursorStyle });
+    scheduleRepaintRef.current?.();
+  }, [sessionKey, fontSize, fontFamily, lineHeight, cursorStyle]);
 
   useEffect(() => {
     const terminal = terminalRef.current;

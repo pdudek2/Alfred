@@ -1,3 +1,4 @@
+import { usePreferences, shortcutLabel } from "../preferences";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, Plus, RotateCw, Table2, X } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
@@ -54,6 +55,7 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
 export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, hidden, onOpenFile, onCloseTab, onFocusTerminal, onPastePath, onPasteText, onSelect }: PagePanelProps) {
+  const { prefs } = usePreferences();
   const [content, setContent] = useState<PageContent | null>(null);
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
   const page = active.view === "page" ? change(active) ?? null : null;
@@ -121,7 +123,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
           })}
         </div>
         {onOpenFile && (
-          <button type="button" className="page-panel-icon" title={navigator.platform.includes("Mac") ? "Open file (⌘P)" : "Open file (Ctrl P)"} aria-label="Open file" onClick={onOpenFile}>
+          <button type="button" className="page-panel-icon" title={"Open file (" + shortcutLabel(prefs.keys.files) + ")"} aria-label="Open file" onClick={onOpenFile}>
             <Plus aria-hidden="true" size={15} />
           </button>
         )}

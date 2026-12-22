@@ -1,3 +1,4 @@
+import { usePreferences } from "../preferences";
 import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, Folder, FolderOpen, FolderPlus, History, LayoutGrid, PanelLeftClose, Pin, PinOff, Settings2 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import type { WorkspaceMissionBrief, WorkspaceRootStatus } from "../../shared/workspace-ipc";
@@ -61,11 +62,12 @@ const VIEWS = [
 ] as const;
 
 function ViewSwitcher({ activeSurface, onSelectSurface, onOpenSettings }: Pick<ProjectNavigatorProps, "activeSurface" | "onSelectSurface" | "onOpenSettings">) {
-  const [shortcut, setShortcut] = useState<(typeof VIEWS)[number]>(VIEWS[0]);
+  const { prefs, update } = usePreferences();
+  const shortcut = VIEWS.find(view => view.id === prefs.pin) ?? VIEWS[0];
   const items = [
     ...VIEWS.map(view => ({ id: view.id, label: view.label, run: () => onSelectSurface(view.id) })),
     ...VIEWS.filter(view => view !== shortcut).map(view => ({
-      id: "pin-" + view.id, label: "Pin " + view.label, run: () => setShortcut(view),
+      id: "pin-" + view.id, label: "Pin " + view.label, run: () => update({ pin: view.id }),
     })),
   ];
   return (

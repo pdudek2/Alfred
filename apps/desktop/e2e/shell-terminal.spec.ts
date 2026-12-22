@@ -172,7 +172,8 @@ test("proves the adaptive shell and preserves the first real xterm", async ({ ha
 
   await selectSurface(page, "Settings");
   const privacyDialog = page.getByRole("region", { name: "Settings" });
-  await expect(privacyDialog.getByRole("heading", { name: "Local Data & Privacy" })).toBeFocused();
+  await privacyDialog.getByRole("button", { name: "Privacy" }).click();
+  await expect(privacyDialog.getByRole("heading", { name: "Local Data & Privacy" })).toBeVisible();
   await page.keyboard.press("Tab");
   expect(await privacyDialog.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
   const clearSavedTranscripts = privacyDialog.getByRole("button", { name: "Clear asleep sessions…" });

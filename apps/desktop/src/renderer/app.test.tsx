@@ -1725,12 +1725,13 @@ describe("App integration", () => {
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
 
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Local controls")).not.toBeInTheDocument();
     expect(within(dialog).getByText("Choose what Alfred keeps on this Mac.")).toBeVisible();
     // History reads every local agent session; Settings has no switch for it.
     expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("heading", { name: "Local Data & Privacy" })).toHaveFocus();
+    expect(within(dialog).getByRole("heading", { name: "Local Data & Privacy" })).toBeVisible();
     expect(within(dialog).queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Off" }));
@@ -1761,9 +1762,9 @@ describe("App integration", () => {
     await user.click(screen.getByRole("button", { name: "Settings" }));
 
     const page = screen.getByRole("region", { name: "Settings" });
-    expect(within(page).getByRole("heading", { name: "Local Data & Privacy" })).toHaveFocus();
+    expect(within(page).getByRole("heading", { name: "Settings" })).toHaveFocus();
     await user.tab();
-    expect(within(page).getByRole("button", { name: "Keep recent" })).toHaveFocus();
+    expect(within(page).getByRole("button", { name: "Appearance" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(page).not.toBeInTheDocument();
     expect(screen.getByTestId("desk-runtime-surface")).not.toHaveAttribute("aria-hidden");
@@ -1778,6 +1779,7 @@ describe("App integration", () => {
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
 
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     const clear = within(dialog).getByRole("button", { name: "Clear asleep sessions…" });
     await user.click(clear);
 
@@ -1800,6 +1802,7 @@ describe("App integration", () => {
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
 
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions…" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions" }));
 
@@ -1827,6 +1830,7 @@ describe("App integration", () => {
     await user.click(screen.getByRole("button", { name: "Open command palette" }));
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions…" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions" }));
 
