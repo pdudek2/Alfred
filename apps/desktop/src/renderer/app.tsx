@@ -399,9 +399,10 @@ export function App() {
     : { tabs: [], active: null };
   const activePage = pageView.active;
   const pageInColumn = activePage !== null && activeInspectedSession !== null;
-  const canCompare = pageInColumn && previewVisible && !newSessionOpen;
-  const comparing = canCompare && comparison === pageKey;
-  if (comparison && !comparing) setComparison(null);
+  const canCompare = pageInColumn && previewVisible;
+  const comparisonOpen = canCompare && comparison === pageKey;
+  if (comparison && !comparisonOpen) setComparison(null);
+  const comparing = comparisonOpen && !newSessionOpen;
   const toolsBeside = threeColumns && !comparing;
   // Preview and the files share one place and hide each other without closing; with the files gone Preview shows
   // again. With no session to sit beside, the place is the deck's.
@@ -969,17 +970,21 @@ export function App() {
     void getDesktopLayoutApi()?.setDrawerHeight(height);
   }, []);
 
-  const focusAfterTools = useCallback(() => {
+  const focusCurrentView = useCallback(() => {
     if (comparing) document.querySelector<HTMLElement>(".page-panel-tab[aria-selected=true]")?.focus();
     else setTerminalFocusRequestKey((key) => key + 1);
   }, [comparing]);
+
+  useLayoutEffect(() => {
+    if (comparing) focusCurrentView();
+  }, [comparing, focusCurrentView]);
 
   const handleToggleContextDrawer = useCallback(() => {
     // Without room for three columns ⌘I lays Tools over the panel or Preview and takes it off again.
     if (columnOpen && !toolsBeside) {
       coverWithTools(activeWorkspace.id, !toolsOver);
       if (toolsOver) {
-        focusAfterTools();
+        focusCurrentView();
         return;
       }
       contextReturnFocusRef.current = null;
@@ -1000,7 +1005,7 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, focusAfterTools, toolsBeside, toolsOver]);
+  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, focusCurrentView, toolsBeside, toolsOver]);
 
   // ⌘P: Tools on Files with its filter taking the keyboard, over the panel or Preview when they share the place.
   // Pressed again from the filter, it hands the place and the keyboard back.
@@ -1008,7 +1013,7 @@ export function App() {
     if (!activeInspectedSession) return;
     if (document.activeElement?.closest(".files-filter")) {
       coverWithTools(activeWorkspace.id, false);
-      focusAfterTools();
+      focusCurrentView();
       return;
     }
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "files" }));
@@ -1016,7 +1021,7 @@ export function App() {
     setNeedsYouOpen(false);
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
     setFilterFocusKey((key) => key + 1);
-  }, [activeInspectedSession, activeWorkspace.id, coverWithTools, focusAfterTools]);
+  }, [activeInspectedSession, activeWorkspace.id, coverWithTools, focusCurrentView]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
@@ -1796,6 +1801,7 @@ export function App() {
     } else {
       handleAddAgentSession(composerKind, workspace, draft.trim(), parentSessionId, worktree);
     }
+    setComparison(null);
     if (composerKind !== "terminal") setDrafts(current => omitWorkspaceRecord(current, composerProjectId));
     return true;
   };
@@ -2721,7 +2727,7 @@ export function App() {
     />
   ) : null;
   const pointSession = activeSelectedSession && !isShellSession(activeSelectedSession) ? activeSelectedSession : null;
-  const previewPanel = activePreviewDockOpen || comparing ? (
+  const previewPanel = activePreviewDockOpen || comparisonOpen ? (
     <WorkspacePreviewPanel
       key={activeWorkspace.id}
       pointNote={pointNotes[activeWorkspace.id] ?? null}
@@ -2896,7 +2902,7 @@ export function App() {
             activeSurface={activeSurface}
             onShowSidebar={sidebarHidden ? () => setSidebarHidden(false) : undefined}
             onBackToTerminal={comparing ? returnToTerminal : undefined}
-            onCompare={canCompare && !toolsOver ? () => {
+            onCompare={canCompare && !newSessionOpen && !toolsOver ? () => {
               coverWithTools(activeWorkspace.id, false);
               setComparison(pageKey);
             } : undefined}

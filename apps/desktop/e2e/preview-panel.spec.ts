@@ -89,6 +89,8 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     await warning.getByRole("button", { name: "Dismiss action error" }).click();
     await page.getByTitle("Close notes.md").click();
     await compare.click();
+    const fileTab = page.getByRole("tab", { name: "weekly.csv", selected: true });
+    await expect(fileTab).toBeFocused();
     await expect(preview).toBeVisible();
     const grid = page.getByRole("grid", { name: "weekly.csv" });
     const left = (await preview.boundingBox())!;
@@ -105,6 +107,14 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     await toggle.click();
     await compare.click();
     await expect(grid).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+n");
+    const composer = page.getByRole("form", { name: "New session", exact: true });
+    await expect(composer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(composer).toBeHidden();
+    await expect(back).toBeVisible();
+    await expect(fileTab).toBeFocused();
+    await expect(grid.getByRole("row", { selected: true })).toContainText("Bench press");
     await back.click();
     await expect(preview).toBeVisible();
     await expect(grid).toBeHidden();
@@ -115,6 +125,13 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     await expect(input).toBeFocused();
     await expect(agent).toContainText("exercise:Bench press");
     await expectSameNode(xtermHandle, xterm);
+    await compare.click();
+    await page.keyboard.press("ControlOrMeta+n");
+    await composer.getByRole("radio", { name: /^Terminal/ }).click();
+    await composer.getByRole("button", { name: "Start" }).click();
+    await expect(composer).toBeHidden();
+    await expect(back).toBeHidden();
+    await expect(preview).toBeVisible();
     await page.getByRole("button", { name: "Show open files, weekly.csv" }).click();
     await page.getByTitle("Close weekly.csv").click();
 
