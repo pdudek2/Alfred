@@ -4,6 +4,7 @@
 }
 
 .workbench-header,
+.analytics-header,
 .terminal-pane-head {
   anchor-name: --workspace-heading;
 }

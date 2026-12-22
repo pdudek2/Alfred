@@ -25,7 +25,7 @@ import { SessionsSurface } from "./components/SessionsSurface";
 import { AnalyticsPage, initialAnalyticsView, type DayHistory } from "./components/AnalyticsPage";
 import { TerminalDesk, type TerminalStartAttempt } from "./components/TerminalDesk";
 import { PlanLine } from "./components/PlanLine";
-import { WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
+import { ShowSidebarButton, WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
 import { WorkspaceActionsMenu } from "./components/WorkspaceActionsMenu";
 import { WorkspacePreviewPanel, type PreviewPointNote } from "./components/WorkspacePreviewPanel";
 import { PreferencesContext, usePreferenceStore, actions, shortcutLabel } from "./preferences";
@@ -2768,6 +2768,7 @@ export function App() {
     />
   ) : null;
 
+  const showSidebar = () => setSidebarHidden(false);
   const needsYouButton = (
     <button type="button" className="needs-you-trigger" ref={needsYouTriggerRef} aria-expanded={needsYouOpen} aria-haspopup="dialog"
       aria-label={needsYouCount ? `Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}` : "Needs you"}
@@ -2776,6 +2777,8 @@ export function App() {
       {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : !visiting && <kbd>{shortcutLabel(keys.visit)}</kbd>}
     </button>
   );
+
+  const headerNeedsYou = sidebarHidden && needsYouCount > 0 && needsYouButton;
 
   return (
     <PreferencesContext value={store}>
@@ -2910,14 +2913,14 @@ export function App() {
         <div className="mission-bar">
           <WorkbenchHeader
             activeSurface={activeSurface}
-            onShowSidebar={sidebarHidden ? () => setSidebarHidden(false) : undefined}
+            onShowSidebar={sidebarHidden ? showSidebar : undefined}
             onBackToTerminal={comparing ? returnToTerminal : undefined}
             onCompare={canCompare && !newSessionOpen && !toolsOver ? () => {
               coverWithTools(activeWorkspace.id, false);
               setComparison(pageKey);
             } : undefined}
             onReturn={visiting ? returnToWorkspace : undefined}
-            needsYouButton={sidebarHidden && needsYouCount > 0 && needsYouButton}
+            needsYouButton={headerNeedsYou}
             onBrowseFiles={activeInspectedSession && !detailsVisible ? handleFilterFiles : undefined}
             now={now}
             previewAvailable={previewVisible}
@@ -3172,6 +3175,7 @@ export function App() {
             {activeSurface === "analytics" && (
               <div className="surface-panel active">
                 <AnalyticsPage api={getDesktopAnalyticsApi()} onLeave={handleExitToDeck} projects={workspaces}
+                  sidebarControls={sidebarHidden && <><ShowSidebarButton onClick={showSidebar} />{headerNeedsYou}</>}
                   view={analyticsView} setView={setAnalyticsView}
                   onHistory={selection => {
                     setDayHistory(selection);

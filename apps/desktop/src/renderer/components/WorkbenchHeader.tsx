@@ -11,7 +11,7 @@ import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
 export type PrimarySurface = "work" | "sessions" | "analytics" | "settings";
 
-const SURFACE_TITLES: Record<PrimarySurface, string> = { work: "Deck", sessions: "History", analytics: "Analytics", settings: "Settings" };
+const SURFACE_TITLES = { sessions: "History", settings: "Settings" };
 
 export type WorkbenchHeaderProps = {
   activeSurface: PrimarySurface;
@@ -40,6 +40,15 @@ export type WorkbenchHeaderProps = {
   onSwap?: (() => void) | undefined;
 };
 
+export function ShowSidebarButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
+      onMouseDown={event => event.preventDefault()} onClick={onClick}>
+      <PanelLeftOpen size={16} />
+    </button>
+  );
+}
+
 export function WorkbenchHeader({
   activeSurface,
   now,
@@ -63,6 +72,7 @@ export function WorkbenchHeader({
   onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
   const { prefs } = usePreferences();
+  if (activeSurface === "analytics") return null;
   if (activeSurface === "sessions" && !onShowSidebar && !onReturn && !onBackToTerminal) return null;
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
@@ -71,12 +81,7 @@ export function WorkbenchHeader({
 
   return (
     <header className={`workbench-header${multiple && onDeck && !onBackToTerminal ? " has-pair" : ""}`} data-testid="workbench-header">
-      {onShowSidebar && (
-        <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
-          onMouseDown={event => event.preventDefault()} onClick={onShowSidebar}>
-          <PanelLeftOpen size={16} />
-        </button>
-      )}
+      {onShowSidebar && <ShowSidebarButton onClick={onShowSidebar} />}
       {onBackToTerminal ? (
         <button type="button" className="visit-back" onClick={onBackToTerminal}>
           <ArrowLeft size={15} aria-hidden="true" />

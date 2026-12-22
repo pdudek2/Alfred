@@ -76,6 +76,9 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(analytics.getByRole("region", { name: "Waiting on you" }).getByText("2 min 0 s").first()).toBeVisible();
   await expect(analytics.getByRole("list", { name: "Programs in shell calls" }).getByText("git", { exact: true })).toBeVisible();
 
+  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await analytics.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(analytics.getByRole("button", { name: "Workflow" })).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({path: info.outputPath("workflow.png")});
   await analytics.getByRole("button", {name:"Usage"}).click();
   await analytics.getByRole("group", { name: "Measure" }).getByRole("button", { name: "Tokens" }).click();
@@ -122,5 +125,13 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await page.getByRole("button",{name:"History",exact:true}).click();
   await expect(search).toHaveValue("fixture 2");
   await page.keyboard.press("Escape");
+  await expect(analytics).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Views" }).click();
+  await page.getByRole("menuitem", { name: "Analytics", exact: true }).click();
+  await expect(analytics.getByRole("heading", { level: 1 })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(analytics.getByRole("button", { name: "Close Analytics" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(analytics).toHaveCount(0);
 });

@@ -1,4 +1,5 @@
-import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AGENT_LABELS } from "../../shared/agent-command";
 import {
   LIMITS_PROVIDERS,
@@ -18,6 +19,7 @@ import "./analytics.css";
 type AnalyticsPageProps = {
   api: AnalyticsApi | null;
   onLeave: () => void;
+  sidebarControls?: ReactNode;
   view: AnalyticsView;
   setView: Dispatch<SetStateAction<AnalyticsView>>;
   projects: Array<{id: string; label: string}>;
@@ -53,7 +55,7 @@ export const initialAnalyticsView: AnalyticsView = {
 
 export type DayHistory = { day: string; ids: string[]; note: string };
 
-export function AnalyticsPage({ api, onLeave, projects, view, setView, onHistory }: AnalyticsPageProps) {
+export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, setView, onHistory }: AnalyticsPageProps) {
   const { period, measure, breakdown, tab, projectId, day } = view;
   const [result, setResult] = useState<{ key: string; summary?: AnalyticsSummary; error?: string }>();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -110,6 +112,10 @@ export function AnalyticsPage({ api, onLeave, projects, view, setView, onHistory
       }}
     >
       <header className="analytics-header">
+        {sidebarControls}
+        <button type="button" className="analytics-back" onClick={onLeave} aria-label="Close Analytics" title="Back to workspace">
+          <ArrowLeft size={17} aria-hidden="true" />
+        </button>
         <h1 ref={headingRef} tabIndex={-1}>Analytics</h1>
         <Segmented label="Analytics view" options={VIEWS} value={tab} onChange={tab => {
           scroll.current = 0;
