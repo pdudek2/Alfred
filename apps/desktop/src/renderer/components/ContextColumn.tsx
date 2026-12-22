@@ -6,7 +6,7 @@ import { getDesktopWorkspaceApi } from "../desktop-api";
 import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
-import { FilesFilter } from "./FilesFilter";
+import { FilesFilter, type FilesFilterProps } from "./FilesFilter";
 import "./tools-column.css";
 
 export type ToolsTab = "files" | "changes" | "details";
@@ -27,7 +27,8 @@ export type ContextColumnProps = {
     changedFiles: readonly TerminalFileChange[];
     /** The file showing in the panel beside the terminal. */
     activePath: string | null;
-    onOpen: (path: string) => void;
+    onOpen: FilesFilterProps["onOpen"];
+    beside?: FilesFilterProps["beside"];
     onPastePath: (path: string) => void;
     onPathChange: (path: string, next: string | null) => void;
   } | null;
@@ -148,6 +149,7 @@ export function ContextColumn({
                 onOpen={session.onOpen}
                 onPastePath={session.onPastePath}
                 activePath={session.activePath}
+                beside={session.beside}
                 collapseRequest={collapseRequest}
                 onPathChange={session.onPathChange}
                 onRefresh={() => setFilesRevision(value => value + 1)}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type KeyboardEvent, type RefObject } from "react";
-import { ArrowDownToLine, Check, FilePlus2, Search, X } from "lucide-react";
+import { ArrowDownToLine, Check, Columns2, FilePlus2, Search, X } from "lucide-react";
 import { VIEWABLE_FILE_PATH, type FileOperation, type WorkspaceFileMenuRequest } from "../../shared/workspace-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { filterFiles } from "../file-filter";
@@ -13,7 +13,8 @@ export type FilesFilterProps = {
   refreshKey: string;
   shortcut: string;
   inputRef: RefObject<HTMLInputElement | null>;
-  onOpen: (path: string) => void;
+  onOpen: (path: string, beside?: boolean) => void;
+  beside?: { picking: boolean; toggle: () => void } | undefined;
   onPastePath: (path: string) => void;
   activePath: string | null;
   collapseRequest: number;
@@ -22,7 +23,7 @@ export type FilesFilterProps = {
 };
 
 /** The Files tab's filter: typing lists the folder's files that match, best first; Enter opens the one picked. */
-export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, onPastePath, activePath, collapseRequest, onPathChange, onRefresh }: FilesFilterProps) {
+export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, beside, onPastePath, activePath, collapseRequest, onPathChange, onRefresh }: FilesFilterProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
   const [list, setList] = useState<{ folder: string; key: string; files: string[]; truncated: boolean } | null>(null);
@@ -97,11 +98,13 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
     };
   }, [current, folder, refreshKey, typed]);
 
-  const matches = typed && list?.folder === folder ? filterFiles(list.files, query) : [];
+  const absolute = (file: string) => folder.replace(/\/+$/, "") + "/" + file;
+  const matches = typed && list?.folder === folder
+    ? filterFiles(list.files, query).filter(file => !beside?.picking || absolute(file) !== activePath)
+    : [];
   const shown = Math.min(picked, Math.max(0, matches.length - 1));
-  const absolute = (file: string) => `${folder.replace(/\/+$/, "")}/${file}`;
-  const open = (file: string | undefined) => {
-    if (file) onOpen(absolute(file));
+  const open = (file: string | undefined, pair: boolean) => {
+    if (file) onOpen(absolute(file), pair);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -110,12 +113,16 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
       setPicked(Math.max(0, Math.min(matches.length - 1, shown + (event.key === "ArrowDown" ? 1 : -1))));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      open(matches[shown]);
+      open(matches[shown], event.shiftKey);
     } else if (event.key === "Escape" && query) {
       // Escape empties the filter first; once empty it is the focused element's again.
       event.preventDefault();
       event.stopPropagation();
       setQuery("");
+    } else if (event.key === "Escape" && beside?.picking) {
+      event.preventDefault();
+      event.stopPropagation();
+      beside.toggle();
     }
   };
 
@@ -154,7 +161,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
           aria-controls={listId}
           aria-activedescendant={matches.length > 0 ? `${listId}-${shown}` : undefined}
           aria-keyshortcuts="Meta+P"
-          placeholder="Filter files"
+          placeholder={beside?.picking ? "Choose a file to open beside" : "Filter files"}
           spellCheck={false}
           value={query}
           onChange={(event) => {
@@ -169,6 +176,20 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
         event.preventDefault();
         void menu(folder, "root");
       }}>
+        {beside && activePath && !edit && (
+          <button type="button" className="files-beside" aria-pressed={beside.picking}
+            title="Shift-click a file to open it beside this tab"
+            onContextMenu={event => event.stopPropagation()}
+            onClick={() => {
+              beside.toggle();
+              inputRef.current?.focus();
+              inputRef.current?.select();
+            }}>
+            <Columns2 size={14} aria-hidden="true" />
+            <span>{beside.picking ? "Beside " + fileName(activePath) : "Open beside…"}</span>
+            {beside.picking ? <X size={13} aria-hidden="true" /> : <kbd>⇧ click</kbd>}
+          </button>
+        )}
         <div hidden={typed || undefined}>
           <FileTree folder={folder} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} onImport={importFiles} />
         </div>
@@ -185,7 +206,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
                   className="details-file-row"
                   title={file}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => open(file)}
+                  onClick={event => open(file, event.shiftKey)}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     event.stopPropagation();

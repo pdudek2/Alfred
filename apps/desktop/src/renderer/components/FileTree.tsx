@@ -15,7 +15,7 @@ export type FileTreeProps = {
   /** Changes when the agent edits files, so the tree and its marks are read again. */
   refreshKey: string;
   collapseRequest: number;
-  onOpen: (path: string) => void;
+  onOpen: (path: string, beside?: boolean) => void;
   onImport: (folder: string, files: File[]) => void;
   onMenu: (path: string, kind: "file" | "dir") => void;
 };
@@ -106,11 +106,11 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
     if (next && !listing.children[path]) void load(folder, path);
   };
 
-  const activate = (index: number) => {
+  const activate = (index: number, beside: boolean) => {
     const row = rows[index];
     if (!row) return;
     if (row.kind === "dir") toggle(row.path);
-    else onOpen(row.path);
+    else onOpen(row.path, beside);
   };
 
   const focusRow = (index: number) => {
@@ -130,7 +130,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
       End: () => focusRow(rows.length - 1),
       ArrowRight: () => (row.kind === "dir" && !row.expanded ? toggle(row.path, true) : row.kind === "dir" ? focusRow(focusedIndex + 1) : undefined),
       ArrowLeft: () => (row.kind === "dir" && row.expanded ? toggle(row.path, false) : focusRow(parentRowIndex(rows, focusedIndex))),
-      Enter: () => activate(focusedIndex),
+      Enter: () => activate(focusedIndex, event.shiftKey),
     } as Record<string, () => void>)[event.key];
     if (!handled) return;
     event.preventDefault();
@@ -156,9 +156,9 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
             className="file-tree-row"
             style={{ paddingLeft: 8 + row.depth * 16 }}
             title={relativePath(folder, row.path)}
-            onClick={() => {
+            onClick={event => {
               setFocusedPath(row.path);
-              activate(index);
+              activate(index, event.shiftKey);
             }}
             data-import={dropTarget === row.path || undefined}
             onDragOver={event => {

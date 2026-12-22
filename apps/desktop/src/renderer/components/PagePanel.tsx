@@ -80,7 +80,14 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
   const activeKey = tabKey(active);
   const selectedTab = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!hidden) selectedTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const slot = selectedTab.current;
+    if (hidden || !slot?.parentElement) return;
+    const reveal = () => slot.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(slot.parentElement);
+    return () => observer.disconnect();
   }, [activeKey, hidden]);
   const codeChange = active.view === "code" ? change(active) : undefined;
 
