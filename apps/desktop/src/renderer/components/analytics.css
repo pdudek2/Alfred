@@ -7,22 +7,25 @@
   width: 100%;
   min-width: 0;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scroll-padding-top: 76px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
 }
 
-.analytics-page > * {
+.analytics-header,
+.analytics-content {
+  overflow: hidden;
+  scrollbar-gutter: stable;
   padding-inline: max(40px, (100% - 960px) / 2);
 }
 
+.analytics-content {
+  overflow-y: auto;
+}
+
 .analytics-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--surface-canvas);
   padding-block: 32px 12px;
   display: flex;
   align-items: center;

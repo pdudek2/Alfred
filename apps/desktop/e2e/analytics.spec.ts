@@ -106,8 +106,12 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(analytics).toContainText("1 unlinked event excluded");
   await page.screenshot({path:info.outputPath("usage.png")});
   const open = analytics.getByRole("button", {name:"View in History"});
-  await analytics.evaluate(node => { node.scrollTop = 90; });
-  const position = await analytics.evaluate(node => node.scrollTop);
+  // Electron can lose its native drag region if the header sits inside the scroller.
+  const content = analytics.locator(".analytics-content");
+  await expect(analytics.locator("header")).toHaveCSS("-webkit-app-region", "drag");
+  await expect(content.getByRole("heading", { level: 1 })).toHaveCount(0);
+  await content.evaluate(node => { node.scrollTop = 90; });
+  const position = await content.evaluate(node => node.scrollTop);
   expect(position).toBeGreaterThan(0);
   await open.click();
   const history = page.getByRole("region", {name:"History"});
@@ -119,7 +123,7 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(selected).toHaveAttribute("aria-pressed","true");
   await expect(project).toHaveValue("A");
   await expect(analytics.getByRole("button", { name:"30 days" })).toHaveAttribute("aria-pressed","true");
-  await expect(analytics).toHaveJSProperty("scrollTop",position);
+  await expect(content).toHaveJSProperty("scrollTop",position);
   await open.click();
   await expect(history.getByRole("button", { name: "All History" })).toBeVisible();
   await page.getByRole("button",{name:"History",exact:true}).click();

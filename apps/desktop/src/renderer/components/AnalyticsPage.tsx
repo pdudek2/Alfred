@@ -59,7 +59,7 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
   const { period, measure, breakdown, tab, projectId, day } = view;
   const [result, setResult] = useState<{ key: string; summary?: AnalyticsSummary; error?: string }>();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
-  const pageRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const scroll = useRef(view.scrollTop);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const key = JSON.stringify([period, projectId, zone]);
@@ -67,21 +67,21 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
   const update = (patch: Partial<AnalyticsView>) => setView(current => ({ ...current, ...patch }));
   const changeScope = (patch: Partial<AnalyticsView>) => {
     scroll.current = 0;
-    pageRef.current?.scrollTo(0, 0);
+    contentRef.current?.scrollTo(0, 0);
     update({ ...patch, day: "", scrollTop: 0 });
   };
 
   useLayoutEffect(() => {
     headingRef.current?.focus();
-    const page = pageRef.current;
+    const content = contentRef.current;
     return () => {
-      const scrollTop = page?.scrollTop ?? 0;
+      const scrollTop = content?.scrollTop ?? 0;
       setView(current => ({ ...current, scrollTop }));
     };
   }, [setView]);
 
   useLayoutEffect(() => {
-    if (summary && pageRef.current) pageRef.current.scrollTop = scroll.current;
+    if (summary && contentRef.current) contentRef.current.scrollTop = scroll.current;
   }, [summary, tab]);
 
   useEffect(() => {
@@ -102,7 +102,6 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
   return (
     <section
       className="analytics-page"
-      ref={pageRef}
       aria-label="Analytics"
       aria-busy={stale || undefined}
       onKeyDown={(event) => {
@@ -122,101 +121,103 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
           update({ tab, scrollTop: 0 });
         }} />
       </header>
-      <div className="analytics-controls">
-        <select aria-label="Analytics project" value={projectId} onChange={event => changeScope({ projectId: event.target.value })}>
-          <option value="">All projects</option>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
-          {projectId && !projects.some(project => project.id === projectId) && <option value={projectId}>Closed project</option>}
-        </select>
-        <Segmented label="Period" options={PERIODS} value={period} onChange={period => changeScope({ period })} />
-        {summary && <span className="analytics-range">{rangeLabel(summary)}</span>}
-      </div>
-      {tab === "Overview" && <PlanLimitsSection api={api} />}
-      {summary && !summary.recording && <p className="analytics-note">Recording is off. Only previously saved activity is available.</p>}
-      {summary && summary.unlinkedEvents > 0 && <p className="analytics-note" role="status">
-        {count(summary.unlinkedEvents, "event")} excluded from this project · {count(summary.unlinkedSessions, "session")} with no verified project. Included in All projects.
-      </p>}
-      {stale && <p className="analytics-note" role="status">Reading activity…</p>}
-      {!stale && result?.error && <p className="analytics-note" role="alert">{result.error}</p>}
-      {empty && summary.recording && <p className="analytics-note">No agent sessions were recorded in this period.</p>}
-      {summary && !empty && (
-        <div className={tab === "Workflow" ? "analytics-body analytics-workflow" : "analytics-body"}>
-          {tab !== "Workflow" && <>
-          <section className="analytics-spend" aria-label="Spend">
-            <div className="analytics-section-head">
-              <div>
-                <div className="analytics-meta">{measure === "cost" ? "Estimated API cost" : "Processed tokens"} · {count(summary.sessions, "session")}</div>
-                <div className="analytics-total">{measure === "cost" ? unpriced ? "Unpriced" : usd(summary.costUsd) : tokens(totalTokens(summary.models))}</div>
-              </div>
-              <Segmented label="Measure" options={[{ id: "cost", label: "Cost" }, { id: "tokens", label: "Tokens" }]} value={measure} onChange={measure => update({ measure })} />
-            </div>
-            <DailyChart summary={summary} measure={measure} colors={colors} day={day} select={day => update({ day })} />
-            {day && api && <SelectedDay key={day} api={api} day={day} projectId={projectId} zone={zone}
-              onHistory={onHistory} onClose={() => update({ day: "" })} />}
-          </section>
-          {tab === "Overview" ? <section className="analytics-section" aria-label="Models">
-            <h2>Models</h2>
-            <ModelTable summary={summary} measure={measure} colors={colors} />
-          </section> : <>
-          <section className="analytics-section" aria-label="Totals">
-            <h2>Totals</h2>
-            <dl className="analytics-metrics five">
-              <Metric label="Processed tokens" value={tokens(totalTokens(summary.models))} />
-              <Metric label="Cached input" value={tokens(sum(summary.models, "cacheRead"))} />
-              <Metric label="Uncached input" value={tokens(sum(summary.models, "input") + sum(summary.models, "cacheWrite"))} note={`incl. ${tokens(sum(summary.models, "cacheWrite"))} cache writes`} />
-              <Metric label="Output" value={tokens(sum(summary.models, "output"))} />
-              <Metric label="Cache hit" value={percent(cacheHit(summary.models))} note="of input read from cache" />
-            </dl>
-          </section>
-
-          <section className="analytics-shares" aria-label="Shares">
-            <ShareBar
-              label="Tokens by type"
-              segments={[
-                { label: "Cached input", value: sum(summary.models, "cacheRead"), color: "#D97757", text: tokens(sum(summary.models, "cacheRead")) },
-                { label: "Cache write", value: sum(summary.models, "cacheWrite"), color: "#E8B08F", text: tokens(sum(summary.models, "cacheWrite")) },
-                { label: "Input", value: sum(summary.models, "input"), color: "#9A9AA3", text: tokens(sum(summary.models, "input")) },
-                { label: "Output", value: sum(summary.models, "output"), color: "var(--text-primary)", text: tokens(sum(summary.models, "output")) },
-              ]}
-            />
-            <ShareBar
-              label="Cost: your sessions and their subagents"
-              segments={[
-                { label: "Main sessions", value: summary.cost.mainUsd, color: "#D97757", text: usd(summary.cost.mainUsd) },
-                { label: count(summary.cost.subagentRuns, "subagent"), value: summary.cost.subagentsUsd, color: "#C6A6FF", text: usd(summary.cost.subagentsUsd) },
-              ]}
-            />
-          </section>
-
-          <section className="analytics-section" aria-label="Breakdown">
-            <div className="analytics-section-head">
-              <h2>Breakdown</h2>
-              <Segmented label="Breakdown by" options={[{ id: "model", label: "Model" }, { id: "day", label: "Day" }]} value={breakdown} onChange={breakdown => update({ breakdown })} />
-            </div>
-            {breakdown === "model" ? <ModelTable summary={summary} measure={measure} colors={colors} /> : <DayTable summary={summary} />}
-          </section>
-
-          </>}
-          </>}
-          {tab === "Workflow" && <>
-          <WaitingSection summary={summary} />
-          <WorkingSection summary={summary} />
-          <ActivitySection summary={summary} />
-          <ShellSection summary={summary} />
-          <section className="analytics-section" aria-label="Model behaviour">
-            <h2>Model behaviour</h2>
-            <dl className="analytics-metrics five">
-              {summary.models.flatMap((model) => summary.behaviour.outputTokensPerSec.filter((speed) => speed.model === model.model)).slice(0, 2).map((speed) => (
-                <Metric key={speed.model} label={modelLabel(speed.model)} value={`${Math.round(speed.value)} tok/s`} note="output speed" />
-              ))}
-              <Metric label="First token" value={summary.behaviour.firstTokenMs === null ? "–" : `${(summary.behaviour.firstTokenMs / 1000).toFixed(1)} s`} note="median" />
-              <Metric label="Compactions" value={String(summary.behaviour.compactions)} note="context squeezed" />
-              <Metric label="Rate limits" value={String(summary.behaviour.rateLimited)} note="requests refused" />
-            </dl>
-          </section>
-          </>}
+      <div className="analytics-content" ref={contentRef}>
+        <div className="analytics-controls">
+          <select aria-label="Analytics project" value={projectId} onChange={event => changeScope({ projectId: event.target.value })}>
+            <option value="">All projects</option>
+            {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
+            {projectId && !projects.some(project => project.id === projectId) && <option value={projectId}>Closed project</option>}
+          </select>
+          <Segmented label="Period" options={PERIODS} value={period} onChange={period => changeScope({ period })} />
+          {summary && <span className="analytics-range">{rangeLabel(summary)}</span>}
         </div>
-      )}
+        {tab === "Overview" && <PlanLimitsSection api={api} />}
+        {summary && !summary.recording && <p className="analytics-note">Recording is off. Only previously saved activity is available.</p>}
+        {summary && summary.unlinkedEvents > 0 && <p className="analytics-note" role="status">
+          {count(summary.unlinkedEvents, "event")} excluded from this project · {count(summary.unlinkedSessions, "session")} with no verified project. Included in All projects.
+        </p>}
+        {stale && <p className="analytics-note" role="status">Reading activity…</p>}
+        {!stale && result?.error && <p className="analytics-note" role="alert">{result.error}</p>}
+        {empty && summary.recording && <p className="analytics-note">No agent sessions were recorded in this period.</p>}
+        {summary && !empty && (
+          <div className={tab === "Workflow" ? "analytics-body analytics-workflow" : "analytics-body"}>
+            {tab !== "Workflow" && <>
+            <section className="analytics-spend" aria-label="Spend">
+              <div className="analytics-section-head">
+                <div>
+                  <div className="analytics-meta">{measure === "cost" ? "Estimated API cost" : "Processed tokens"} · {count(summary.sessions, "session")}</div>
+                  <div className="analytics-total">{measure === "cost" ? unpriced ? "Unpriced" : usd(summary.costUsd) : tokens(totalTokens(summary.models))}</div>
+                </div>
+                <Segmented label="Measure" options={[{ id: "cost", label: "Cost" }, { id: "tokens", label: "Tokens" }]} value={measure} onChange={measure => update({ measure })} />
+              </div>
+              <DailyChart summary={summary} measure={measure} colors={colors} day={day} select={day => update({ day })} />
+              {day && api && <SelectedDay key={day} api={api} day={day} projectId={projectId} zone={zone}
+                onHistory={onHistory} onClose={() => update({ day: "" })} />}
+            </section>
+            {tab === "Overview" ? <section className="analytics-section" aria-label="Models">
+              <h2>Models</h2>
+              <ModelTable summary={summary} measure={measure} colors={colors} />
+            </section> : <>
+            <section className="analytics-section" aria-label="Totals">
+              <h2>Totals</h2>
+              <dl className="analytics-metrics five">
+                <Metric label="Processed tokens" value={tokens(totalTokens(summary.models))} />
+                <Metric label="Cached input" value={tokens(sum(summary.models, "cacheRead"))} />
+                <Metric label="Uncached input" value={tokens(sum(summary.models, "input") + sum(summary.models, "cacheWrite"))} note={`incl. ${tokens(sum(summary.models, "cacheWrite"))} cache writes`} />
+                <Metric label="Output" value={tokens(sum(summary.models, "output"))} />
+                <Metric label="Cache hit" value={percent(cacheHit(summary.models))} note="of input read from cache" />
+              </dl>
+            </section>
+
+            <section className="analytics-shares" aria-label="Shares">
+              <ShareBar
+                label="Tokens by type"
+                segments={[
+                  { label: "Cached input", value: sum(summary.models, "cacheRead"), color: "#D97757", text: tokens(sum(summary.models, "cacheRead")) },
+                  { label: "Cache write", value: sum(summary.models, "cacheWrite"), color: "#E8B08F", text: tokens(sum(summary.models, "cacheWrite")) },
+                  { label: "Input", value: sum(summary.models, "input"), color: "#9A9AA3", text: tokens(sum(summary.models, "input")) },
+                  { label: "Output", value: sum(summary.models, "output"), color: "var(--text-primary)", text: tokens(sum(summary.models, "output")) },
+                ]}
+              />
+              <ShareBar
+                label="Cost: your sessions and their subagents"
+                segments={[
+                  { label: "Main sessions", value: summary.cost.mainUsd, color: "#D97757", text: usd(summary.cost.mainUsd) },
+                  { label: count(summary.cost.subagentRuns, "subagent"), value: summary.cost.subagentsUsd, color: "#C6A6FF", text: usd(summary.cost.subagentsUsd) },
+                ]}
+              />
+            </section>
+
+            <section className="analytics-section" aria-label="Breakdown">
+              <div className="analytics-section-head">
+                <h2>Breakdown</h2>
+                <Segmented label="Breakdown by" options={[{ id: "model", label: "Model" }, { id: "day", label: "Day" }]} value={breakdown} onChange={breakdown => update({ breakdown })} />
+              </div>
+              {breakdown === "model" ? <ModelTable summary={summary} measure={measure} colors={colors} /> : <DayTable summary={summary} />}
+            </section>
+
+            </>}
+            </>}
+            {tab === "Workflow" && <>
+            <WaitingSection summary={summary} />
+            <WorkingSection summary={summary} />
+            <ActivitySection summary={summary} />
+            <ShellSection summary={summary} />
+            <section className="analytics-section" aria-label="Model behaviour">
+              <h2>Model behaviour</h2>
+              <dl className="analytics-metrics five">
+                {summary.models.flatMap((model) => summary.behaviour.outputTokensPerSec.filter((speed) => speed.model === model.model)).slice(0, 2).map((speed) => (
+                  <Metric key={speed.model} label={modelLabel(speed.model)} value={`${Math.round(speed.value)} tok/s`} note="output speed" />
+                ))}
+                <Metric label="First token" value={summary.behaviour.firstTokenMs === null ? "–" : `${(summary.behaviour.firstTokenMs / 1000).toFixed(1)} s`} note="median" />
+                <Metric label="Compactions" value={String(summary.behaviour.compactions)} note="context squeezed" />
+                <Metric label="Rate limits" value={String(summary.behaviour.rateLimited)} note="requests refused" />
+              </dl>
+            </section>
+            </>}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
