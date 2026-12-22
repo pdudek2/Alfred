@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AGENT_LABELS } from "../../shared/agent-command";
 import {
   LIMITS_PROVIDERS,
   type AnalyticsApi,
+  type AnalyticsDaySessions,
   type AnalyticsModel,
   type AnalyticsPeriod,
   type AnalyticsSummary,
@@ -10,12 +12,18 @@ import {
   type PlanLimit,
   type PlanLimits,
 } from "../../shared/analytics-ipc";
+import { dayLabel } from "../session-time";
 import { TileKindIcon } from "../tile-kind-icon";
 import "./analytics.css";
 
 type AnalyticsPageProps = {
   api: AnalyticsApi | null;
   onLeave: () => void;
+  sidebarControls?: ReactNode;
+  view: AnalyticsView;
+  setView: Dispatch<SetStateAction<AnalyticsView>>;
+  projects: Array<{id: string; label: string}>;
+  onHistory: (day: DayHistory) => void;
 };
 
 type Measure = "cost" | "tokens";
@@ -25,38 +33,71 @@ const PERIODS: Array<{ id: AnalyticsPeriod; label: string }> = [
   { id: "30d", label: "30 days" },
   { id: "all", label: "All" },
 ];
-const CLAUDE_COLORS = ["#D97757", "#F2C3A6", "#B98A74", "#8E8E97"];
+const CLAUDE_COLORS = ["#D97757", "#c2b097", "#99b5a2", "#8E8E97"];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WAITING_LABELS = ["<30 s", "30–60 s", "1–3 min", "3–10 min", "10–30 min", "30 min+"];
 
-/** Analytics is a surface beside Deck and History: what the agent event log says about the period. */
-export function AnalyticsPage({ api, onLeave }: AnalyticsPageProps) {
-  const [period, setPeriod] = useState<AnalyticsPeriod>("7d");
-  const [measure, setMeasure] = useState<Measure>("cost");
-  const [breakdown, setBreakdown] = useState<"model" | "day">("model");
-  const [result, setResult] = useState<{ period: AnalyticsPeriod; summary?: AnalyticsSummary; error?: string } | null>(null);
+const VIEWS = (["Overview", "Usage", "Workflow"] as const).map(id => ({ id, label: id }));
+
+export type AnalyticsView = {
+  tab: "Overview" | "Usage" | "Workflow";
+  period: AnalyticsPeriod;
+  measure: Measure;
+  projectId: string;
+  breakdown: "model" | "day";
+  day: string;
+  scrollTop: number;
+};
+
+export const initialAnalyticsView: AnalyticsView = {
+  tab: "Overview", period: "7d", measure: "cost", projectId: "", breakdown: "model", day: "", scrollTop: 0,
+};
+
+export type DayHistory = { day: string; ids: string[]; note: string };
+
+export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, setView, onHistory }: AnalyticsPageProps) {
+  const { period, measure, breakdown, tab, projectId, day } = view;
+  const [result, setResult] = useState<{ key: string; summary?: AnalyticsSummary; error?: string }>();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const scroll = useRef(view.scrollTop);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const key = JSON.stringify([period, projectId, zone]);
+  const summary = result?.key === key ? result.summary : undefined;
+  const update = (patch: Partial<AnalyticsView>) => setView(current => ({ ...current, ...patch }));
+  const changeScope = (patch: Partial<AnalyticsView>) => {
+    scroll.current = 0;
+    contentRef.current?.scrollTo(0, 0);
+    update({ ...patch, day: "", scrollTop: 0 });
+  };
 
   useLayoutEffect(() => {
     headingRef.current?.focus();
-  }, []);
+    const content = contentRef.current;
+    return () => {
+      const scrollTop = content?.scrollTop ?? 0;
+      setView(current => ({ ...current, scrollTop }));
+    };
+  }, [setView]);
+
+  useLayoutEffect(() => {
+    if (summary && contentRef.current) contentRef.current.scrollTop = scroll.current;
+  }, [summary, tab]);
 
   useEffect(() => {
     if (!api) return;
     let current = true;
-    api.summary({ period, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).then(
-      (summary) => current && setResult({ period, summary }),
-      () => current && setResult({ period, error: "Alfred could not read its agent event log." }),
+    api.summary({ period, timeZone: zone, ...(projectId ? { projectId } : {}) }).then(
+      (summary) => current && setResult({ key, summary }),
+      (error: unknown) => current && setResult({ key, error: readError(error) }),
     );
-    return () => {
-      current = false;
-    };
-  }, [api, period]);
+    return () => { current = false; };
+  }, [api, period, projectId, zone, key]);
 
-  const summary = result?.summary;
-  const stale = result?.period !== period;
-  const empty = summary !== undefined && summary.models.length === 0 && summary.messages.total === 0;
+  const stale = result?.key !== key;
+  const empty = summary && !summary.models.length && !summary.messages.total;
   const colors = modelColors(summary?.models ?? []);
+  const unpriced = summary?.models.length && summary.models.every(model => model.costUsd === null);
 
   return (
     <section
@@ -70,118 +111,113 @@ export function AnalyticsPage({ api, onLeave }: AnalyticsPageProps) {
       }}
     >
       <header className="analytics-header">
-        <div>
-          <h1 ref={headingRef} tabIndex={-1}>Analytics</h1>
-          <p>{summary ? `Sessions Alfred ran · ${rangeLabel(summary)}` : "Sessions Alfred ran"}</p>
-        </div>
-        <div className="analytics-controls">
-          <Segmented label="Period" options={PERIODS} value={period} onChange={setPeriod} />
-          <Segmented label="Measure" options={[{ id: "cost", label: "Cost" }, { id: "tokens", label: "Tokens" }]} value={measure} onChange={setMeasure} />
-        </div>
+        {sidebarControls}
+        <button type="button" className="analytics-back" onClick={onLeave} aria-label="Close Analytics" title="Back to workspace">
+          <ArrowLeft size={17} aria-hidden="true" />
+        </button>
+        <h1 ref={headingRef} tabIndex={-1}>Analytics</h1>
+        <Segmented label="Analytics view" options={VIEWS} value={tab} onChange={tab => {
+          scroll.current = 0;
+          update({ tab, scrollTop: 0 });
+        }} />
       </header>
-
-      <PlanLimitsSection api={api} />
-
-      {summary && !summary.recording && (
-        <p className="analytics-note">Recording is off. Alfred records agent events only while it saves terminal data, in Settings.</p>
-      )}
-      {result?.error && <p className="analytics-note">{result.error}</p>}
-      {empty && <p className="analytics-note">No agent sessions were recorded in this period.</p>}
-
-      {summary && !empty && (
-        <div className={stale ? "analytics-body stale" : "analytics-body"}>
-          <section className="analytics-spend" aria-label="Spend">
-            <div className="analytics-spend-list">
-              <div>
-                <div className="analytics-total">{measure === "cost" ? usd(summary.costUsd) : tokens(totalTokens(summary.models))}</div>
-                <p className="analytics-meta">
-                  {measure === "cost" ? "At API prices · your plan covers it" : "Processed tokens"} · {count(summary.sessions, "session")}
-                </p>
-              </div>
-              {summary.models.map((model) => (
-                <div key={`${model.agent}:${model.model}`} className="analytics-model">
-                  <dl>
-                    <dt>
-                      <span className="analytics-dot" style={{ background: colors.get(model.model) }} aria-hidden="true" />
-                      <TileKindIcon kind={modelKind(model)} />
-                      <span>{modelLabel(model.model)}</span>
-                      <span className="analytics-faint">{count(model.sessions, "session")}</span>
-                    </dt>
-                    <dd className={model.costUsd === null && measure === "cost" ? "analytics-faint" : undefined}>
-                      {measure === "cost" ? (model.costUsd === null ? "Unpriced" : usd(model.costUsd)) : tokens(modelTokens(model))}
-                    </dd>
-                  </dl>
-                  <p className="analytics-meta">{modelNote(model, summary, measure)}</p>
-                </div>
-              ))}
-            </div>
-            <div className="analytics-chart">
-              <h2>{measure === "cost" ? "Daily cost" : "Daily tokens"}</h2>
-              <DailyChart summary={summary} measure={measure} colors={colors} />
-            </div>
-          </section>
-
-          <section className="analytics-section" aria-label="Totals">
-            <h2>Totals</h2>
-            <dl className="analytics-metrics five">
-              <Metric label="Processed tokens" value={tokens(totalTokens(summary.models))} />
-              <Metric label="Cached input" value={tokens(sum(summary.models, "cacheRead"))} />
-              <Metric label="Uncached input" value={tokens(sum(summary.models, "input") + sum(summary.models, "cacheWrite"))} note={`incl. ${tokens(sum(summary.models, "cacheWrite"))} cache writes`} />
-              <Metric label="Output" value={tokens(sum(summary.models, "output"))} />
-              <Metric label="Cache hit" value={percent(cacheHit(summary.models))} note="of input read from cache" />
-            </dl>
-          </section>
-
-          <section className="analytics-shares" aria-label="Shares">
-            <ShareBar
-              label="Tokens by type"
-              segments={[
-                { label: "Cached input", value: sum(summary.models, "cacheRead"), color: "#D97757", text: tokens(sum(summary.models, "cacheRead")) },
-                { label: "Cache write", value: sum(summary.models, "cacheWrite"), color: "#E8B08F", text: tokens(sum(summary.models, "cacheWrite")) },
-                { label: "Input", value: sum(summary.models, "input"), color: "#9A9AA3", text: tokens(sum(summary.models, "input")) },
-                { label: "Output", value: sum(summary.models, "output"), color: "var(--text-primary)", text: tokens(sum(summary.models, "output")) },
-              ]}
-            />
-            <ShareBar
-              label="Cost: your sessions and their subagents"
-              segments={[
-                { label: "Main sessions", value: summary.cost.mainUsd, color: "#D97757", text: usd(summary.cost.mainUsd) },
-                { label: count(summary.cost.subagentRuns, "subagent"), value: summary.cost.subagentsUsd, color: "#C6A6FF", text: usd(summary.cost.subagentsUsd) },
-              ]}
-            />
-          </section>
-
-          <section className="analytics-section" aria-label="Breakdown">
-            <div className="analytics-section-head">
-              <h2>Breakdown</h2>
-              <Segmented label="Breakdown by" options={[{ id: "model", label: "Model" }, { id: "day", label: "Day" }]} value={breakdown} onChange={setBreakdown} />
-            </div>
-            {breakdown === "model" ? <ModelTable summary={summary} measure={measure} colors={colors} /> : <DayTable summary={summary} />}
-          </section>
-
-          <div className="analytics-part">
-            <h2>You and your agents</h2>
-            <p>What only Alfred sees: how long agents wait for you, how many run at once, and what they do.</p>
-          </div>
-          <div className="analytics-cards">
-            <WaitingCard summary={summary} />
-            <WorkingCard summary={summary} />
-            <HeatCard summary={summary} />
-            <ShellCard summary={summary} />
-          </div>
-          <section className="analytics-card" aria-label="Model behaviour">
-            <h2>Model behaviour</h2>
-            <dl className="analytics-metrics five">
-              {summary.models.flatMap((model) => summary.behaviour.outputTokensPerSec.filter((speed) => speed.model === model.model)).slice(0, 2).map((speed) => (
-                <Metric key={speed.model} label={modelLabel(speed.model)} value={`${Math.round(speed.value)} tok/s`} note="output speed" />
-              ))}
-              <Metric label="First token" value={summary.behaviour.firstTokenMs === null ? "–" : `${(summary.behaviour.firstTokenMs / 1000).toFixed(1)} s`} note="median" />
-              <Metric label="Compactions" value={String(summary.behaviour.compactions)} note="context squeezed" />
-              <Metric label="Rate limits" value={String(summary.behaviour.rateLimited)} note="requests refused" />
-            </dl>
-          </section>
+      <div className="analytics-content" ref={contentRef}>
+        <div className="analytics-controls">
+          <select aria-label="Analytics project" value={projectId} onChange={event => changeScope({ projectId: event.target.value })}>
+            <option value="">All projects</option>
+            {projects.map(project => <option key={project.id} value={project.id}>{project.label}</option>)}
+            {projectId && !projects.some(project => project.id === projectId) && <option value={projectId}>Closed project</option>}
+          </select>
+          <Segmented label="Period" options={PERIODS} value={period} onChange={period => changeScope({ period })} />
+          {summary && <span className="analytics-range">{rangeLabel(summary)}</span>}
         </div>
-      )}
+        {tab === "Overview" && <PlanLimitsSection api={api} />}
+        {summary && !summary.recording && <p className="analytics-note">Recording is off. Only previously saved activity is available.</p>}
+        {summary && summary.unlinkedEvents > 0 && <p className="analytics-note" role="status">
+          {count(summary.unlinkedEvents, "event")} excluded from this project · {count(summary.unlinkedSessions, "session")} with no verified project. Included in All projects.
+        </p>}
+        {stale && <p className="analytics-note" role="status">Reading activity…</p>}
+        {!stale && result?.error && <p className="analytics-note" role="alert">{result.error}</p>}
+        {empty && summary.recording && <p className="analytics-note">No agent sessions were recorded in this period.</p>}
+        {summary && !empty && (
+          <div className={tab === "Workflow" ? "analytics-body analytics-workflow" : "analytics-body"}>
+            {tab !== "Workflow" && <>
+            <section className="analytics-spend" aria-label="Spend">
+              <div className="analytics-section-head">
+                <div>
+                  <div className="analytics-meta">{measure === "cost" ? "Estimated API cost" : "Processed tokens"} · {count(summary.sessions, "session")}</div>
+                  <div className="analytics-total">{measure === "cost" ? unpriced ? "Unpriced" : usd(summary.costUsd) : tokens(totalTokens(summary.models))}</div>
+                </div>
+                <Segmented label="Measure" options={[{ id: "cost", label: "Cost" }, { id: "tokens", label: "Tokens" }]} value={measure} onChange={measure => update({ measure })} />
+              </div>
+              <DailyChart summary={summary} measure={measure} colors={colors} day={day} select={day => update({ day })} />
+              {day && api && <SelectedDay key={day} api={api} day={day} projectId={projectId} zone={zone}
+                onHistory={onHistory} onClose={() => update({ day: "" })} />}
+            </section>
+            {tab === "Overview" ? <section className="analytics-section" aria-label="Models">
+              <h2>Models</h2>
+              <ModelTable summary={summary} measure={measure} colors={colors} />
+            </section> : <>
+            <section className="analytics-section" aria-label="Totals">
+              <h2>Totals</h2>
+              <dl className="analytics-metrics five">
+                <Metric label="Processed tokens" value={tokens(totalTokens(summary.models))} />
+                <Metric label="Cached input" value={tokens(sum(summary.models, "cacheRead"))} />
+                <Metric label="Uncached input" value={tokens(sum(summary.models, "input") + sum(summary.models, "cacheWrite"))} note={`incl. ${tokens(sum(summary.models, "cacheWrite"))} cache writes`} />
+                <Metric label="Output" value={tokens(sum(summary.models, "output"))} />
+                <Metric label="Cache hit" value={percent(cacheHit(summary.models))} note="of input read from cache" />
+              </dl>
+            </section>
+
+            <section className="analytics-shares" aria-label="Shares">
+              <ShareBar
+                label="Tokens by type"
+                segments={[
+                  { label: "Cached input", value: sum(summary.models, "cacheRead"), color: "#D97757", text: tokens(sum(summary.models, "cacheRead")) },
+                  { label: "Cache write", value: sum(summary.models, "cacheWrite"), color: "#E8B08F", text: tokens(sum(summary.models, "cacheWrite")) },
+                  { label: "Input", value: sum(summary.models, "input"), color: "#9A9AA3", text: tokens(sum(summary.models, "input")) },
+                  { label: "Output", value: sum(summary.models, "output"), color: "var(--text-primary)", text: tokens(sum(summary.models, "output")) },
+                ]}
+              />
+              <ShareBar
+                label="Cost: your sessions and their subagents"
+                segments={[
+                  { label: "Main sessions", value: summary.cost.mainUsd, color: "#D97757", text: usd(summary.cost.mainUsd) },
+                  { label: count(summary.cost.subagentRuns, "subagent"), value: summary.cost.subagentsUsd, color: "#C6A6FF", text: usd(summary.cost.subagentsUsd) },
+                ]}
+              />
+            </section>
+
+            <section className="analytics-section" aria-label="Breakdown">
+              <div className="analytics-section-head">
+                <h2>Breakdown</h2>
+                <Segmented label="Breakdown by" options={[{ id: "model", label: "Model" }, { id: "day", label: "Day" }]} value={breakdown} onChange={breakdown => update({ breakdown })} />
+              </div>
+              {breakdown === "model" ? <ModelTable summary={summary} measure={measure} colors={colors} /> : <DayTable summary={summary} />}
+            </section>
+
+            </>}
+            </>}
+            {tab === "Workflow" && <>
+            <WaitingSection summary={summary} />
+            <WorkingSection summary={summary} />
+            <ActivitySection summary={summary} />
+            <ShellSection summary={summary} />
+            <section className="analytics-section" aria-label="Model behaviour">
+              <h2>Model behaviour</h2>
+              <dl className="analytics-metrics five">
+                {summary.models.flatMap((model) => summary.behaviour.outputTokensPerSec.filter((speed) => speed.model === model.model)).slice(0, 2).map((speed) => (
+                  <Metric key={speed.model} label={modelLabel(speed.model)} value={`${Math.round(speed.value)} tok/s`} note="output speed" />
+                ))}
+                <Metric label="First token" value={summary.behaviour.firstTokenMs === null ? "–" : `${(summary.behaviour.firstTokenMs / 1000).toFixed(1)} s`} note="median" />
+                <Metric label="Compactions" value={String(summary.behaviour.compactions)} note="context squeezed" />
+                <Metric label="Rate limits" value={String(summary.behaviour.rateLimited)} note="requests refused" />
+              </dl>
+            </section>
+            </>}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -303,52 +339,111 @@ function ShareBar({ label, segments }: { label: string; segments: Array<{ label:
   );
 }
 
-function DailyChart({ summary, measure, colors }: { summary: AnalyticsSummary; measure: Measure; colors: Map<string, string> }) {
-  const shown = summary.models.filter((model) => measure === "tokens" || model.costUsd !== null).slice(0, 4);
-  const values = (model: string) => summary.days.map((day) => (measure === "cost" ? day.costUsd : day.tokens)[model] ?? 0);
-  const peak = Math.max(0, ...shown.flatMap((model) => values(model.model)));
-  const step = niceStep(peak / 3);
-  const top = step * 3 || 1;
-  const width = 760;
-  const left = 52;
-  const right = 744;
-  const bottom = 170;
-  const x = (index: number) => left + (summary.days.length < 2 ? (right - left) / 2 : (index * (right - left)) / (summary.days.length - 1));
-  const y = (value: number) => bottom - (value / top) * 150;
-  const every = Math.ceil(summary.days.length / 8);
-  const best = shown[0];
+function readError(error: unknown) {
+  return /EACCES|EPERM|permission denied/i.test(String(error))
+    ? "Alfred needs permission to read the agent event log."
+    : "Alfred could not read the agent event log.";
+}
+
+function SelectedDay({ api, day, projectId, zone, onHistory, onClose }: {
+  api: AnalyticsApi; day: string; projectId: string; zone: string; onHistory: (day: DayHistory) => void; onClose: () => void;
+}) {
+  const [result, setResult] = useState<AnalyticsDaySessions | string>();
+  useEffect(() => {
+    let current = true;
+    api.daySessions({ day, timeZone: zone, ...(projectId ? { projectId } : {}) }).then(
+      value => current && setResult(value), (error: unknown) => current && setResult(readError(error)),
+    );
+    return () => { current = false; };
+  }, [day, projectId, zone, api]);
+  const data = typeof result === "object" ? result : null;
+  const ids = data?.sessions.map(session => session.clientId) ?? [];
+  const note = data ? [
+    count(data.counted, "session") + " counted",
+    data.counted !== ids.length && count(ids.length, "conversation") + " available",
+    data.unlinkedEvents > 0 && count(data.unlinkedEvents, "unlinked event") + (projectId ? " excluded" : ""),
+  ].filter(Boolean).join(" · ") : "";
   return (
-    <svg
-      className="analytics-chart-svg"
-      viewBox={`0 0 ${width} 200`}
-      role="img"
-      aria-label={best
-        ? `${measure === "cost" ? "Daily cost" : "Daily tokens"} by model; ${modelLabel(best.model)} leads with ${measure === "cost" ? usd(best.costUsd ?? 0) : tokens(modelTokens(best))}.`
-        : "No activity in this period."}
-    >
-      {[0, 1, 2, 3].map((line) => (
-        <g key={line}>
-          <line x1={left} x2={right} y1={y(line * step)} y2={y(line * step)} className="analytics-grid" />
-          <text x={left - 8} y={y(line * step) + 4} textAnchor="end">{measure === "cost" ? usd(line * step, true) : tokens(line * step)}</text>
-        </g>
-      ))}
-      {shown.map((model) => {
-        const points = values(model.model).map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`);
-        const color = colors.get(model.model);
-        return (
-          <g key={model.model}>
-            <path d={`M${x(0)},${bottom} L${points.join(" L")} L${x(summary.days.length - 1)},${bottom} Z`} fill={color} fillOpacity={0.12} />
-            <polyline points={points.join(" ")} fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round" />
-          </g>
-        );
-      })}
-      {summary.days.map((day, index) => (index % every === 0 || index === summary.days.length - 1) && (
-        <text key={day.day} x={x(index)} y={192} textAnchor="middle" className={index === summary.days.length - 1 ? "today" : undefined}>
-          {dayLabel(day.day)}
-        </text>
-      ))}
-    </svg>
+    <div className="analytics-selection" role="status">
+      <strong>{dayLabel(day)}</strong>
+      <span>{note || result && String(result) || "Finding conversations…"}</span>
+      {ids.length > 0 && <button onClick={() => onHistory({ day, ids, note })}>View in History</button>}
+      <button aria-label="Clear selected day" onClick={onClose}>×</button>
+    </div>
   );
+}
+
+function DailyChart({ summary, measure, colors, day, select }: {
+  summary: AnalyticsSummary; measure: Measure; colors: Map<string, string>; day: string; select: (day: string) => void;
+}) {
+  const series = summary.days.map(item => {
+    const values = measure === "cost" ? item.costUsd : item.tokens;
+    const total = Object.values(values).reduce((sum, value) => sum + value, 0);
+    const unpriced = measure === "cost" && !Object.keys(values).length && Object.keys(item.tokens).length > 0;
+    const label = unpriced ? "Unpriced" : measure === "cost" ? usd(total) : tokens(total);
+    return { day: item.day, values, total, label };
+  });
+  const peak = Math.max(...series.map(item => item.total));
+  const step = niceStep(peak / 3);
+  const top = step * 3;
+  const [every, setEvery] = useState(() => Math.ceil(series.length / 7));
+  const focusIndex = Math.max(0, series.findIndex(item => item.day === day));
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = strip.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const width = row.firstElementChild?.getBoundingClientRect().width;
+      if (!width) return;
+      const visibleDays = Math.round(row.clientWidth / width);
+      setEvery(Math.max(1, Math.ceil(visibleDays / 7)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [series.length]);
+  useLayoutEffect(() => {
+    const row = strip.current;
+    if (row && row.scrollWidth > row.clientWidth) {
+      row.scrollLeft = day ? row.scrollWidth * (focusIndex + 0.5) / series.length - row.clientWidth / 2 : row.scrollWidth;
+    }
+  }, [series.length, day, focusIndex]);
+  return <>
+    <div className="analytics-chart">
+      <div className="analytics-axis" aria-hidden="true">{[3,2,1,0].map(tick => (
+        <span key={tick}>{measure === "cost" ? usd(tick * step, step >= 1) : tokens(tick * step)}</span>
+      ))}</div>
+      <div className="analytics-days" ref={strip} role="group" aria-label="Select a day">
+        {series.map((item, index) => (
+          <button type="button" key={item.day} aria-pressed={day === item.day}
+            aria-label={item.day + " · " + item.label} title={dayLabel(item.day) + " · " + item.label}
+            tabIndex={index === focusIndex ? 0 : -1}
+            onKeyDown={event => {
+              const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1
+                : event.key === "Home" ? 0 : event.key === "End" ? series.length - 1 : null;
+              if (next === null) return;
+              event.preventDefault();
+              (strip.current?.children[next] as HTMLElement | undefined)?.focus();
+            }}
+            onClick={() => select(day === item.day ? "" : item.day)}>
+            {Object.entries(item.values).map(([name,value]) => value > 0 &&
+              <span key={name} style={{ background: colors.get(name), height: Math.max(1, value * 100 / top) + "%" }} />)}
+            {(series.length - 1 - index) % every === 0 && <small>{dayLabel(item.day, series.length <= 7)}</small>}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="analytics-legend">
+      {summary.models.map(model => (
+        <span key={model.agent + model.model}>
+          <i className="analytics-dot" style={{ background: colors.get(model.model) }} />
+          <span>{modelLabel(model.model)}</span>
+          {measure === "cost" ? model.costUsd === null ? "Unpriced" : usd(model.costUsd) : tokens(modelTokens(model))}
+        </span>
+      ))}
+    </div>
+  </>;
 }
 
 function ModelTable({ summary, measure, colors }: { summary: AnalyticsSummary; measure: Measure; colors: Map<string, string> }) {
@@ -400,11 +495,11 @@ function DayTable({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function WaitingCard({ summary }: { summary: AnalyticsSummary }) {
+function WaitingSection({ summary }: { summary: AnalyticsSummary }) {
   const { waiting } = summary;
   const peak = Math.max(1, ...waiting.bins);
   return (
-    <section className="analytics-card" aria-label="Waiting on you">
+    <section className="analytics-turns" aria-label="Waiting on you">
       <div className="analytics-section-head"><h2>Waiting on you</h2><span className="analytics-faint">{count(waiting.answered + waiting.away, "turn end")}</span></div>
       <dl className="analytics-metrics three">
         <Metric label="Typical reply" value={duration(waiting.medianSec)} note="median" />
@@ -415,7 +510,7 @@ function WaitingCard({ summary }: { summary: AnalyticsSummary }) {
         {waiting.bins.map((value, index) => (
           <li key={WAITING_LABELS[index]}>
             <span className="analytics-faint">{WAITING_LABELS[index]}</span>
-            <span className="analytics-bar you" aria-hidden="true" style={{ width: `${(value / peak) * 100}%`, opacity: 0.35 + 0.65 * (value / peak) }} />
+            <span className="analytics-bar" aria-hidden="true" style={{ width: `${(value / peak) * 100}%`, opacity: 0.35 + 0.65 * (value / peak) }} />
             <span>{value}</span>
           </li>
         ))}
@@ -427,7 +522,7 @@ function WaitingCard({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function WorkingCard({ summary }: { summary: AnalyticsSummary }) {
+function WorkingSection({ summary }: { summary: AnalyticsSummary }) {
   const { working } = summary;
   const minutes = working.minutesAtOnce.reduce((total, value) => total + value, 0);
   const levels = [
@@ -436,7 +531,7 @@ function WorkingCard({ summary }: { summary: AnalyticsSummary }) {
     { label: "3 or more", value: working.minutesAtOnce[2], alpha: 1 },
   ].filter((level) => level.value > 0);
   return (
-    <section className="analytics-card" aria-label="Agents working">
+    <section className="analytics-turns" aria-label="Agents working">
       <div className="analytics-section-head"><h2>Agents working</h2><span className="analytics-faint">{count(working.turns, "turn")}</span></div>
       <dl className="analytics-metrics three">
         <Metric label="Agent time" value={duration(working.agentSec)} note="some session working" />
@@ -465,7 +560,7 @@ function WorkingCard({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function HeatCard({ summary }: { summary: AnalyticsSummary }) {
+function ActivitySection({ summary }: { summary: AnalyticsSummary }) {
   const { byWeekdayHour, total } = summary.messages;
   const peak = Math.max(1, ...byWeekdayHour.flat());
   const busiestDay = byWeekdayHour.map((hours, index) => ({ index, total: hours.reduce((sum, value) => sum + value, 0) }))
@@ -475,13 +570,13 @@ function HeatCard({ summary }: { summary: AnalyticsSummary }) {
     ? "No messages from you in this period."
     : `Busiest on ${WEEKDAYS[busiestDay.index]}, ${count(busiestDay.total, "message")}; busiest hour ${WEEKDAYS[busiest.day]} ${String(busiest.hour).padStart(2, "0")}:00.`;
   return (
-    <section className="analytics-card" aria-label="When you work">
+    <section className="analytics-section" aria-label="When you work">
       <div className="analytics-section-head"><h2>When you work</h2><span className="analytics-faint">{count(total, "message")}</span></div>
       <div className="analytics-heat" role="img" aria-label={`Your messages by weekday and hour. ${sentence}`}>
         {byWeekdayHour.map((hours, day) => [
           <span key={`d${day}`} className="analytics-faint">{WEEKDAYS[day]}</span>,
           ...hours.map((value, hour) => (
-            <span key={`${day}-${hour}`} className="analytics-heat-cell" style={value > 0 ? { background: "var(--signal)", opacity: 0.22 + 0.78 * (value / peak) } : undefined} />
+            <span key={`${day}-${hour}`} className="analytics-heat-cell" style={{ opacity: value > 0 ? 0.22 + 0.78 * (value / peak) : 0.06 }} />
           )),
         ])}
         <span />
@@ -492,11 +587,11 @@ function HeatCard({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function ShellCard({ summary }: { summary: AnalyticsSummary }) {
+function ShellSection({ summary }: { summary: AnalyticsSummary }) {
   const { shell } = summary;
   const peak = Math.max(1, ...shell.programs.map((program) => program.count));
   return (
-    <section className="analytics-card" aria-label="What agents run">
+    <section className="analytics-section" aria-label="What agents run">
       <div className="analytics-section-head">
         <h2>What agents run</h2>
         <span className="analytics-faint">{count(shell.calls, "shell call")} · {shell.failed} failed</span>
@@ -520,7 +615,7 @@ function modelColors(models: AnalyticsModel[]): Map<string, string> {
   let claude = 0;
   for (const model of models) {
     const kind = modelKind(model);
-    colors.set(model.model, kind === "codex" ? "#B4BBFF" : kind === "deepseek" ? "#6F86FF" : CLAUDE_COLORS[Math.min(claude++, CLAUDE_COLORS.length - 1)]!);
+    colors.set(model.model, kind === "codex" ? "#91abc7" : kind === "deepseek" ? "#a49cb9" : CLAUDE_COLORS[Math.min(claude++, CLAUDE_COLORS.length - 1)]!);
   }
   return colors;
 }
@@ -537,13 +632,6 @@ export function modelLabel(model: string): string {
   const deepSeek = /^deepseek-([a-z]+)/.exec(model);
   if (deepSeek) return `DeepSeek ${deepSeek[1]![0]!.toUpperCase()}${deepSeek[1]!.slice(1)}`;
   return model;
-}
-
-function modelNote(model: AnalyticsModel, summary: AnalyticsSummary, measure: Measure): string {
-  const modelTotal = modelTokens(model);
-  if (model.costUsd === null) return `${tokens(modelTotal)}${model.tokensPartial ? "+" : ""} tokens · no API price on record`;
-  if (measure === "tokens") return `${percent(modelTotal / Math.max(1, totalTokens(summary.models)))} of tokens · ${usd(model.costUsd)}`;
-  return `${percent(model.costUsd / Math.max(Number.EPSILON, summary.costUsd))} of cost · ${tokens(modelTotal)} tokens`;
 }
 
 function modelTokens(model: AnalyticsModel): number {
@@ -568,11 +656,6 @@ function rangeLabel(summary: AnalyticsSummary): string {
   const last = summary.days.at(-1)?.day;
   if (!first || !last) return "";
   return first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last)}`;
-}
-
-function dayLabel(day: string): string {
-  const date = new Date(`${day}T12:00:00Z`);
-  return `${WEEKDAYS[(date.getUTCDay() + 6) % 7]} ${date.getUTCDate()}`;
 }
 
 export function usd(value: number, axis = false): string {

@@ -40,6 +40,13 @@ function managedSession(index: number, overrides: Partial<SessionTile> = {}): Se
   };
 }
 
+function startingCodexSession() {
+  return managedSession(0, {
+    initialBuffer: "Codex starting",
+    resumeTarget: { agentKind: "codex", sessionId: "content-0", source: "codex-session-index" },
+  });
+}
+
 function externalSession(index: number, overrides: Partial<ExternalSessionSummary> = {}): ExternalSessionSummary {
   return {
     sessionKey: `external-codex:summary-${index}`,
@@ -121,14 +128,19 @@ function renderSurface(
   const props = { now: Date.now(), ...baseProps, ...overrides };
   let currentState = initialState;
 
-  function Harness() {
+  function Harness(changes: Partial<typeof props>) {
     const [state, setState] = useState(initialState);
     currentState = state;
-    return <SessionsSurface {...props} state={state} onStateChange={setState} />;
+    return <SessionsSurface {...props} {...changes} state={state} onStateChange={setState} />;
   }
 
   const view = render(<Harness />);
-  return { ...view, getState: () => currentState };
+  return {
+    ...view,
+    getState: () => currentState,
+    showExternalSessions: (externalSessions: ExternalSessionSummary[]) =>
+      view.rerender(<Harness externalSessions={externalSessions} loadingExternalSessions={false} />),
+  };
 }
 
 beforeEach(() => {
@@ -151,7 +163,7 @@ afterEach(() => {
 });
 
 describe("SessionsSurface", () => {
-  it("draws one line per session, grouped by day, with its state glyph, kind and a short age", () => {
+  it("groups sessions by day and identifies the program, time, project and state", () => {
     const day = 24 * 60 * 60_000;
     renderSurface({
       externalSessions: [externalSession(0, {
@@ -163,6 +175,16 @@ describe("SessionsSurface", () => {
         title: "Parked refactor",
         runtimeStatus: "restored",
         createdAt: Date.now() - 20 * day,
+        agentKind: "claude",
+        command: "claude",
+        args: ["--model", "deepseek-chat"],
+      }), managedSession(2, {
+        title: "Check import",
+        agentKind: "shell",
+        command: "/bin/zsh",
+        detectedAgentKind: "gemini",
+        runtimeStatus: "error",
+        createdAt: Date.now(),
       })],
     });
 
@@ -170,21 +192,26 @@ describe("SessionsSurface", () => {
     // The rail owns the way back and the surface name; the list starts at the search field.
     expect(within(navigator).queryByRole("button", { name: "Back to Work" })).not.toBeInTheDocument();
     expect(within(navigator).queryByText("History", { selector: "strong" })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Session count" })).toHaveTextContent("2");
-    expect(screen.getByRole("searchbox", { name: "Search sessions" })).toHaveAttribute("placeholder", "Search sessions");
+    expect(screen.getByRole("status", { name: "Session count" })).toHaveTextContent("3");
 
     const results = screen.getByRole("listbox", { name: "Session results" });
     const thisWeek = within(within(results).getByRole("group", { name: "This week" })).getByRole("option");
     expect(within(thisWeek).getAllByText("Review Alfred navigation")).toHaveLength(1);
-    expect(thisWeek).toHaveTextContent("Codex CLI");
-    expect(thisWeek).toHaveTextContent(/3d$/);
-    expect(within(thisWeek).getByLabelText("status done")).toBeInTheDocument();
+    expect(within(thisWeek).getByRole("img", { name: "Codex CLI" })).toBeVisible();
+    expect(thisWeek.querySelector("time")).toHaveTextContent("3d");
+    expect(within(thisWeek).getByText("Alfred")).toBeVisible();
+    expect(within(thisWeek).getByText("Done")).toBeVisible();
 
     const earlier = within(within(results).getByRole("group", { name: "Earlier" })).getByRole("option");
     expect(earlier).toHaveTextContent("Parked refactor");
-    expect(earlier).toHaveTextContent(/Codex2w$/);
-    expect(within(earlier).getByLabelText("status asleep")).toBeInTheDocument();
-    expect(within(results).queryByRole("group", { name: "Today" })).not.toBeInTheDocument();
+    expect(within(earlier).getByRole("img", { name: "DeepSeek" })).toBeVisible();
+    expect(earlier.querySelector("time")).toHaveTextContent("2w");
+    expect(within(earlier).getByText("Asleep")).toBeVisible();
+
+    const today = within(within(results).getByRole("group", { name: "Today" })).getByRole("option");
+    expect(within(today).getByRole("img", { name: "Gemini" })).toBeVisible();
+    expect(within(today).getByText("Failed")).toBeVisible();
+    expect(today.querySelector("time")).toHaveTextContent(/^\d{2}:\d{2}$/);
   });
 
   it("leaves drafts out of the archive: a plan item has not run", () => {
@@ -219,6 +246,7 @@ describe("SessionsSurface", () => {
     });
 
     expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const projectScope = screen.getByRole("combobox", { name: "Project scope" });
     expect(within(projectScope).getByRole("option", { name: "all projects" })).toBeInTheDocument();
     expect(within(projectScope).getByRole("option", { name: "ClientApp" })).toBeInTheDocument();
@@ -252,6 +280,7 @@ describe("SessionsSurface", () => {
       ],
     });
 
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const tabs = screen.getByRole("tablist", { name: "Source" });
     expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["All", "From Alfred", "Codex CLI", "Claude Code"]);
     expect(within(tabs).getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
@@ -269,7 +298,7 @@ describe("SessionsSurface", () => {
     expect(view.getState().source).toBe("external-claude");
     expect(within(screen.getByRole("listbox", { name: "Session results" })).getAllByRole("option").map((option) => option.textContent))
       .toEqual([expect.stringContaining("Claude Code conversation")]);
-    expect(screen.getByRole("option", { name: /Claude Code conversation/ })).toHaveTextContent("Claude Code");
+    expect(within(screen.getByRole("option", { name: /Claude Code conversation/ })).getByRole("img", { name: "Claude Code" })).toBeVisible();
 
     await user.click(within(tabs).getByRole("tab", { name: "Codex CLI" }));
     expect(view.getState().source).toBe("external-codex");
@@ -307,6 +336,7 @@ describe("SessionsSurface", () => {
 
     await user.click(screen.getByRole("option", { name: /Alfred architecture/ }));
     expect(await screen.findByRole("article", { name: /Alfred architecture/ })).toHaveTextContent("Alfred evidence");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const projectScope = screen.getByRole("combobox", { name: "Project scope" });
 
     await user.selectOptions(projectScope, "A");
@@ -352,11 +382,14 @@ describe("SessionsSurface", () => {
     expect(screen.queryByText(/Observatory/)).not.toBeInTheDocument();
   });
 
-  it("keeps scope and count together in the navigator toolbar without changing result or reader hierarchy", () => {
+  it("keeps scope and count in the History header above both columns", async () => {
     renderSurface({ sessions: [managedSession(0)] });
 
     const navigator = screen.getByRole("complementary", { name: "History" });
-    const scopeControls = within(navigator).getByRole("group", { name: "Session scope controls" });
+    const heading = screen.getByRole("heading", { name: "History" });
+    const scopeControls = within(heading.closest("header")!).getByRole("group", { name: "Session scope controls" });
+    expect(within(scopeControls).queryByRole("combobox")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Filters" }));
     expect(within(scopeControls).getByRole("combobox", { name: "Project scope" })).toBeVisible();
     expect(within(scopeControls).getByRole("status", { name: "Session count" })).toHaveTextContent("1");
     expect(screen.getByRole("listbox", { name: "Session results" }).parentElement).toBe(navigator);
@@ -380,7 +413,8 @@ describe("SessionsSurface", () => {
 
     const article = await screen.findByRole("article", { name: /Atlas review/ });
     expect(article).toHaveTextContent("You");
-    expect(article).toHaveTextContent("Assistant");
+    expect(within(article).getByRole("region", { name: "Transcript" })).toHaveTextContent("Codex");
+    expect(article.querySelector(".sessions-transcript__branch")).toBeNull();
     expect(sessionsApi.readTranscriptPage).toHaveBeenCalledWith({ sessionKey: "external-codex:content-0" });
   });
 
@@ -404,10 +438,10 @@ describe("SessionsSurface", () => {
     await user.click(screen.getByRole("option", { name: /Resume the Alfred redesign/ }));
     expect(await screen.findByText("Ready to resume")).toBeInTheDocument();
     const article = screen.getByRole("article", { name: "Resume the Alfred redesign" });
-    expect(within(article).getByRole("heading", { level: 1 })).toHaveTextContent("Resume the Alfred redesign");
-    expect(article).toHaveTextContent("Codex CLI session in Alfred. Last active just now.");
+    expect(within(article).getByRole("heading", { level: 2 })).toHaveTextContent("Resume the Alfred redesign");
+    expect(within(article).getByText("sessions-single-column")).toBeVisible();
+    expect(article).toHaveTextContent("Codex CLI");
     expect(within(article).getByRole("region", { name: "Transcript" })).toHaveTextContent("Ready to resume");
-    // The breadcrumb is the top bar's job now; the reader does not repeat it.
     expect(screen.queryByRole("navigation", { name: "Session breadcrumb" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Run details" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Run details" })).not.toBeInTheDocument();
@@ -519,7 +553,7 @@ describe("SessionsSurface", () => {
       [{ id: "user-1", kind: "message", role: "user", text: "Merged question" }],
     ));
     renderSurface({
-      externalSessions: [externalSession(0, { title: exactCodexTitle })],
+      externalSessions: [externalSession(0, { title: exactCodexTitle, branch: "feature/restore" })],
       sessions: [managedSession(0, {
         title: "Merged managed session",
         resumeTarget: {
@@ -535,11 +569,47 @@ describe("SessionsSurface", () => {
     await user.click(screen.getByRole("option", { name: /Dokończ plan na branchu/ }));
     const article = await screen.findByRole("article", { name: /Dokończ plan na branchu/ });
     expect(article).toHaveTextContent("Merged question");
+    expect(article).toHaveTextContent("Alfred · Codex");
+    expect(within(article).getByText("feature/restore")).toBeVisible();
     expect(article).toHaveTextContent("You");
     expect(terminalApi.snapshot).not.toHaveBeenCalled();
     expect(sessionsApi.readTranscriptPage).toHaveBeenNthCalledWith(1, {
       sessionKey: "external-codex:content-0",
     });
+  });
+
+  it("replaces scrollback when a conversation is linked after selection and keeps Raw on refresh", async () => {
+    const user = userEvent.setup();
+    const sessionsApi = createSessionsApi();
+    vi.mocked(sessionsApi.readTranscriptPage)
+      .mockResolvedValueOnce(transcriptPage("external-codex:content-0", [
+        { id: "reply", kind: "message", role: "assistant", text: "Build complete" },
+      ]))
+      .mockResolvedValueOnce(transcriptPage("external-codex:content-0", [
+        { id: "raw", kind: "message", role: "system", text: "Build context" },
+      ]));
+    const view = renderSurface({
+      sessionsApi,
+      loadingExternalSessions: true,
+      sessions: [startingCodexSession()],
+    });
+
+    await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
+    expect(await screen.findByText("Codex starting")).toBeVisible();
+    view.showExternalSessions([externalSession(0)]);
+    expect(await screen.findByText("Build complete")).toBeVisible();
+    expect(screen.queryByText("Codex starting")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Run details" }));
+    await user.click(screen.getByRole("button", { name: "Raw transcript" }));
+    expect(await screen.findByText("Build context")).toBeVisible();
+    fireEvent.scroll(screen.getByRole("region", { name: "Transcript" }), { target: { scrollTop: 140 } });
+
+    view.showExternalSessions([externalSession(0, { title: "Updated title" })]);
+    expect(screen.getByRole("article", { name: "Updated title" })).toHaveTextContent("Build context");
+    expect(screen.getByRole("region", { name: "Transcript" })).toHaveProperty("scrollTop", 140);
+    expect(view.getState().readerMode).toBe("raw");
+    expect(sessionsApi.readTranscriptPage).toHaveBeenCalledTimes(2);
   });
 
   it("keeps loaded raw transcript blocks visible when a later page fails and can restart reading", async () => {
@@ -589,9 +659,10 @@ describe("SessionsSurface", () => {
       shell: "/bin/zsh",
       buffer: "You\nrelease output\n",
     }]);
-    renderSurface({ sessions: [session], terminalApi });
+    const view = renderSurface({ sessions: [session], terminalApi });
 
     await user.click(screen.getByRole("option", { name: /Manual deploy/ }));
+    view.showExternalSessions([externalSession(0)]);
     const article = await screen.findByRole("article", { name: /Manual deploy/ });
     expect(article).toHaveTextContent("release output");
     expect(article).not.toHaveTextContent(/^You$/m);
@@ -789,7 +860,7 @@ describe("SessionsSurface", () => {
     expect(within(reader).getByText("Codex history couldn't be loaded")).toBeInTheDocument();
     expect(screen.queryByText("No sessions found.")).not.toBeInTheDocument();
 
-    await user.click(within(reader).getByRole("button", { name: "Go to Deck" }));
+    await user.click(within(reader).getByRole("button", { name: "Go to workspace" }));
     expect(onBackToWork).toHaveBeenCalledOnce();
   });
 
@@ -821,9 +892,14 @@ describe("SessionsSurface", () => {
     vi.mocked(sessionsApi.readTranscriptPage)
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
-    renderSurface({ externalSessions: [externalSession(0), externalSession(1)], sessionsApi });
+    const view = renderSurface({
+      sessionsApi,
+      loadingExternalSessions: true,
+      sessions: [startingCodexSession()],
+    });
 
-    await user.click(screen.getByRole("option", { name: /External session 0/ }));
+    await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
+    view.showExternalSessions([externalSession(0), externalSession(1)]);
     await user.click(screen.getByRole("option", { name: /External session 1/ }));
     await act(async () => {
       second.resolve(transcriptPage("external-codex:content-1", [
@@ -838,18 +914,21 @@ describe("SessionsSurface", () => {
       ]));
     });
     expect(screen.queryByText("Stale selection")).not.toBeInTheDocument();
+    expect(screen.getByText("Newest selection")).toBeVisible();
   });
 
   it("moves along the source tabs with the arrow keys and selects one with Enter", async () => {
     const user = userEvent.setup();
     const view = renderSurface({ sessions: [managedSession(0)] });
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const tabs = within(screen.getByRole("tablist", { name: "Source" })).getAllByRole("tab");
     const [all, fromAlfred, , claudeCode] = tabs;
     // The row is one Tab stop: the selected tab.
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
 
-    // The tabs follow the search row's last control.
     screen.getByRole("button", { name: "Refresh external sessions" }).focus();
+    await user.tab();
+    expect(screen.getByRole("combobox", { name: "Project scope" })).toHaveFocus();
     await user.tab();
     expect(all).toHaveFocus();
     await user.keyboard("{ArrowLeft}");
@@ -879,8 +958,10 @@ describe("SessionsSurface", () => {
     const listbox = screen.getByRole("listbox", { name: "Session results" });
     const options = within(listbox).getAllByRole("option");
 
-    // From the search field: the selected source tab, the project scope, refresh, then the list.
-    for (let step = 0; step < 4; step += 1) await user.tab();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Filters" })).toHaveFocus();
+    await user.tab();
+    await user.tab();
     expect(listbox).toHaveFocus();
     fireEvent.keyDown(listbox, { key: "End" });
     expect(listbox).toHaveAttribute("aria-activedescendant", options[2]?.id);
@@ -891,7 +972,7 @@ describe("SessionsSurface", () => {
     await waitFor(() => expect(screen.getByRole("article", { name: /Managed session 1/ })).toBeInTheDocument());
 
     await user.tab();
-    expect(screen.getByRole("button", { name: "Reveal in Deck" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Open session" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Run details" })).toHaveFocus();
     expect(view.getState().focusTarget).toBe("reader");
@@ -954,9 +1035,9 @@ describe("SessionsSurface", () => {
     });
 
     await user.click(screen.getByRole("option", { name: /Live managed/ }));
-    await user.click(screen.getByRole("button", { name: "Reveal in Deck" }));
+    await user.click(screen.getByRole("button", { name: "Open session" }));
     expect(onPrimaryAction).toHaveBeenLastCalledWith(expect.objectContaining({
-      action: { kind: "reveal", label: "Reveal in Deck" },
+      action: { kind: "reveal", label: "Open session" },
       target: { workspaceId: "A", sessionId: "managed-0" },
     }));
 
@@ -1066,15 +1147,16 @@ describe("SessionsSurface", () => {
 
     await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
 
-    expect(screen.queryByRole("button", { name: "Reveal in Deck" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open session" })).not.toBeInTheDocument();
   });
 
-  it("lays the reader out as on the canvas: title, one sentence, actions, then the session's text", async () => {
+  it("uses the session worktree in the reader and keeps recovery actions outside scrollback", async () => {
     const user = userEvent.setup();
     renderSurface({
       onDiscardSavedSession: vi.fn(),
       sessions: [managedSession(0, {
         title: "Oracle memory schema v2",
+        workTree: { root: "/tmp/example", branch: "wt/oracle" },
         runtimeStatus: "restored",
         initialBuffer: "asleep output",
         createdAt: Date.now() - 9 * 24 * 60 * 60_000,
@@ -1083,17 +1165,19 @@ describe("SessionsSurface", () => {
 
     await user.click(screen.getByRole("option", { name: /Oracle memory schema v2/ }));
     const article = await screen.findByRole("article", { name: "Oracle memory schema v2" });
-    expect(within(article).getByRole("heading", { level: 1 })).toHaveTextContent("Oracle memory schema v2");
-    expect(article).toHaveTextContent("Codex worked in Alfred. Asleep for 9 days.");
+    expect(within(article).getByRole("heading", { level: 2 })).toHaveTextContent("Oracle memory schema v2");
+    expect(within(article).getByText("Alfred")).toBeVisible();
+    expect(within(article).getByText("wt/oracle")).toBeVisible();
+    expect(within(article).getByText("Asleep")).toBeVisible();
 
     expect(within(article).getByRole("button", { name: "Resume" })).toHaveClass("sessions-reader__primary");
     const actions = within(article).getByRole("toolbar", { name: "Asleep session actions" });
     expect(within(actions).getAllByRole("button").map((button) => button.textContent)).toEqual(["Discard"]);
 
-    // Alfred keeps no per-command record, so the session's own text stands where the canvas lists commands.
     const scrollback = within(article).getByRole("region", { name: "Scrollback" });
     expect(scrollback).toHaveTextContent("asleep output");
-    expect(within(scrollback).getByRole("button", { name: "Run details" })).toBeInTheDocument();
+    expect(within(article).getByRole("button", { name: "Run details" })).toBeVisible();
+    expect(within(scrollback).queryByRole("button")).toBeNull();
   });
 
   it("opens a session that was selected from outside, such as the deck's Asleep line", async () => {
@@ -1109,25 +1193,6 @@ describe("SessionsSurface", () => {
 
     expect(await screen.findByRole("article", { name: "Parked refactor" })).toHaveTextContent("asleep output");
     expect(screen.getByRole("option", { name: /Parked refactor/ })).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("reports the open session and its state to the top bar, and clears it on the way out", async () => {
-    const user = userEvent.setup();
-    const onSelectionChange = vi.fn();
-    const view = renderSurface({
-      onSelectionChange,
-      sessions: [managedSession(0, { runtimeStatus: "restored", initialBuffer: "asleep output" })],
-    });
-    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
-
-    await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
-    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith({
-      title: "Atlas navigator",
-      status: { kind: "asleep", label: "asleep" },
-    }));
-
-    view.unmount();
-    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
   });
 
   it("restores scroll offsets without making the transcript live", async () => {

@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readAgentEventLines, shellPrograms, summarizeAgentEvents, type AnalyticsLine } from "./agent-analytics";
+import type { PersistedTerminalSessionSnapshot } from "../shared/terminal-ipc";
+import { readAgentEventLines, sessionLinks, sessionsOfDay, shellPrograms, summarizeAgentEvents, summarizeProject, type AnalyticsLine } from "./agent-analytics";
 
 // Monday 2026-11-23, 12:00 in Warsaw.
 const NOW = Date.parse("2026-11-23T11:00:00Z");
@@ -43,6 +44,7 @@ describe("summarizeAgentEvents", () => {
     // OpenAI counts cached input inside the input; an unknown count is not a zero.
     expect(summary.models[2]!.tokens).toEqual({ input: 20, cacheWrite: 0, cacheRead: 80, output: 6 });
     expect(summary.days.at(-1)!.costUsd).toEqual({ "claude-opus-5-5": 2 });
+    expect(summarize([request(0, { cost_usd: undefined })]).models[0]?.costUsd).toBeNull();
   });
 
   it("times turns and your replies, ends a turn you stopped with Esc at its last step, and leaves an orchestrator's worker out", () => {
@@ -92,6 +94,65 @@ describe("summarizeAgentEvents", () => {
   });
 });
 
+describe("sessions of a project", () => {
+  const saved = (clientId: string, projectId: string | undefined, eventLogKey?: string): PersistedTerminalSessionSnapshot => ({
+    clientId, title: `Title ${clientId}`, source: "manual",
+    ...(projectId ? { workspaceId: projectId } : {}),
+    ...(eventLogKey ? { eventLogKey } : {}),
+  });
+  const links = sessionLinks([
+    saved("claude-1", "A", "claude-1.new"),
+    saved("claude-2", "B", "claude-2.key"),
+    saved("claude-3", "A"),
+    saved("claude-4", "A", "claude-4"),
+    saved("codex-1", "A", "codex-1.key"),
+  ]);
+  const codex = line(3, "codex.sse_event", { "event.kind": "response.completed", model: "gpt-6.1-sol", input_token_count: 100, cached_token_count: 80, output_token_count: 5 }, "codex-1.key", "codex");
+  const lines = [
+    // Resumed: both runs write under the session's one key.
+    request(0, {}, "claude-1.new"), request(200, { cost_usd: 0.5 }, "claude-1.new"),
+    { ...request(0, { cost_usd: 7 }, "claude-1.new"), at: "2026-11-22T12:00:00Z" },
+    // An earlier session that had the same client id, and two saved before sessions had keys of their own.
+    request(1, { cost_usd: 10 }, "claude-1.old"), request(1, { cost_usd: 10 }, "claude-3"), request(1, { cost_usd: 10 }, "claude-4"),
+    request(2, { cost_usd: 3 }, "claude-2.key"),
+    codex,
+    // Started, but never asked anything.
+    line(4, "tool_result", { tool_name: "Bash" }, "claude-9.key"),
+  ];
+  const options = { links, now: NOW, timeZone: "Europe/Warsaw" };
+
+  it("counts only sessions known to be the project's, and says how many it could not place", () => {
+    const project = summarizeProject(lines, { ...options, period: "7d", recording: true, projectId: "A" });
+    expect(project).toMatchObject({ costUsd: 9, sessions: 2, unlinkedSessions: 3 });
+    expect(summarizeProject(lines, { ...options, period: "7d", recording: true })).toMatchObject({ costUsd: 42, sessions: 6, unlinkedSessions: 0 });
+  });
+
+  it("lists a day's sessions with that day's cost, dearest first, and counts those it cannot open", () => {
+    const day = sessionsOfDay(lines, { ...options, day: "2026-11-23" });
+    expect(day.counted).toBe(6);
+    expect(day.unlinkedEvents).toBe(4);
+    expect(sessionsOfDay(lines, { ...options, day: "2026-11-23", projectId: "A" })).toMatchObject({
+      counted: 2, unlinkedEvents: 4, unlinkedSessions: 3,
+    });
+    expect(sessionLinks([saved("a", "A", "shared"), saved("b", "B", "shared")]).has("shared")).toBe(false);
+    expect(day.sessions.map(({ clientId, costUsd, projectId, title }) => [clientId, title, projectId, costUsd])).toEqual([
+      ["claude-2", "Title claude-2", "B", 3],
+      ["claude-1", "Title claude-1", "A", 2],
+      ["codex-1", "Title codex-1", "A", 0],
+    ]);
+    expect(day.sessions[2]!.models).toMatchObject([{ model: "gpt-6.1-sol", costUsd: null }]);
+
+    expect(sessionsOfDay(lines, { ...options, day: "2026-11-22", projectId: "A" })).toMatchObject({ counted: 1, sessions: [{ clientId: "claude-1", costUsd: 7 }] });
+    expect(sessionsOfDay(lines, { ...options, day: "2026-11-21" })).toMatchObject({ counted: 0, sessions: [] });
+  });
+
+  it("puts work after local midnight on the local day", () => {
+    const late = [{ ...request(0, {}, "claude-1.new"), at: "2026-11-22T23:30:00Z" }];
+    expect(sessionsOfDay(late, { ...options, day: "2026-11-23" }).counted).toBe(1);
+    expect(sessionsOfDay(late, { ...options, day: "2026-11-22" }).counted).toBe(0);
+  });
+});
+
 describe("shellPrograms", () => {
   it("names the programs of the first line only, without arguments, variables or shell words", () => {
     expect(shellPrograms(JSON.stringify({ full_command: "cd /x && FOO=1 env node a.js; for f in *; do cat $f; done | /usr/bin/grep -c x" }))).toEqual(["node", "cat", "grep"]);
@@ -109,12 +170,23 @@ describe("readAgentEventLines", () => {
   it("reads the day files of the period and skips lines it cannot use", async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "alfred-analytics-"));
     const kept = JSON.stringify(request(0, {}));
-    await writeFile(path.join(dir, "2026-11-23.jsonl"), [kept, "{\"cut", JSON.stringify({ event: "x" }), JSON.stringify(line(0, "hook_registered")), ""].join("\n"));
+    await writeFile(path.join(dir, "2026-11-23.jsonl"), [kept, "{\"cut", JSON.stringify({ event: "x" }), JSON.stringify(line(0, "hook_registered")), JSON.stringify(stop(1)), JSON.stringify(line(1, "hook_execution_start", { hook_event: "PreToolUse" })), ""].join("\n"));
     await writeFile(path.join(dir, "2026-11-01.jsonl"), kept + "\n");
     await writeFile(path.join(dir, "notes.txt"), kept + "\n");
 
-    expect(await readAgentEventLines(dir, "7d", NOW)).toHaveLength(1);
+    expect(await readAgentEventLines(dir, "7d", NOW)).toEqual([request(0, {}), stop(1)]);
+    const first = await readAgentEventLines(dir, "all", NOW);
+    expect(first).toHaveLength(3);
+    const second = await readAgentEventLines(dir, "all", NOW);
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+    await writeFile(path.join(dir, "2026-11-01.jsonl"), JSON.stringify(request(0, { cost_usd: 2.5 })) + "\n");
+    expect((await readAgentEventLines(dir, "all", NOW))[0]?.attributes).toHaveProperty("cost_usd", 2.5);
+    await rm(path.join(dir, "2026-11-01.jsonl"));
     expect(await readAgentEventLines(dir, "all", NOW)).toHaveLength(2);
     expect(await readAgentEventLines(path.join(dir, "missing"), "all", NOW)).toEqual([]);
+    // A local day reaches into the UTC files on both sides.
+    expect(await readAgentEventLines(dir, { day: "2026-11-22" }, NOW)).toHaveLength(2);
+    expect(await readAgentEventLines(dir, { day: "2026-11-21" }, NOW)).toEqual([]);
   });
 });

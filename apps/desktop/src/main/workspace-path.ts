@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { watch } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -137,6 +138,30 @@ async function allowedFolder(request: unknown, allowedRoots: string[]): Promise<
   }
   if (!await isAllowedWorkspacePath(folder, allowedRoots)) return { ok: false, error: "Folder is outside registered projects." };
   return { ok: true, folder };
+}
+
+export async function watchWorkspaceFiles(
+  request: unknown,
+  { allowedRoots, signal }: { allowedRoots: string[]; signal: AbortSignal },
+  notify: () => void,
+): Promise<void> {
+  const allowed = await allowedFolder(request, allowedRoots);
+  if (!allowed.ok || signal.aborted) return;
+  if (await rootGit(allowed.folder, allowedRoots) || signal.aborted) return;
+
+  let pending: NodeJS.Timeout | undefined;
+  const watcher = watch(allowed.folder, { recursive: true, persistent: false, signal }, (event) => {
+    if (event !== "rename") return;
+    if (pending) pending.refresh();
+    else pending = setTimeout(() => {
+      pending = undefined;
+      notify();
+    }, 180);
+  });
+  watcher.on("error", () => watcher.close());
+  watcher.once("close", () => clearTimeout(pending));
+  // Cover changes while Files was hidden or the root was being checked.
+  notify();
 }
 
 /** One folder of the file tree. A symlink is a leaf, so the tree never walks out of the project through it. */

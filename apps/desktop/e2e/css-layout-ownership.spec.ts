@@ -220,10 +220,12 @@ test.describe("draft plan layout", () => {
 });
 
 test.describe("New session composer layout", () => {
-  test.use({ fixtureOptions: {} });
+  test.use({ fixtureOptions: { extraProjects: Array.from({ length: 12 }, (_, i) => "Project " + i) } });
 
-  test("aligns the picker and inherits native control schemes", async ({ harness }) => {
-    const { page } = harness;
+  test("aligns the picker, keeps projects in reach and inherits native control schemes", async ({ harness }, info) => {
+    const { app, page } = harness;
+    await setWindowSize(app, page, 1120, 720);
+    await page.getByRole("button", { name: "Fixture Beta project" }).click();
     const sheet = await openNewSession(page);
     const title = sheet.locator("header > span");
     const picker = sheet.getByRole("button", { name: "Choose project", exact: true });
@@ -232,7 +234,27 @@ test.describe("New session composer layout", () => {
     const chevronBounds = await picker.locator("svg").boundingBox();
     expect(titleBounds && labelBounds && chevronBounds).toBeTruthy();
     expect(Math.abs(titleBounds!.y + titleBounds!.height / 2 - (labelBounds!.y + labelBounds!.height / 2))).toBeLessThanOrEqual(1);
+    expect(labelBounds!.width).toBeGreaterThan(0);
     expect(chevronBounds!.x).toBeGreaterThanOrEqual(labelBounds!.x + labelBounds!.width);
+    await sheet.getByRole("radio", { name: /^Terminal/ }).click();
+    await picker.click();
+    const menu = sheet.getByRole("menu", { name: "Projects" });
+    const selected = menu.getByRole("menuitemradio", { name: "Fixture Beta" });
+    await expect(selected).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitemradio", { name: "Project 0", exact: true })).toBeFocused();
+    await expect(selected).toBeChecked();
+    await page.screenshot({ path: info.outputPath("selected-project.png") });
+    const bounds = (await menu.boundingBox())!;
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight));
+    await page.keyboard.press("End");
+    const scratch = menu.getByRole("menuitemradio", { name: "Scratch project" });
+    await expect(scratch).toBeFocused();
+    await expect(scratch).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath("project-menu.png") });
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveText("Scratch project");
     await expect(sheet).toHaveCSS("color-scheme", "dark");
     // The app currently ships a dark palette; verify inheritance for a light-theme owner too.
     for (const scheme of ["light", "dark"]) {
@@ -243,12 +265,13 @@ test.describe("New session composer layout", () => {
     await page.evaluate(() => document.documentElement.style.removeProperty("color-scheme"));
   });
 
-  test("opens over the terminal without resizing it", async ({ harness }) => {
+  test("opens over the terminal without resizing it", async ({ harness }, info) => {
     const { page } = harness;
     await startAgent(page, "codex-1");
     const host = page.locator('[data-testid="terminal-tile"]:visible').getByTestId("xterm-host");
     await expect(host).toBeVisible();
     await expect(page.getByRole("form", { name: "New session", exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("tools-header.png") });
     const closed = await host.boundingBox();
     const composer = await openNewSession(page);
     await composer.getByRole("radio", { name: /^Claude/ }).click();
@@ -273,9 +296,8 @@ test.describe("work session and project identity", () => {
     for (let index = 2; index <= 5; index += 1) await startAgent(page, `codex-${index}`);
     await expect(page.locator(".xterm-host")).toHaveCount(6);
 
-    // One agent holds focus; all five are listed in the rail's tree, none hidden silently, and the shell has the drawer.
     const treeRows = sessionTree(page).locator(".session-tree-row");
-    await expect(treeRows).toHaveCount(5);
+    await expect(treeRows).toHaveCount(6);
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Fixture Alpha");
     await expect(page.locator(".session-location-meta")).toHaveCount(0);
 
@@ -313,8 +335,9 @@ test.describe("work session and project identity", () => {
     await expect(activeProject.locator(".project-row-state")).toHaveCount(0);
 
     await setWindowSize(app, page, 1120, 720);
-    await expect(treeRows).toHaveCount(5);
+    await expect(treeRows).toHaveCount(6);
     await expect(treeRows.last()).toBeInViewport();
+    await expect(treeRows.locator(".kind-manual")).toBeInViewport();
     await page.screenshot({
       path: testInfo.outputPath("session-and-project-identity-1120x720.png"),
       style: identityScreenshotStyle,
@@ -527,7 +550,8 @@ test("captures deterministic CSS ownership evidence across core states and overl
   // whole work area: the canvas list column and the reader.
   expect(narrowHistory.contextVisible).toBe(false);
   expect(narrowHistory.sessionsWidth).toBeCloseTo(narrowHistory.workspaceWidth, 0);
-  expect(narrowHistory.listWidth).toBe(397);
+  expect(narrowHistory.listWidth).toBeGreaterThanOrEqual(235);
+  expect(narrowHistory.listWidth).toBeLessThan(narrowHistory.sessionsWidth / 3);
   await proveFirstXtermIdentity(page, hostHandle, screenHandle, "Narrow History");
   const narrowSessionsEvidence = await capture("narrow-sessions", [...sessionsFrameProbes, ...sessionsProbes]);
   expect(
@@ -549,6 +573,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
 
   await selectSurface(page, "Settings");
   const narrowPrivacy = page.getByRole("region", { name: "Settings" });
+  await narrowPrivacy.getByRole("button", { name: "Privacy" }).click();
   await expect(narrowPrivacy).toBeVisible();
   const narrowPrivacyEvidence = await capture("settings-narrow", [...frameProbes, ...overlayProbes.settings]);
   expect(narrowPrivacyEvidence.documentOverflowX, "Narrow Settings must not create horizontal document overflow")
@@ -581,6 +606,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
 
   await selectSurface(page, "Settings");
   const widePrivacy = page.getByRole("region", { name: "Settings" });
+  await widePrivacy.getByRole("button", { name: "Privacy" }).click();
   await expect(widePrivacy).toBeVisible();
   const widePrivacyEvidence = await capture("settings-wide", [...frameProbes, ...overlayProbes.settings]);
   expect(widePrivacyEvidence.documentOverflowX, "Wide Settings must not create horizontal document overflow")
@@ -616,7 +642,7 @@ test("captures deterministic CSS ownership evidence across core states and overl
   }, nestedCwd);
   await page.getByRole("button", { name: "Fixture Beta project", exact: true }).click();
   await page.getByRole("button", { name: "Fixture Alpha project", exact: true }).click();
-  // Leave the nested agent busy with reported progress, so its tree row's second line is masked too.
+  // The compact row keeps activity in its accessible description.
   await treeRow(page, "nested-location").click();
   const busyTile = page.locator('[data-testid="terminal-tile"][data-session-id="nested-location"]');
   await expect(busyTile).not.toHaveAttribute("aria-hidden", "true");
@@ -625,7 +651,8 @@ test("captures deterministic CSS ownership evidence across core states and overl
   await busyInput.press("Enter");
   await expect(busyTile.getByTestId("xterm-host")).toContainText("Build complete");
   await expect(page.getByTestId("workbench-header").locator(".session-location-value")).toBeVisible();
-  await expect(page.locator(".session-tree-meta").first()).toBeVisible();
+  await expect(treeRow(page, "nested-location").locator(".session-tree-meta")).toBeAttached();
+  await expect(treeRow(page, "nested-location").locator(".session-tree-title")).toBeVisible();
   await expect(page.getByRole("group", { name: "Free Chats" }).locator(".project-session-title")).toBeVisible();
   await recordPrivacyMaskCoverage();
   await page.screenshot({ path: join(evidenceDir, "nested-location.png"), style: privacySafeScreenshotStyle });

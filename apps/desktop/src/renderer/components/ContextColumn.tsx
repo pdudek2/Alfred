@@ -1,6 +1,8 @@
+import { usePreferences } from "../preferences";
 import { useEffect, useRef, useState } from "react";
 import { ListCollapse } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
+import { getDesktopWorkspaceApi } from "../desktop-api";
 import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
@@ -12,6 +14,7 @@ export type ToolsTab = "files" | "changes" | "details";
 
 export type ContextColumnProps = {
   contextOpen: boolean;
+  onClose: () => void;
   dismissalSuspended?: boolean;
   focusRequestKey: number;
   /** ⌘P: the Files tab's filter takes the keyboard. */
@@ -39,6 +42,7 @@ const TAB_LABELS: Record<ToolsTab, string> = { files: "Files", changes: "Changes
  */
 export function ContextColumn({
   contextOpen,
+  onClose,
   dismissalSuspended = false,
   focusRequestKey,
   filterFocusKey,
@@ -48,6 +52,8 @@ export function ContextColumn({
   session,
   timelineProps,
 }: ContextColumnProps) {
+  const { prefs } = usePreferences();
+  const shortcut = (key: string) => (shortcutModifier === "Cmd" ? "⌘" : "Ctrl ") + key.toUpperCase();
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
   const [collapseRequest, setCollapseRequest] = useState(0);
@@ -72,8 +78,16 @@ export function ContextColumn({
     return () => cancelAnimationFrame(frame);
   }, [contextOpen, dismissalSuspended, focusRequestKey]);
 
+  const watchedFolder = contextOpen && tab === "files" ? session?.folder : null;
+  const [filesRevision, setFilesRevision] = useState(0);
+  useEffect(() => {
+    if (!watchedFolder) return;
+    return getDesktopWorkspaceApi()?.watchFiles({ path: watchedFolder }, () => setFilesRevision(value => value + 1));
+  }, [watchedFolder]);
+
   const changes = session?.changedFiles.length ?? 0;
   const changesSignature = session?.changedFiles.map((file) => `${file.path}:${file.additions}:${file.deletions}`).join("|") ?? "";
+  const refreshKey = `${filesRevision}:${changesSignature}`;
 
   return (
     <aside
@@ -116,21 +130,25 @@ export function ContextColumn({
               <ListCollapse aria-hidden="true" size={14} />
             </button>
           )}
-          <kbd className="tools-shortcut">{shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I"}</kbd>
+          <button type="button" className="tools-action tools-shortcut" aria-label="Close tools" onClick={onClose}
+            title={"Close tools (" + shortcut(prefs.keys.tools) + ")"}>
+            <kbd>{shortcut(prefs.keys.tools)}</kbd>
+          </button>
         </div>
         <div id="tools-panel" className={`tools-panel tools-panel-${tab}`} role="tabpanel" aria-labelledby={`tools-tab-${tab}`}>
           {tab === "details" && <AgentTimelinePanel {...timelineProps} />}
           {tab === "files" && (session
             ? (
               <FilesFilter
+                key={session.folder}
                 folder={session.folder}
-                refreshKey={changesSignature}
-                shortcut={shortcutModifier === "Cmd" ? "⌘P" : "Ctrl P"}
+                refreshKey={refreshKey}
+                shortcut={shortcut(prefs.keys.files)}
                 inputRef={filterRef}
                 onOpen={session.onOpen}
                 onPastePath={session.onPastePath}
               >
-                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
+                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
               </FilesFilter>
             )
             : <p className="tools-empty">No session is focused</p>)}

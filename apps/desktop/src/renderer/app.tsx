@@ -1,5 +1,5 @@
-import { X } from "lucide-react";
-import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ListFilter, Pencil, Search, X } from "lucide-react";
+import { type CSSProperties, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   getDesktopAlfredApi,
@@ -11,9 +11,9 @@ import {
   getDesktopWorkspaceApi,
 } from "./desktop-api";
 import { CommandPalette } from "./components/CommandPalette";
-import { ContextColumn, type ToolsTab } from "./components/ContextColumn";
+import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
-import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
+import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, panelKey, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -22,15 +22,15 @@ import { NewSessionComposer, type NewSessionKind } from "./components/NewSession
 import { ProjectNavigator, railOrder, type ProjectNavigatorWorkspace } from "./components/ProjectNavigator";
 import { ColumnResizeHandle } from "./components/ColumnResizeHandle";
 import { SessionsSurface } from "./components/SessionsSurface";
-import { AnalyticsPage } from "./components/AnalyticsPage";
-import { TerminalDesk, type TerminalPasteRequest, type TerminalStartAttempt } from "./components/TerminalDesk";
+import { AnalyticsPage, initialAnalyticsView, type DayHistory } from "./components/AnalyticsPage";
+import { TerminalDesk, type TerminalStartAttempt } from "./components/TerminalDesk";
 import { PlanLine } from "./components/PlanLine";
-import { WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
+import { ShowSidebarButton, WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
 import { WorkspaceActionsMenu } from "./components/WorkspaceActionsMenu";
-import { WorkspacePreviewPanel } from "./components/WorkspacePreviewPanel";
+import { WorkspacePreviewPanel, type PreviewPointNote } from "./components/WorkspacePreviewPanel";
+import { PreferencesContext, usePreferenceStore, actions, shortcutLabel } from "./preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import {
-  initialDetailsColumnState,
   isDetailsOpen,
   NARROW_WINDOW_QUERY,
   THREE_COLUMN_QUERY,
@@ -82,7 +82,6 @@ import {
   type SessionTile,
 } from "./session-state";
 import { isAgentSession, nextApprovalRevealAt, sessionState } from "./session-status";
-import type { HistorySelection } from "./history-presentation";
 import { createInitialSessionsViewState } from "./sessions-view-state";
 import {
   recordPreviewUrlsFromText,
@@ -92,7 +91,9 @@ import {
 import { shortenPath } from "./path-display";
 import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
-import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isWorkSession } from "./session-scope";
+import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, startsInDrawer } from "./session-scope";
+import { MAX_PANES, type PaneLayout } from "../shared/pane-layout";
+import { addPane, keepsPane, recoverLayout, resolveVisitReturn, retainPanes, selectPane, singlePane, swapPanes, togglePin, type VisitOrigin } from "./pane-layout";
 import type { AgentStartScreen } from "./agent-start-screen";
 import type { CodingAgentKind } from "../shared/agent-command";
 import { sessionExitSentence } from "../shared/activity-presentation";
@@ -150,6 +151,7 @@ type ShellActionResult = {
 const ACCESSIBLE_DISMISSAL_OWNER_SELECTOR =
   'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]';
 
+const NEW_SCRATCH = { id: ":new-scratch", label: "Scratch project" };
 const DEFAULT_WORKSPACE_ID = "A";
 const DEFAULT_WORKSPACE: Workspace = { id: DEFAULT_WORKSPACE_ID, label: "Alfred", shortLabel: "A" };
 const DEFAULT_WORKSPACES: Workspace[] = [DEFAULT_WORKSPACE];
@@ -164,11 +166,14 @@ export function App() {
   const [terminalSessions, setTerminalSessions] = useState<SessionTile[]>([]);
   const [sessionStatusAnnouncement, setSessionStatusAnnouncement] = useState<string>("");
   const [selectedSessionIdsByWorkspace, setSelectedSessionIdsByWorkspace] = useState<Record<string, string>>({});
-  // At most one session per project kept under the focus (contract: Pin). It lasts for this run of the app.
-  const [pinnedSessionIdsByWorkspace, setPinnedSessionIdsByWorkspace] = useState<Record<string, string>>({});
-  const [pinBeside, setPinBeside] = useState(false);
+  const [layout, setLayout] = useState<PaneLayout | null>(null);
+  const [layoutDrawer, setLayoutDrawer] = useState(false);
+  const startBeside = useRef<PaneLayout | null>(null);
+  const [visit, setVisit] = useState<{ targetId: string; origin: VisitOrigin } | null>(null);
+  const [lastTerminalId, setLastTerminalId] = useState<string | null>(null);
+  const [splitSource, setSplitSource] = useState<string | null>(null);
   const [alfredStatus, setAlfredStatus] = useState<AlfredStatus>(idle());
-  const [shellActionError, setShellActionError] = useState<string | null>(null);
+  const [shellActionError, setShellActionError] = useState<string | { message: string; text: string } | null>(null);
   const [pendingPlans, setPendingPlans] = useState<Record<string, SquadPlan>>({});
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [commandQuery, setCommandQuery] = useState<string>("");
@@ -182,19 +187,22 @@ export function App() {
   const [restartBlockedBy, setRestartBlockedBy] = useState<string[]>([]);
   const [activeSurface, setActiveSurface] = useState<PrimarySurface>("work");
   const [sessionsViewState, setSessionsViewState] = useState(createInitialSessionsViewState);
-  const [historySelection, setHistorySelection] = useState<HistorySelection | null>(null);
-  // History reports its selection on every state tick; keep the same object while nothing visible changed.
-  const handleHistorySelectionChange = useCallback((next: HistorySelection | null) => {
-    setHistorySelection((current) => (
-      current?.title === next?.title && current?.status.kind === next?.status.kind ? current : next
-    ));
-  }, []);
+  const [analyticsView, setAnalyticsView] = useState(initialAnalyticsView);
+  const [dayHistory, setDayHistory] = useState<DayHistory | null>(null);
+  const [dayView, setDayView] = useState(createInitialSessionsViewState);
+  if (dayHistory && activeSurface !== "sessions") setDayHistory(null);
   const [workspaceHydrationStatus, setWorkspaceHydrationStatus] = useState<WorkspaceHydrationStatus>({
     status: "loading",
   });
   const [workspaceHydrationRetryIndex, setWorkspaceHydrationRetryIndex] = useState<number>(0);
   // Until the saved sessions are in, a new session could take one of their ids, and loading them would replace it.
   const workspacesReady = workspaceHydrationStatus.status === "ready";
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const { store, toolsTabs, setToolsTabs, detailsColumn, setDetailsColumn } = usePreferenceStore();
+  const { prefs, update } = store;
+  const { keys } = prefs;
+  const restoreAtLaunch = useRef(prefs.restore);
+  const pinnedProjects = useMemo(() => new Set(prefs.projects), [prefs.projects]);
   const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   // null until the user drags the panel: then it sizes itself in styles.css.
   const [pageWidth, setPageWidth] = useState<number | null>(null);
@@ -203,8 +211,6 @@ export function App() {
   const [drawerOpenByWorkspace, setDrawerOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [drawerSessionIdsByWorkspace, setDrawerSessionIdsByWorkspace] = useState<Record<string, string>>({});
   const [drawerFocusRequestKey, setDrawerFocusRequestKey] = useState(0);
-  // A shell where you started claude or codex: the deck's focus while the agent runs, without replacing your selection.
-  const [promotedShellIdsByWorkspace, setPromotedShellIdsByWorkspace] = useState<Record<string, string>>({});
   const [externalSessions, setExternalSessions] = useState<ExternalSessionSummary[]>([]);
   const [externalSessionsError, setExternalSessionsError] = useState<string | null>(null);
   const [externalSessionsLoading, setExternalSessionsLoading] = useState<boolean>(false);
@@ -224,18 +230,18 @@ export function App() {
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [previewBehindByWorkspace, setPreviewBehindByWorkspace] = useState<Record<string, boolean>>({});
   const [toolsOverByWorkspace, setToolsOverByWorkspace] = useState<Record<string, boolean>>({});
-  const [toolsTabs, setToolsTabs] = useState<Record<string, ToolsTab>>({});
-  const [detailsColumn, setDetailsColumn] = useState(
-    () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
-  );
   const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
+  const [pointNotes, setPointNotes] = useState<Record<string, PreviewPointNote>>({});
+  const [comparison, setComparison] = useState<string | null>(null);
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] = useState<Record<string, string>>({});
   const commandPaletteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const newSessionRestRef = useRef<HTMLButtonElement | null>(null);
-  const [newSessionKind, setNewSessionKind] = useState<NewSessionKind>("codex");
+  const [planGoals, setPlanGoals] = useState<Record<string, string>>({});
+  const [planning, setPlanning] = useState(false);
+  const [newSessionKind, setNewSessionKind] = useState<Exclude<NewSessionKind, "plan">>(prefs.program === "last" ? prefs.last : prefs.program);
   const [newSessionProjectId, setNewSessionProjectId] = useState(DEFAULT_WORKSPACE_ID);
   // "New worker" on a rail row: the session the new one is started under.
   const [newSessionParentId, setNewSessionParentId] = useState<string | null>(null);
@@ -246,24 +252,33 @@ export function App() {
   const closeNewSession = useCallback(() => {
     newSessionGenerationRef.current += 1;
     setNewSessionOpen(false);
+    startBeside.current = null;
   }, []);
   const openNewSession = useCallback((kind?: NewSessionKind) => {
     if (!workspacesReady) return;
     newSessionGenerationRef.current += 1;
+    startBeside.current = null;
     setNewSessionOpening(newSessionGenerationRef.current);
-    if (kind) setNewSessionKind(kind);
+    setPlanning(kind === "plan");
+    if (kind && kind !== "plan") setNewSessionKind(kind);
+    else if (!kind && prefs.program !== "last") setNewSessionKind(prefs.program);
     setNewSessionProjectId(activeWorkspaceId);
     setNewSessionParentId(null);
     setNewSessionOpen(true);
     setNeedsYouOpen(false);
     setActiveSurface("work");
-  }, [activeWorkspaceId, workspacesReady]);
+  }, [activeWorkspaceId, workspacesReady, prefs.program]);
+  const showNewSession = useCallback(() => {
+    if (!newSessionOpen || activeSurface !== "work" || planning || newSessionParentId) openNewSession();
+    else document.querySelector<HTMLElement>(".new-session-composer textarea, .new-session-composer input:checked")?.focus();
+  }, [activeSurface, newSessionOpen, openNewSession, planning, newSessionParentId]);
   const openNewWorker = useCallback((parentSessionId: string) => {
-    openNewSession();
+    const parent = terminalSessions.find(session => session.id === parentSessionId);
+    if (!parent) return;
+    openNewSession(newSessionKind === "terminal" ? "codex" : newSessionKind);
+    setNewSessionProjectId(parent.workspaceId);
     setNewSessionParentId(parentSessionId);
-    // A plan is not a session, so it cannot be a worker.
-    setNewSessionKind((kind) => (kind === "plan" ? "codex" : kind));
-  }, [openNewSession]);
+  }, [openNewSession, newSessionKind, terminalSessions]);
   const needsYouTriggerRef = useRef<HTMLButtonElement | null>(null);
   const contextReturnFocusRef = useRef<HTMLElement | null>(null);
   const workReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -276,7 +291,7 @@ export function App() {
   const seenSessionIdsRef = useRef(new Set<string>());
   const startingSessionIdsRef = useRef(new Map<string, { attempt: TerminalStartAttempt; cancelled: boolean }>());
   const resumingExternalSessionKeysRef = useRef<Set<string>>(new Set());
-  const externalResumeReservationsRef = useRef<Map<string, { tileId: string; workspaceId: string }>>(new Map());
+  const externalResumeReservationsRef = useRef<Map<string, { beside: boolean }>>(new Map());
   const terminalSessionsRef = useRef<SessionTile[]>([]);
   const pendingPlansRef = useRef<Record<string, SquadPlan>>({});
   const announcedSessionStatusesRef = useRef<Map<string, string>>(new Map());
@@ -296,7 +311,28 @@ export function App() {
     externalSessions: [],
   }).total;
   const activeWorkSessionsById = new Map(activeWorkSessions.map((session) => [session.id, session]));
+  const activeSelectedSessionId = selectedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
+  const currentLayout = layout && retainPanes(layout, id => terminalSessions.some(s =>
+    s.id === id && keepsPane(s)));
+  if (layout !== currentLayout) {
+    setLayout(currentLayout);
+    const survivor = terminalSessions.find(s => s.id === currentLayout?.focus);
+    if (survivor && !visit && layout?.focus !== survivor.id) {
+      setActiveWorkspaceId(survivor.workspaceId);
+      setSelectedSessionIdsByWorkspace({ ...selectedSessionIdsByWorkspace, [survivor.workspaceId]: survivor.id });
+      setTerminalFocusRequestKey(terminalFocusRequestKey + 1);
+    }
+  }
+  const paneFocus = terminalSessions.find(s => s.id === currentLayout?.focus);
+  const visitor = visit && terminalSessions.find(s => s.id === visit.targetId);
+  const visibleLayout = visitor ? singlePane(visitor.id) : paneFocus?.workspaceId === activeWorkspace.id ? currentLayout : null;
+  const split = visibleLayout?.ids.map(id => terminalSessions.find(s => s.id === id)!) ?? null;
+  const focusedPane = visitor ?? (visibleLayout ? paneFocus : undefined);
+  useEffect(() => {
+    if (workspacesReady) void getDesktopLayoutApi()?.setPaneLayout?.(currentLayout);
+  }, [workspacesReady, currentLayout]);
   const activePreviewCandidates = previewCandidates.flatMap((candidate) => {
+    if (focusedPane && candidate.sessionId !== focusedPane.id) return [];
     const source = candidate.workspaceId === activeWorkspace.id ? activeWorkSessionsById.get(candidate.sessionId) : undefined;
     // Named as the session is now: a shell takes its program's name after that program has printed its address.
     return source ? [{ ...candidate, sessionTitle: source.title }] : [];
@@ -309,24 +345,42 @@ export function App() {
   const activePreviewRefreshKey = previewRefreshKeysByWorkspace[activeWorkspace.id] ?? 0;
   const previewVisible = activePreviewCandidates.length > 0;
   const activePreviewDockOpen = previewVisible && (previewDockOpenByWorkspace[activeWorkspace.id] ?? false);
-  const activeSelectedSessionId = selectedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
-  const activePinnedSessionId = pinnedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
   const newSessionParent = newSessionParentId === null || !newSessionOpen ? null : terminalSessions.find((session) => session.id === newSessionParentId) ?? null;
   const activeDeckAgents = deckAgentSessions(terminalSessions, activeWorkspace.id);
-  const activeDrawerShells = drawerSessions(terminalSessions, activeWorkspace.id);
-  const activeDrawerOpen = drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0;
+  const activeDrawerShells = drawerSessions(terminalSessions, activeWorkspace.id).filter(s => !visibleLayout?.ids.includes(s.id));
+  const activeDrawerOpen = !visit && (split ? layoutDrawer : drawerOpenByWorkspace[activeWorkspace.id] ?? activeDrawerShells.length > 0);
   const activeDrawerShell =
     activeDrawerShells.find((session) => session.id === drawerSessionIdsByWorkspace[activeWorkspace.id]) ?? activeDrawerShells[0] ?? null;
-  const activePromotedShellId = promotedShellIdsByWorkspace[activeWorkspace.id];
-  // The deck's focus: a shell you started an agent in, while the agent runs; else your pick.
-  const activeFocusSessionId = activePromotedShellId && activeDeckAgents.some((session) => session.id === activePromotedShellId)
-    ? activePromotedShellId
-    : activeSelectedSessionId;
-  // Drawer shells never take the focus, the breadcrumb or Details; an opened draft does.
-  const activeFocusableSessions = activeWorkSessions.filter((session) => session.stage === "staged" || activeDeckAgents.includes(session));
-  const activeSelectedSession =
+  const activeFocusSessionId = focusedPane?.id ?? activeSelectedSessionId;
+  const activeFocusableSessions = activeWorkSessions.filter((session) =>
+    session === focusedPane || session.stage === "staged" || activeDeckAgents.includes(session),
+  );
+  const activeSelectedSession = focusedPane ??
     activeFocusableSessions.find((session) => session.id === activeFocusSessionId) ?? activeDeckAgents[0] ?? null;
+  if (visit) {
+    const previous = resolveVisitReturn(terminalSessions, visit.origin);
+    if (!previous || !visitor || isAsleepOrEnded(visitor)) {
+      setVisit(null);
+      if (previous) {
+        setActiveWorkspaceId(previous.focus.workspaceId);
+        setSelectedSessionIdsByWorkspace({ ...selectedSessionIdsByWorkspace, [previous.focus.workspaceId]: previous.focus.id });
+        setTerminalFocusRequestKey(terminalFocusRequestKey + 1);
+      }
+    }
+  }
+  const visiting = (!!visit || (!!currentLayout && !visibleLayout)) && activeSurface === "work";
   const activeInspectedSession = activeSelectedSession;
+  const lastVisibleTerminal = !split && activeDrawerOpen && lastTerminalId === activeDrawerShell?.id ? activeDrawerShell : undefined;
+  const splitAnchor = splitSource
+    ? terminalSessions.find(session => session.id === splitSource)
+    : [lastVisibleTerminal, activeSelectedSession, activeDrawerShell].find(session => session && isSplitCandidate(session));
+  const canArrange = !visit && activeSurface === "work" && splitAnchor && isSplitCandidate(splitAnchor);
+  const canSplit = canArrange && (split?.length ?? 0) < MAX_PANES;
+  if (splitSource && !canArrange) {
+    setSplitSource(null);
+    setCommandPaletteOpen(false);
+    setCommandQuery("");
+  }
   // Details holds the column the session stack had, so it starts open in a wide window; ⌘I hides it.
   const activeContextDrawerOpen = isDetailsOpen(detailsColumn, activeWorkspace.id);
   // Details describes the deck's focused session. History has its own reader and no side column, and a project with
@@ -334,32 +388,47 @@ export function App() {
   // A page the inspected session's agent wrote takes Details' column while it is open. With no agent, a file opened
   // from the drawer's shell takes the deck's place above the drawer instead.
   const pageSession = activeSurface === "work" ? activeInspectedSession ?? activeDrawerShell : null;
+  const pageKey = pageSession ? panelKey(pageSession) : "";
+  const pageState = pagePanelStates[pageKey];
   const pageView = pageSession
-    ? pagePanelView(pageSession.changedFiles, sessionFolder(pageSession), pagePanelStates[pageSession.id])
+    ? pagePanelView(pageSession.changedFiles, sessionFolder(pageSession), pageState)
     : { tabs: [], active: null };
   const activePage = pageView.active;
   const pageInColumn = activePage !== null && activeInspectedSession !== null;
+  const canCompare = pageInColumn && previewVisible;
+  const comparisonOpen = canCompare && comparison === pageKey;
+  if (comparison && !comparisonOpen) setComparison(null);
+  const comparing = comparisonOpen && !newSessionOpen;
+  const toolsBeside = threeColumns && !comparing;
   // Preview and the files share one place and hide each other without closing; with the files gone Preview shows
   // again. With no session to sit beside, the place is the deck's.
   const previewInFront = activePreviewDockOpen && !(activePage !== null && previewBehindByWorkspace[activeWorkspace.id]);
   const previewInColumn = previewInFront && activeInspectedSession !== null;
   const columnOpen = pageInColumn || previewInColumn;
   // Without room for three columns Tools covers the panel or Preview, which stay as they were until it goes.
-  const toolsOver = !threeColumns && columnOpen && (toolsOverByWorkspace[activeWorkspace.id] ?? false);
-  const detailsVisible = (threeColumns || !columnOpen || toolsOver) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
+  const toolsOver = !toolsBeside && columnOpen && (toolsOverByWorkspace[activeWorkspace.id] ?? false);
+  const detailsVisible = !comparing && (toolsBeside || !columnOpen || toolsOver) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
   const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "files";
   // The tree highlights the tab the panel shows, or showed before Tools took its place.
   const panelFile = activeInspectedSession
-    ? pagePanelView(activeInspectedSession.changedFiles, sessionFolder(activeInspectedSession), { ...pagePanelStates[activeInspectedSession.id], hidden: false }).active
+    ? pagePanelView(activeInspectedSession.changedFiles, sessionFolder(activeInspectedSession), { ...pageState, hidden: false }).active
     : null;
   // An empty deck shows the composer expanded but unfocused, unless Preview or a file fills it; elsewhere it opens only
   // on ⌘N or a click.
   const composerExpanded = workspacesReady && (newSessionOpen
-    || (activeSurface === "work" && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
+    || (activeSurface === "work" && !split && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
+  const planAvailable = runtimeStatus?.openRouterConfigured === true;
+  const deepSeekAvailable = runtimeStatus?.deepSeekConfigured === true;
+  const geminiAvailable = runtimeStatus?.geminiInstalled === true;
+  const cliUnavailable = (newSessionKind === "deepseek" && !deepSeekAvailable) || (newSessionKind === "gemini" && !geminiAvailable);
+  const composerKind = newSessionOpen && planning && planAvailable ? "plan" : cliUnavailable ? "codex" : newSessionKind;
+  const [drafts, setDrafts] = composerKind === "plan"
+    ? [planGoals, setPlanGoals] as const
+    : [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] as const;
   // Asked on every opening: you may have trusted the folder in Claude since.
   useEffect(() => {
     const workspaceApi = getDesktopWorkspaceApi();
-    if (!composerExpanded || (newSessionKind !== "claude" && newSessionKind !== "deepseek") || !workspaceApi?.claudeTrustsProject) return;
+    if (!composerExpanded || composerProjectId === NEW_SCRATCH.id || (composerKind !== "claude" && composerKind !== "deepseek") || !workspaceApi?.claudeTrustsProject) return;
     let current = true;
     void workspaceApi.claudeTrustsProject({ workspaceId: composerProjectId }).then(
       (trusted) => {
@@ -370,7 +439,7 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [composerExpanded, newSessionOpening, newSessionKind, composerProjectId]);
+  }, [composerExpanded, newSessionOpening, composerKind, composerProjectId]);
   // A project closes once nothing runs in it; its asleep and ended sessions stay in History.
   const canCloseActiveWorkspace =
     activeWorkspace.id !== DEFAULT_WORKSPACE_ID && workspaces.length > 1 && activeSessions.every(isAsleepOrEnded);
@@ -383,7 +452,7 @@ export function App() {
     ...terminalSessions
       .filter((session) => isAgentSession(session) && ["working", "needs-you"].includes(sessionState(session, "ready", now).kind))
       .map((session) => session.title),
-    ...(Object.values(newSessionDraftsByWorkspace).some((draft) => draft.trim()) ? ["your New session draft"] : []),
+    ...([...Object.values(newSessionDraftsByWorkspace), ...Object.values(planGoals)].some((draft) => draft.trim()) ? ["your New session draft"] : []),
   ];
   // It stops running commands and the agents that cannot return to their own conversation; the banner names both.
   const restartStops = terminalSessions.filter((session) => isAgentSession(session)
@@ -426,12 +495,6 @@ export function App() {
     attentionItems.filter((item) => projectSessionIds.has(item.sessionId)),
   );
   const reviewQueuePreview = attentionItems.find((item) => item.blocksAgent) ?? null;
-  // Plan with Alfred plans through OpenRouter; without a key it is not offered anywhere.
-  const planAvailable = runtimeStatus?.openRouterConfigured === true;
-  const deepSeekAvailable = runtimeStatus?.deepSeekConfigured === true;
-  const geminiAvailable = runtimeStatus?.geminiInstalled === true;
-  const composerKind = (newSessionKind === "plan" && !planAvailable) || (newSessionKind === "deepseek" && !deepSeekAvailable)
-    || (newSessionKind === "gemini" && !geminiAvailable) ? "codex" : newSessionKind;
   const composerBlockedReason =
     terminalSessions.some((session) => session.workspaceId === newSessionProjectId && session.stage === "staged")
       ? "Resolve the current Alfred plan before asking for another."
@@ -503,6 +566,7 @@ export function App() {
 
   // A shell shows in the drawer, on its tab and with the keyboard; the deck's focus and Preview stay as they are.
   const revealShell = useCallback((workspaceId: string, sessionId: string) => {
+    setLayoutDrawer(true);
     setNeedsYouOpen(false);
     setActiveSurface("work");
     setActiveWorkspaceId(workspaceId);
@@ -511,6 +575,61 @@ export function App() {
     setDrawerFocusRequestKey((key) => key + 1);
   }, []);
 
+  const focusPane = useCallback((session: SessionTile) => {
+    setActiveWorkspaceId(session.workspaceId);
+    setSelectedSessionIdsByWorkspace(current => current[session.workspaceId] === session.id
+      ? current : { ...current, [session.workspaceId]: session.id });
+    setActiveSurface("work");
+    setTerminalFocusRequestKey(key => key + 1);
+  }, []);
+
+  const applyLayout = useCallback((next: PaneLayout) => {
+    const target = terminalSessionsRef.current.find(s => s.id === next.focus);
+    if (!target) return;
+    setVisit(null);
+    setLayout(next);
+    focusPane(target);
+  }, [focusPane]);
+
+  const visitSession = useCallback((target: SessionTile) => {
+    const from = paneFocus ?? lastVisibleTerminal ?? activeSelectedSession ?? activeDrawerShell;
+    if (from && from.id !== target.id && (from.runtimeId || currentLayout)) {
+      const origin = visit?.origin ?? {
+        focusedRuntime: from.runtimeId ?? "",
+        layout: currentLayout,
+        runtimes: new Map(terminalSessionsRef.current
+          .filter(s => currentLayout ? currentLayout.ids.includes(s.id) : s.id === from.id)
+          .map(s => [s.id, s.runtimeId])),
+      };
+      setVisit({ targetId: target.id, origin });
+    } else if (!visit && !currentLayout && startsInDrawer(target)) {
+      revealShell(target.workspaceId, target.id);
+      return;
+    }
+    focusPane(target);
+  }, [paneFocus, lastVisibleTerminal, activeSelectedSession, activeDrawerShell, currentLayout, visit, focusPane, revealShell]);
+
+  const showSession = useCallback((session: SessionTile) => {
+    if (layout && (layout.ids.includes(session.id) || (session.stage === "live" && !isAsleepOrEnded(session)))) {
+      const failed = terminalSessionsRef.current.filter(s => s.runtimeStatus === "error").map(s => s.id);
+      const next = selectPane(layout, session.id, failed);
+      if (next) applyLayout(next);
+      else visitSession(session);
+      return;
+    }
+    setVisit(null);
+    if (startsInDrawer(session) && session.stage === "live" && !isAsleepOrEnded(session)) {
+      setLayoutDrawer(false);
+      applyLayout(singlePane(session.id));
+      return;
+    }
+    setLayout(null);
+    focusPane(session);
+    void getDesktopLayoutApi()?.setWorkspaceViewState({
+      workspaceId: session.workspaceId, viewState: { selectedSessionId: session.id },
+    });
+  }, [applyLayout, focusPane, layout, visitSession]);
+
   const commitAddedSession = useCallback((nextSessions: SessionTile[]) => {
     const addedSession = nextSessions.at(-1);
     if (!addedSession || !workspacesReady) return;
@@ -518,6 +637,20 @@ export function App() {
 
     terminalSessionsRef.current = nextSessions;
     setTerminalSessions(nextSessions);
+    const beside = startBeside.current;
+    startBeside.current = null;
+    if (beside) {
+      const next = addPane(beside, addedSession.id);
+      if (next) {
+        setLayoutDrawer(false);
+        applyLayout(next);
+        return;
+      }
+    }
+    if (layout && (!isShellSession(addedSession) || newSessionOpen)) {
+      showSession(addedSession);
+      return;
+    }
     if (isShellSession(addedSession)) {
       revealShell(addedSession.workspaceId, addedSession.id);
       return;
@@ -533,7 +666,7 @@ export function App() {
       workspaceId: addedSession.workspaceId,
       viewState: { selectedSessionId: addedSession.id },
     });
-  }, [revealShell, workspacesReady]);
+  }, [applyLayout, layout, newSessionOpen, revealShell, showSession, workspacesReady]);
 
   const handleAddAgentSession = useCallback((kind: CodingAgentKind | "deepseek", workspace: Workspace = activeWorkspace, prompt = "", parentSessionId?: string, worktree = false) => {
     if (workspace.rootStatus === "missing") return;
@@ -628,15 +761,10 @@ export function App() {
     const snapshot = createScratchWorkspaceState(workspaces);
     const workspaceApi = getDesktopWorkspaceApi();
 
-    if (workspaceApi) {
-      const persisted = await workspaceApi.setWorkspaceState(snapshot);
-      setWorkspaces(persisted.workspaces);
-      setActiveWorkspaceId(persisted.activeWorkspaceId);
-      return;
-    }
-
-    setWorkspaces(snapshot.workspaces);
-    setActiveWorkspaceId(snapshot.activeWorkspaceId);
+    const persisted = workspaceApi ? await workspaceApi.setWorkspaceState(snapshot) : snapshot;
+    setWorkspaces(persisted.workspaces);
+    setActiveWorkspaceId(persisted.activeWorkspaceId);
+    return persisted.workspaces.find(item => item.id === snapshot.activeWorkspaceId);
   }, [workspaces]);
 
   const handleBindWorkspaceFromFolder = useCallback(async () => {
@@ -709,6 +837,8 @@ export function App() {
     setSelectedSessionIdsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setDetailsColumn((current) => withoutWorkspace(current, activeWorkspace.id));
     setNewSessionDraftsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
+    setPlanGoals((current) => omitWorkspaceRecord(current, activeWorkspace.id));
+    setPointNotes((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setSelectedPreviewUrlsByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setPreviewRefreshKeysByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
     setPreviewDockOpenByWorkspace((current) => omitWorkspaceRecord(current, activeWorkspace.id));
@@ -718,7 +848,7 @@ export function App() {
       activeWorkspaceId: nextActiveWorkspaceId,
       closedWorkspaces: nextClosedWorkspaces,
     });
-  }, [activeSessions.length, activeWorkspace, canCloseActiveWorkspace, closedWorkspaces, workspaces]);
+  }, [activeSessions.length, activeWorkspace, canCloseActiveWorkspace, closedWorkspaces, setDetailsColumn, workspaces]);
 
   const persistActiveWorkspaceViewState = useCallback((patch: WorkspaceViewState = {}) => {
     void getDesktopLayoutApi()?.setWorkspaceViewState({
@@ -744,23 +874,23 @@ export function App() {
   }, []);
 
   // Hiding the panel keeps its tabs and brings Details back; the header's Files button shows it again.
-  const handleHidePagePanel = useCallback((sessionId: string, focusDetails: boolean) => {
-    setPagePanelStates((current) => ({ ...current, [sessionId]: hidePanel(current[sessionId]) }));
+  const handleHidePagePanel = useCallback((key: string, focusDetails: boolean) => {
+    setPagePanelStates((current) => ({ ...current, [key]: hidePanel(current[key]) }));
     contextReturnFocusRef.current = null;
     if (focusDetails) contextFocusRequestKeyRef.current += 1;
     else setTerminalFocusRequestKey((key) => key + 1);
     if (!threeColumns || focusDetails) setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeWorkspace.id, threeColumns]);
+  }, [activeWorkspace.id, setDetailsColumn, threeColumns]);
 
   // A page, an image or PDF a terminal links to, or code from Details opens as a tab beside the terminal.
   const handleOpenTab = useCallback((sessionId: string, tab: PanelTab) => {
     const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
-    setPagePanelStates((current) => ({ ...current, [sessionId]: openTab(current[sessionId], session?.changedFiles, tab) }));
-    if (session) {
-      putPreviewBehind(session.workspaceId, true);
-      coverWithTools(session.workspaceId, false);
-    }
-  }, [coverWithTools, putPreviewBehind]);
+    if (!session) return;
+    const key = panelKey(session);
+    setPagePanelStates((current) => ({ ...current, [key]: openTab(current[key], session.changedFiles, tab) }));
+    if (comparison !== key) putPreviewBehind(session.workspaceId, true);
+    coverWithTools(session.workspaceId, false);
+  }, [comparison, coverWithTools, putPreviewBehind]);
 
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
     handleOpenTab(sessionId, { ...file, view: "file" });
@@ -768,37 +898,63 @@ export function App() {
 
   const handleCloseTab = useCallback((sessionId: string, tab: PanelTab) => {
     const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
-    const folder = session ? sessionFolder(session) : tab.cwd;
-    const next = closeTab(pagePanelStates[sessionId], session?.changedFiles, folder, tab);
-    setPagePanelStates((current) => ({ ...current, [sessionId]: next }));
-    if (next.hidden) handleHidePagePanel(sessionId, false);
+    if (!session) return;
+    const key = panelKey(session);
+    const next = closeTab(pagePanelStates[key], session.changedFiles, sessionFolder(session), tab);
+    setPagePanelStates((current) => ({ ...current, [key]: next }));
+    if (next.hidden) handleHidePagePanel(key, false);
   }, [handleHidePagePanel, pagePanelStates]);
 
   // The header's Files button: shows the tabs in front of Preview, or hides them when they show.
   const handleToggleFiles = useCallback(() => {
     if (!pageSession) return;
     if (activePage && !previewInColumn && !toolsOver) {
-      handleHidePagePanel(pageSession.id, false);
+      handleHidePagePanel(pageKey, false);
       return;
     }
     putPreviewBehind(activeWorkspace.id, true);
     coverWithTools(activeWorkspace.id, false);
-    setPagePanelStates((current) => ({ ...current, [pageSession.id]: showPanel(current[pageSession.id]) }));
-  }, [activePage, activeWorkspace.id, coverWithTools, handleHidePagePanel, pageSession, previewInColumn, putPreviewBehind, toolsOver]);
+    setPagePanelStates((current) => ({ ...current, [pageKey]: showPanel(current[pageKey]) }));
+  }, [activePage, activeWorkspace.id, coverWithTools, handleHidePagePanel, pageKey, pageSession, previewInColumn, putPreviewBehind, toolsOver]);
 
-  const [terminalPasteRequest, setTerminalPasteRequest] = useState<TerminalPasteRequest | null>(null);
-  const handlePastePath = useCallback((sessionId: string, path: string) => {
-    const text = droppedPathsText([path]);
-    if (text) setTerminalPasteRequest((current) => ({ sessionId, text, key: (current?.key ?? 0) + 1 }));
-  }, []);
+  const returnToTerminal = useCallback(() => {
+    if (comparing) {
+      setComparison(null);
+      coverWithTools(activeWorkspace.id, false);
+    }
+    if (activeInspectedSession) setTerminalFocusRequestKey((key) => key + 1);
+    else setDrawerFocusRequestKey((key) => key + 1);
+  }, [activeInspectedSession, activeWorkspace.id, comparing, coverWithTools]);
+
+  const pasteContext = async (target: SessionTile, text: string) => {
+    const input = document.activeElement;
+    const api = getDesktopTerminalApi();
+    setShellActionError(null);
+    const outcome = api && target.runtimeId && text ? await api.pasteContext({
+      id: target.runtimeId,
+      folder: sessionFolder(target),
+      agentKind: target.detectedAgentKind ?? target.agentKind,
+      text,
+    }).catch(() => "unavailable") : "ended";
+    if (outcome !== "pasted") {
+      const reason = outcome === "waiting" ? "The terminal is waiting for an answer."
+        : outcome === "unsafe" ? "The terminal can’t paste this text safely."
+        : "The original terminal is no longer available.";
+      setShellActionError({ message: `${target.title} · ${reason}`, text });
+      return;
+    }
+    if (input === document.activeElement) returnToTerminal();
+  };
 
   const handleToggleDrawer = useCallback(() => {
+    if (visit) return;
     const open = !activeDrawerOpen;
-    setDrawerOpenByWorkspace((current) => ({ ...current, [activeWorkspace.id]: open }));
+    if (visibleLayout) setLayoutDrawer(open);
+    else setDrawerOpenByWorkspace((current) => ({ ...current, [activeWorkspace.id]: open }));
     if (open) setDrawerFocusRequestKey((key) => key + 1);
     // Hiding the drawer that has the keyboard hands it back to the deck.
     else if (document.activeElement?.closest(".terminal-tile.in-drawer, .shell-drawer-head")) setTerminalFocusRequestKey((key) => key + 1);
-  }, [activeDrawerOpen, activeWorkspace.id]);
+  }, [activeDrawerOpen, activeWorkspace.id, visibleLayout, visit]);
 
   const handleSelectDrawerSession = useCallback((sessionId: string) => {
     setDrawerSessionIdsByWorkspace((current) => ({ ...current, [activeWorkspace.id]: sessionId }));
@@ -810,12 +966,21 @@ export function App() {
     void getDesktopLayoutApi()?.setDrawerHeight(height);
   }, []);
 
+  const focusCurrentView = useCallback(() => {
+    if (comparing) document.querySelector<HTMLElement>(".page-panel-tab[aria-selected=true]")?.focus();
+    else setTerminalFocusRequestKey((key) => key + 1);
+  }, [comparing]);
+
+  useLayoutEffect(() => {
+    if (comparing) focusCurrentView();
+  }, [comparing, focusCurrentView]);
+
   const handleToggleContextDrawer = useCallback(() => {
     // Without room for three columns ⌘I lays Tools over the panel or Preview and takes it off again.
-    if (columnOpen && !threeColumns) {
+    if (columnOpen && !toolsBeside) {
       coverWithTools(activeWorkspace.id, !toolsOver);
       if (toolsOver) {
-        setTerminalFocusRequestKey((key) => key + 1);
+        focusCurrentView();
         return;
       }
       contextReturnFocusRef.current = null;
@@ -836,7 +1001,7 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, threeColumns, toolsOver]);
+  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, focusCurrentView, setDetailsColumn, toolsBeside, toolsOver]);
 
   // ⌘P: Tools on Files with its filter taking the keyboard, over the panel or Preview when they share the place.
   // Pressed again from the filter, it hands the place and the keyboard back.
@@ -844,7 +1009,7 @@ export function App() {
     if (!activeInspectedSession) return;
     if (document.activeElement?.closest(".files-filter")) {
       coverWithTools(activeWorkspace.id, false);
-      setTerminalFocusRequestKey((key) => key + 1);
+      focusCurrentView();
       return;
     }
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "files" }));
@@ -852,7 +1017,7 @@ export function App() {
     setNeedsYouOpen(false);
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
     setFilterFocusKey((key) => key + 1);
-  }, [activeInspectedSession, activeWorkspace.id, coverWithTools]);
+  }, [activeInspectedSession, activeWorkspace.id, coverWithTools, focusCurrentView, setDetailsColumn, setToolsTabs]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
@@ -862,7 +1027,7 @@ export function App() {
     setNeedsYouOpen(false);
     contextFocusRequestKeyRef.current += 1;
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeWorkspace.id, coverWithTools]);
+  }, [activeWorkspace.id, coverWithTools, setDetailsColumn, setToolsTabs]);
 
   useEffect(() => {
     const wide = window.matchMedia(THREE_COLUMN_QUERY);
@@ -882,7 +1047,7 @@ export function App() {
     };
     narrowWindow.addEventListener("change", handleChange);
     return () => narrowWindow.removeEventListener("change", handleChange);
-  }, []);
+  }, [setDetailsColumn]);
 
   const handleBeginRenameActiveWorkspace = useCallback(() => {
     setNeedsYouOpen(false);
@@ -1068,26 +1233,11 @@ export function App() {
     persistActiveWorkspaceViewState({ previewDockOpen: true });
   }, [activeWorkspace.id, coverWithTools, handleClosePreviewDock, persistActiveWorkspaceViewState, previewInFront, previewVisible, putPreviewBehind, toolsOver]);
 
-  // Picking an agent ends a typed agent's turn as the focus; picking that shell keeps your pick for when it returns.
-  const takeFocusFromPromotedShell = useCallback((workspaceId: string, sessionId: string): boolean => {
-    if (promotedShellIdsByWorkspace[workspaceId] === sessionId) return false;
-    if (promotedShellIdsByWorkspace[workspaceId] !== undefined) {
-      setPromotedShellIdsByWorkspace((current) => omitWorkspaceRecord(current, workspaceId));
-    }
-    return true;
-  }, [promotedShellIdsByWorkspace]);
-
   const handleSelectSession = useCallback((sessionId: string) => {
-    if (!takeFocusFromPromotedShell(activeWorkspace.id, sessionId)) return;
-    if (selectedSessionIdsByWorkspace[activeWorkspace.id] === sessionId) return;
-
-    const layoutApi = getDesktopLayoutApi();
-    setSelectedSessionIdsByWorkspace((current) => ({ ...current, [activeWorkspace.id]: sessionId }));
-    void layoutApi?.setWorkspaceViewState({
-      workspaceId: activeWorkspace.id,
-      viewState: { selectedSessionId: sessionId },
-    });
-  }, [activeWorkspace.id, selectedSessionIdsByWorkspace, takeFocusFromPromotedShell]);
+    if (activeSelectedSessionId === sessionId || visit) return;
+    setSelectedSessionIdsByWorkspace(current => ({ ...current, [activeWorkspace.id]: sessionId }));
+    void getDesktopLayoutApi()?.setWorkspaceViewState({ workspaceId: activeWorkspace.id, viewState: { selectedSessionId: sessionId } });
+  }, [activeWorkspace.id, activeSelectedSessionId, visit]);
 
   const handleAddManualSession = useCallback((workspace: Workspace = activeWorkspace, parentSessionId?: string) => {
     if (workspace.rootStatus === "missing") return;
@@ -1105,41 +1255,34 @@ export function App() {
     commitAddedSession,
   ]);
 
-  const handlePinSession = useCallback((sessionId: string | null) => {
-    setPinnedSessionIdsByWorkspace((current) => {
-      const { [activeWorkspace.id]: _previous, ...others } = current;
-      return sessionId === null ? others : { ...others, [activeWorkspace.id]: sessionId };
-    });
-  }, [activeWorkspace.id]);
+  const handlePinSession = (target: string) => {
+    if (!splitAnchor || visit) return;
+    const base = visibleLayout ?? singlePane(splitAnchor.id);
+    if (base.ids.includes(target)) {
+      if (base.ids.length > 1) applyLayout(togglePin(base, target));
+    } else {
+      const pair = addPane(base, target);
+      if (!pair) return;
+      setLayoutDrawer(false);
+      applyLayout(togglePin({ ...pair, stacked: base.ids.length === 1, y: base.ids.length === 1 ? .6 : pair.y, focus: base.focus }, target));
+    }
+  };
+
   const handleFocusSession = useCallback((sessionId: string) => {
-    if (isDrawerShell(terminalSessionsRef.current, sessionId)) {
-      revealShell(activeWorkspace.id, sessionId);
-      return;
-    }
-    setActiveSurface("work");
-    if (!takeFocusFromPromotedShell(activeWorkspace.id, sessionId)) return;
-    setSelectedSessionIdsByWorkspace((current) => {
-      if (current[activeWorkspace.id] === sessionId) return current;
-      return {
-        ...current,
-        [activeWorkspace.id]: sessionId,
-      };
-    });
-    if (selectedSessionIdsByWorkspace[activeWorkspace.id] !== sessionId) {
-      void getDesktopLayoutApi()?.setWorkspaceViewState({
-        workspaceId: activeWorkspace.id,
-        viewState: { selectedSessionId: sessionId },
-      });
-    }
-  }, [activeWorkspace.id, revealShell, selectedSessionIdsByWorkspace, takeFocusFromPromotedShell]);
+    const session = terminalSessionsRef.current.find(s => s.id === sessionId);
+    if (session) showSession(session);
+  }, [showSession]);
+
   // The deck links to History for this project and for what Alfred ran here: ended sessions can be
   // resumed too, not only asleep ones.
   const openProjectHistory = useCallback((selectedSessionKey: string | null = null) => {
     setNeedsYouOpen(false);
+    setDayHistory(null);
     setSessionsViewState((current) => ({
       ...current,
       query: "",
       selectedProjectId: activeWorkspace.id,
+      filtersOpen: true,
       source: "managed",
       pageIndex: 0,
       selectedSessionKey,
@@ -1159,6 +1302,12 @@ export function App() {
   const handleOpenRecoveryHistory = useCallback(() => openProjectHistory(), [openProjectHistory]);
 
   const handleFocusSessionByDelta = useCallback((delta: number) => {
+    if (visibleLayout && visibleLayout.ids.length > 1) {
+      const { ids, focus } = visibleLayout;
+      const next = (ids.indexOf(focus) + delta + ids.length) % ids.length;
+      applyLayout({ ...visibleLayout, focus: ids[next]! });
+      return;
+    }
     if (activeDeckAgents.length === 0) return;
     const currentIndex = Math.max(
       0,
@@ -1169,7 +1318,7 @@ export function App() {
     if (nextSession) {
       handleFocusSession(nextSession.id);
     }
-  }, [activeDeckAgents, activeSelectedSession?.id, handleFocusSession]);
+  }, [activeDeckAgents, activeSelectedSession?.id, applyLayout, handleFocusSession, visibleLayout]);
 
   const refreshLiveSessions = useCallback(async () => {
     const terminalApi = getDesktopTerminalApi();
@@ -1184,77 +1333,38 @@ export function App() {
   }, []);
 
   const handleSelectWorkspace = useCallback((workspaceId: string) => {
-    setActiveWorkspaceId(workspaceId);
-    void refreshLiveSessions();
-  }, [refreshLiveSessions]);
-
-  const handleSelectSessionInWorkspace = useCallback((workspaceId: string, sessionId: string) => {
-    const targetExists = terminalSessionsRef.current.some(
-      (session) => session.workspaceId === workspaceId && session.id === sessionId,
-    );
-    if (!targetExists) return;
-    if (isDrawerShell(terminalSessionsRef.current, sessionId)) {
-      revealShell(workspaceId, sessionId);
-      void refreshLiveSessions();
-      return;
-    }
-
-    setActiveSurface("work");
-    setActiveWorkspaceId(workspaceId);
-    if (!takeFocusFromPromotedShell(workspaceId, sessionId)) return;
-    setSelectedSessionIdsByWorkspace((current) =>
-      current[workspaceId] === sessionId ? current : { ...current, [workspaceId]: sessionId },
-    );
-    void getDesktopLayoutApi()?.setWorkspaceViewState({
-      workspaceId,
-      viewState: { selectedSessionId: sessionId },
-    });
-    void refreshLiveSessions();
-  }, [refreshLiveSessions, revealShell, takeFocusFromPromotedShell]);
-
-  const handleFocusSessionInWorkspace = useCallback((workspaceId: string, sessionId: string) => {
-    const targetExists = terminalSessionsRef.current.some((session) => (
-      session.workspaceId === workspaceId && (isWorkSession(session) || session.id === sessionId)
-    ));
-    if (!targetExists) return;
-    if (isDrawerShell(terminalSessionsRef.current, sessionId)) {
-      revealShell(workspaceId, sessionId);
-      void refreshLiveSessions();
-      return;
-    }
-
-    const layoutApi = getDesktopLayoutApi();
-    const viewStateChanged = selectedSessionIdsByWorkspace[workspaceId] !== sessionId;
-
-    setActiveSurface("work");
-    if (activeWorkspaceId !== workspaceId) {
+    const sessions = terminalSessionsRef.current;
+    const available = sessions.filter(s => s.workspaceId === workspaceId && isSplitCandidate(s));
+    const visible = available.find(s => layout?.ids.includes(s.id) && s.id === selectedSessionIdsByWorkspace[workspaceId])
+      ?? available.find(s => layout?.ids.includes(s.id));
+    const target = visible ?? available.find(s => s.id === selectedSessionIdsByWorkspace[workspaceId]) ?? available[0];
+    if (layout && target) showSession(target);
+    else {
+      setVisit(null);
       setActiveWorkspaceId(workspaceId);
     }
-    if (!takeFocusFromPromotedShell(workspaceId, sessionId)) return;
-    setSelectedSessionIdsByWorkspace((current) =>
-      current[workspaceId] === sessionId ? current : { ...current, [workspaceId]: sessionId },
-    );
-    if (viewStateChanged) {
-      void layoutApi?.setWorkspaceViewState({
-        workspaceId,
-        viewState: { selectedSessionId: sessionId },
-      });
-    }
     void refreshLiveSessions();
-  }, [
-    activeWorkspaceId,
-    refreshLiveSessions,
-    revealShell,
-    selectedSessionIdsByWorkspace,
-    takeFocusFromPromotedShell,
-  ]);
+  }, [layout, refreshLiveSessions, selectedSessionIdsByWorkspace, showSession]);
+
+  const handleFocusSessionInWorkspace = useCallback((workspaceId: string, sessionId: string, beside = false) => {
+    const target = terminalSessionsRef.current.find(s => s.id === sessionId && s.workspaceId === workspaceId);
+    if (!target) return;
+    const next = beside && splitAnchor && addPane(visibleLayout ?? singlePane(splitAnchor.id), sessionId);
+    if (next) {
+      setLayoutDrawer(false);
+      applyLayout(next);
+    } else if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    else if (!layout && startsInDrawer(target)) revealShell(workspaceId, sessionId);
+    else showSession(target);
+    void refreshLiveSessions();
+  }, [applyLayout, layout, refreshLiveSessions, revealShell, showSession, splitAnchor, visibleLayout]);
 
   useEffect(() => {
-    for (const [conversationId] of externalResumeReservationsRef.current) {
+    for (const [conversationId, reservation] of externalResumeReservationsRef.current) {
       const actual = terminalSessions.find((session) => session.resumeTarget?.sessionId === conversationId);
       if (!actual) continue;
       externalResumeReservationsRef.current.delete(conversationId);
-      handleFocusSessionInWorkspace(actual.workspaceId, actual.id);
+      handleFocusSessionInWorkspace(actual.workspaceId, actual.id, reservation.beside);
     }
   }, [handleFocusSessionInWorkspace, terminalSessions]);
 
@@ -1384,8 +1494,9 @@ export function App() {
         detail: "Resumed",
       }),
     );
-    if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
-  }, [armedRecoverySessionIds, revealShell]);
+    if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    else if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
+  }, [applyLayout, armedRecoverySessionIds, layout, revealShell]);
 
   const handleRestartSession = useCallback((sessionId: string) => {
     const sessions = terminalSessionsRef.current;
@@ -1412,8 +1523,9 @@ export function App() {
         detail: "Resumed",
       }),
     );
-    if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
-  }, [armedRecoverySessionIds, revealShell]);
+    if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    else if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
+  }, [applyLayout, armedRecoverySessionIds, layout, revealShell]);
 
   const handleRenameSession = useCallback((sessionId: string, title: string, byYou = false) => {
     const normalizedTitle = normalizeSessionTitle(title);
@@ -1444,8 +1556,12 @@ export function App() {
   const handleCloseSelectedSession = useCallback(() => {
     const drawerSessionId = document.activeElement?.closest<HTMLElement>(".terminal-tile.in-drawer")?.dataset.sessionId;
     const sessionId = drawerSessionId ?? activeSelectedSession?.id;
-    if (sessionId) void handleCloseSession(sessionId);
-  }, [activeSelectedSession, handleCloseSession]);
+    if (!drawerSessionId && visibleLayout && activeSelectedSession && isAsleepOrEnded(activeSelectedSession)) {
+      const remaining = retainPanes(visibleLayout, id => id !== activeSelectedSession.id);
+      if (remaining) applyLayout({ ...remaining, maximized: false });
+      else setLayout(null);
+    } else if (sessionId) void handleCloseSession(sessionId);
+  }, [activeSelectedSession, applyLayout, handleCloseSession, visibleLayout]);
 
   const handleRuntimeSessionStarting = useCallback((tileId: string, attempt: TerminalStartAttempt): boolean => {
     const current = startingSessionIdsRef.current.get(tileId);
@@ -1539,14 +1655,6 @@ export function App() {
   const handleRuntimeSessionOutput = useCallback((event: TerminalDataEvent) => {
     const session = terminalSessionsRef.current.find((item) => terminalEventMatchesSession(item, event));
     if (session) {
-      // A shell where you start claude or codex leads the deck while the agent runs; back at its prompt it returns to
-      // the drawer, and the focus to your pick.
-      const agentNow = !isShellSession({ ...session, detectedAgentKind: event.foregroundAgentKind });
-      if (agentNow !== !isShellSession(session)) {
-        setPromotedShellIdsByWorkspace((current) => agentNow
-          ? { ...current, [session.workspaceId]: session.id }
-          : current[session.workspaceId] === session.id ? omitWorkspaceRecord(current, session.workspaceId) : current);
-      }
       const generatedTitle = generatedTitleForDetectedAgent(terminalSessionsRef.current, session, event.foregroundAgentKind);
       if (generatedTitle !== session.title) {
         void getDesktopTerminalApi()?.rename({ clientId: session.id, title: generatedTitle });
@@ -1677,10 +1785,12 @@ export function App() {
   }, [alfredStatus]);
 
   const handleStartNewSession = async (worktree: boolean) => {
-    const workspace = workspaces.find((item) => item.id === composerProjectId);
-    if (!workspace || workspace.rootStatus === "missing") return false;
-    const draft = newSessionDraftsByWorkspace[workspace.id] ?? "";
     const generation = newSessionGenerationRef.current;
+    const workspace = composerProjectId === NEW_SCRATCH.id
+      ? await handleAddWorkspace()
+      : workspaces.find(item => item.id === composerProjectId);
+    if (!workspace || workspace.rootStatus === "missing" || newSessionGenerationRef.current !== generation) return false;
+    const draft = drafts[composerProjectId] ?? "";
     const parentSessionId = newSessionParent?.workspaceId === workspace.id ? newSessionParent.id : undefined;
     if (composerKind === "plan") {
       if (composerBlockedReason) return false;
@@ -1693,7 +1803,9 @@ export function App() {
     } else {
       handleAddAgentSession(composerKind, workspace, draft.trim(), parentSessionId, worktree);
     }
-    setNewSessionDraftsByWorkspace((current) => omitWorkspaceRecord(current, workspace.id));
+    setComparison(null);
+    if (composerKind !== "plan" && composerKind !== prefs.last) update({last: composerKind});
+    if (composerKind !== "terminal") setDrafts(current => omitWorkspaceRecord(current, composerProjectId));
     return true;
   };
 
@@ -1737,7 +1849,7 @@ export function App() {
     sessionIds.forEach(handleApproveTile);
   }, [handleApproveTile]);
 
-  const handleRecoverSession = useCallback((workspaceId: string, sessionId: string) => {
+  const handleRecoverSession = useCallback((workspaceId: string, sessionId: string, beside = false) => {
     const session = terminalSessions.find((item) => item.id === sessionId);
     if (!session) return;
     // A session of a closed project resumes in its project: the one added again for that folder, or the closed one
@@ -1767,7 +1879,7 @@ export function App() {
     } else {
       return;
     }
-    if (shouldFocusAfterRecovery) handleFocusSessionInWorkspace(targetWorkspaceId, sessionId);
+    if (shouldFocusAfterRecovery) handleFocusSessionInWorkspace(targetWorkspaceId, sessionId, beside);
   }, [
     armedRecoverySessionIds,
     closedWorkspaces,
@@ -1788,6 +1900,7 @@ export function App() {
       return;
     }
     setNeedsYouOpen(false);
+    if (nextSurface === "sessions") setDayHistory(null);
     setActiveSurface(nextSurface);
   }, [activeSurface, armedRecoverySessionIds]);
 
@@ -1890,12 +2003,32 @@ export function App() {
     setPendingPlans(pendingPlansRef.current);
   }, [workspaces]);
 
+  function openBeside(id: string) {
+    if (!splitAnchor) return;
+    const sessions = terminalSessionsRef.current;
+    if (!sessions.some(s => s.id === id && isSplitCandidate(s))
+      || !sessions.some(s => s.id === splitAnchor.id && s.runtimeId === splitAnchor.runtimeId && isSplitCandidate(s))) return;
+    const next = addPane(visibleLayout ?? singlePane(splitAnchor.id), id);
+    if (!next) return;
+    closeNewSession();
+    setLayoutDrawer(false);
+    applyLayout(next);
+  }
+
+  function removePane(id: string) {
+    if (!visibleLayout) return;
+    const next = retainPanes(visibleLayout, key => key !== id);
+    if (next) applyLayout({ ...next, maximized: false });
+  }
+
   const handleOpenCommandPalette = useCallback(() => {
+    setSplitSource(null);
     setCommandQuery("");
     setCommandPaletteOpen(true);
   }, []);
 
   const handleCloseCommandPalette = useCallback(() => {
+    setSplitSource(null);
     setCommandPaletteOpen(false);
     setCommandQuery("");
   }, []);
@@ -2031,7 +2164,10 @@ export function App() {
 
   const handleReviewBlockedSession = useCallback((workspaceId: string, sessionId: string) => {
     // Details is where the review happens, so a page panel or Preview open beside that session gives way.
-    setPagePanelStates((current) => ({ ...current, [sessionId]: hidePanel(current[sessionId]) }));
+    const session = terminalSessionsRef.current.find(item => item.id === sessionId);
+    if (!session) return;
+    const key = panelKey(session);
+    setPagePanelStates((current) => ({ ...current, [key]: hidePanel(current[key]) }));
     setToolsTabs((current) => ({ ...current, [workspaceId]: "details" }));
     closePreviewIn(workspaceId);
     contextReturnFocusRef.current = null;
@@ -2047,17 +2183,39 @@ export function App() {
       handleFocusSessionInWorkspace(workspaceId, sessionId);
     }
     setDetailsColumn((current) => withDetailsOpen(current, workspaceId, true));
-  }, [closePreviewIn, handleFocusSessionInWorkspace]);
+  }, [closePreviewIn, handleFocusSessionInWorkspace, setDetailsColumn, setToolsTabs]);
 
-  const handleRunNeedsYouAction = useCallback((item: AttentionProjection) => {
+  function handleRunNeedsYouAction(item: AttentionProjection) {
     setNeedsYouOpen(false);
     if (item.action.kind === "review-edit") {
       handleReviewBlockedSession(item.workspaceId, item.sessionId);
       return;
     }
+    const target = terminalSessions.find(session => session.id === item.sessionId);
+    if (target && isSplitCandidate(target)) {
+      closeNewSession();
+      if (currentLayout?.ids.includes(target.id)) applyLayout({ ...currentLayout, focus: target.id });
+      else visitSession(target);
+      return;
+    }
     handleFocusSessionInWorkspace(item.workspaceId, item.sessionId);
-    setTerminalFocusRequestKey((key) => key + 1);
-  }, [handleFocusSessionInWorkspace, handleReviewBlockedSession]);
+  }
+
+  const returnToWorkspace = useCallback(() => {
+    if (!visit) {
+      if (currentLayout) applyLayout(currentLayout);
+      return;
+    }
+    const previous = resolveVisitReturn(terminalSessionsRef.current, visit.origin);
+    setVisit(null);
+    setNeedsYouOpen(false);
+    if (!previous) return;
+    closeNewSession();
+    const { focus, layout: previousLayout } = previous;
+    if (previousLayout) applyLayout(previousLayout);
+    else if (startsInDrawer(focus)) revealShell(focus.workspaceId, focus.id);
+    else focusPane(focus);
+  }, [visit, currentLayout, closeNewSession, revealShell, applyLayout, focusPane]);
 
   const handleOpenNeedsYou = useCallback(() => {
     flushSync(() => {
@@ -2075,7 +2233,7 @@ export function App() {
     setNeedsYouOpen(false);
   }, []);
 
-  const handleResumeExternalSession = useCallback(async (summary: SessionSummary) => {
+  const handleResumeExternalSession = useCallback(async (summary: SessionSummary, beside: boolean) => {
     const sessionKey = summary.sessionKey;
     if (resumingExternalSessionKeysRef.current.has(sessionKey)) return;
     resumingExternalSessionKeysRef.current.add(sessionKey);
@@ -2097,9 +2255,9 @@ export function App() {
         // An asleep or ended session that holds the conversation resumes it in place, as its own Resume would.
         const { runtimeStatus } = alreadyManaged;
         if (runtimeStatus === "restored" || runtimeStatus === "exited" || runtimeStatus === "error") {
-          handleRecoverSession(alreadyManaged.workspaceId, alreadyManaged.id);
+          handleRecoverSession(alreadyManaged.workspaceId, alreadyManaged.id, beside);
         } else {
-          handleFocusSessionInWorkspace(alreadyManaged.workspaceId, alreadyManaged.id);
+          handleFocusSessionInWorkspace(alreadyManaged.workspaceId, alreadyManaged.id, beside);
         }
         return;
       }
@@ -2131,10 +2289,7 @@ export function App() {
         ],
         lastActivityAt: now,
       };
-      externalResumeReservationsRef.current.set(resolved.sessionId, {
-        tileId: tile.id,
-        workspaceId: targetWorkspace.id,
-      });
+      externalResumeReservationsRef.current.set(resolved.sessionId, { beside });
       setTerminalSessions((sessions) => {
         if (sessions.some((session) => (
           session.resumeTarget?.agentKind === agentKind
@@ -2156,16 +2311,16 @@ export function App() {
     setActiveWorkspaceId(snapshot.activeWorkspaceId);
   }, []);
 
-  const handleSessionsPrimaryAction = useCallback((request: SessionsPrimaryActionRequest) => {
+  const handleSessionsPrimaryAction = useCallback((request: SessionsPrimaryActionRequest, beside = false) => {
     switch (request.action.kind) {
       case "reveal":
-        if (request.target) handleFocusSessionInWorkspace(request.target.workspaceId, request.target.sessionId);
+        if (request.target) handleFocusSessionInWorkspace(request.target.workspaceId, request.target.sessionId, beside);
         return;
       case "recover":
-        if (request.target) handleRecoverSession(request.target.workspaceId, request.target.sessionId);
+        if (request.target) handleRecoverSession(request.target.workspaceId, request.target.sessionId, beside);
         return;
       case "resume-external":
-        void handleResumeExternalSession(request.summary);
+        void handleResumeExternalSession(request.summary, beside);
         return;
       case "add-project":
         void handleAddExternalProject();
@@ -2229,13 +2384,18 @@ export function App() {
     }
   }, [activeSurface]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // On a Mac, Control keys edit text (Control W deletes a word), so only Command takes app shortcuts.
       const primary = navigator.platform.includes("Mac") ? event.metaKey : event.ctrlKey;
-      if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+      const action = primary && !event.shiftKey && !event.altKey && !event.isComposing
+        ? actions.find(id => keys[id] && keys[id] === event.key.toLowerCase()) : undefined;
+      if (action === "drawer") {
         event.preventDefault();
-        if (activeSurface === "work" && !commandPaletteOpen) handleToggleDrawer();
+        if (activeSurface === "work" && !commandPaletteOpen) {
+          setComparison(null);
+          handleToggleDrawer();
+        }
         return;
       }
       if (commandPaletteOpen) {
@@ -2243,19 +2403,14 @@ export function App() {
         const appShortcut =
           primary && (
             /^[1-9]$/.test(event.key) ||
-            key === "i" ||
-            key === "j" ||
-            key === "k" ||
-            key === "t" ||
-            key === "n" ||
-            key === "w" ||
+            action || key === "t" || key === "w" ||
             (event.shiftKey && key === "o") ||
             (event.shiftKey && (event.code === "BracketRight" || event.code === "BracketLeft"))
           );
 
         if (appShortcut) {
           event.preventDefault();
-          if (key === "k") {
+          if (action === "search") {
             if (commandPaletteOpen) {
               handleCloseCommandPalette();
             } else {
@@ -2266,16 +2421,25 @@ export function App() {
         return;
       }
 
-      if (primary && event.key.toLowerCase() === "n") {
+      if (action === "sidebar") {
         event.preventDefault();
-        if (!newSessionOpen) openNewSession();
-        else document.querySelector<HTMLElement>(".new-session-composer :is(textarea, input:checked)")?.focus();
+        setSidebarHidden(hidden => !hidden);
+        return;
+      }
+      if (action === "sessions" || action === "analytics" || action === "settings") {
+        event.preventDefault();
+        handleSelectPrimarySurface(action);
+        return;
+      }
+      if (action === "new") {
+        event.preventDefault();
+        showNewSession();
         return;
       }
 
       if (primary && /^[1-9]$/.test(event.key)) {
         const index = Number.parseInt(event.key, 10) - 1;
-        const workspace = railOrder(workspaces)[index];
+        const workspace = railOrder(workspaces, pinnedProjects)[index];
         if (workspace) {
           event.preventDefault();
           handleSelectWorkspaceFromRail(workspace.id);
@@ -2295,7 +2459,7 @@ export function App() {
         return;
       }
 
-      if (primary && !event.shiftKey && event.key.toLowerCase() === "i") {
+      if (action === "tools") {
         event.preventDefault();
         if (activeSurface === "work" && !workspaceMenuOpen) {
           handleToggleContextDrawer();
@@ -2303,19 +2467,20 @@ export function App() {
         return;
       }
 
-      if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "p") {
+      if (action === "files") {
         event.preventDefault();
         if (activeSurface === "work" && !workspaceMenuOpen) handleFilterFiles();
         return;
       }
 
-      if (primary && !event.shiftKey && event.key.toLowerCase() === "j") {
+      if (action === "visit") {
         event.preventDefault();
-        handleToggleNeedsYou();
+        if (visiting) returnToWorkspace();
+        else handleToggleNeedsYou();
         return;
       }
 
-      if (primary && event.key.toLowerCase() === "k") {
+      if (action === "search") {
         event.preventDefault();
         if (commandPaletteOpen) {
           handleCloseCommandPalette();
@@ -2327,13 +2492,15 @@ export function App() {
 
       if (primary && event.key.toLowerCase() === "t") {
         event.preventDefault();
+        setComparison(null);
         handleAddManualSession();
         return;
       }
 
       if (primary && event.key.toLowerCase() === "w") {
         event.preventDefault();
-        handleCloseSelectedSession();
+        if (comparing) returnToTerminal();
+        else handleCloseSelectedSession();
         return;
       }
 
@@ -2365,9 +2532,10 @@ export function App() {
     activeSelectedSession,
     activeSurface,
     commandPaletteOpen,
+    comparing,
+    returnToTerminal,
     handleAddManualSession,
-    openNewSession,
-    newSessionOpen,
+    showNewSession,
     handleCloseSelectedSession,
     handleCloseCommandPalette,
     handleFocusSessionByDelta,
@@ -2375,9 +2543,14 @@ export function App() {
     handleOpenSessionTerminal,
     handleSelectWorkspaceFromRail,
     handleToggleNeedsYou,
+    visiting,
+    returnToWorkspace,
     handleFilterFiles,
     handleToggleContextDrawer,
     handleToggleDrawer,
+    keys,
+    handleSelectPrimarySurface,
+    pinnedProjects,
     workspaceMenuOpen,
     workspaces,
   ]);
@@ -2414,8 +2587,9 @@ export function App() {
         setRailWidth(clampRailWidth(layoutResult.railWidth));
         setPageWidth(layoutResult.pageWidth === undefined ? null : clampPageWidth(layoutResult.pageWidth));
         setDrawerHeight(clampDrawerHeight(layoutResult.drawerHeight));
+        const savedViews = restoreAtLaunch.current ? Object.entries(layoutResult.viewStateByWorkspace) : [];
         const hydratedSelectedSessionIds = Object.fromEntries(
-          Object.entries(layoutResult.viewStateByWorkspace).flatMap(([workspaceId, viewState]) =>
+          savedViews.flatMap(([workspaceId, viewState]) =>
             viewState.selectedSessionId ? [[workspaceId, viewState.selectedSessionId]] : [],
           ),
         );
@@ -2425,7 +2599,7 @@ export function App() {
         }));
         setPreviewDockOpenByWorkspace(
           Object.fromEntries(
-            Object.entries(layoutResult.viewStateByWorkspace).flatMap(([workspaceId, viewState]) =>
+            savedViews.flatMap(([workspaceId, viewState]) =>
               viewState.previewDockOpen === undefined ? [] : [[workspaceId, viewState.previewDockOpen]],
             ),
           ),
@@ -2473,6 +2647,14 @@ export function App() {
           hydratedSessions.filter((session) => !isAsleepOrEnded(session)),
         ));
         setTerminalSessions(hydratedSessions);
+        const saved = recoverLayout(restoreAtLaunch.current ? layoutResult.paneLayout : null, hydratedSessions.filter(s =>
+          !workspaceStateResult || workspaceStateResult.workspaces.some(w => w.id === s.workspaceId && w.rootStatus !== "missing")));
+        setLayout(saved);
+        const selected = hydratedSessions.find(s => s.id === saved?.focus);
+        if (selected) {
+          setActiveWorkspaceId(selected.workspaceId);
+          setSelectedSessionIdsByWorkspace(state => ({ ...state, [selected.workspaceId]: selected.id }));
+        }
         setPreviewCandidates(previewCandidatesFromSessions(hydratedSessions));
         const hydratedPendingPlans = Object.fromEntries(stagedPlanResult.plans.flatMap((plan) => {
           const pendingPlan = toSquadPlan({ plan, omittedSessionIds: alreadyLaunchedStagedIds });
@@ -2524,11 +2706,11 @@ export function App() {
   }, [activeWorkspaceId, closedWorkspaces, workspaces]);
 
   const workSurfaceHidden = activeSurface !== "work";
-  const focusPageTerminal = pageInColumn
-    ? () => setTerminalFocusRequestKey((key) => key + 1)
-    : () => setDrawerFocusRequestKey((key) => key + 1);
   const pagePanel = activePage && pageSession ? (
     <PagePanel
+      key={pageKey}
+      hidden={previewInColumn && !comparing}
+      onOpenFile={pageInColumn ? handleFilterFiles : undefined}
       agentLabel={tileKindMeta(sessionTileKind(pageSession)).label}
       folder={sessionFolder(pageSession)}
       now={now}
@@ -2539,15 +2721,15 @@ export function App() {
       onSelect={(tab) => handleOpenTab(pageSession.id, tab)}
       onCloseTab={(tab) => {
         handleCloseTab(pageSession.id, tab);
-        if (!pageInColumn) focusPageTerminal();
+        if (!pageInColumn) returnToTerminal();
       }}
-      onPastePath={(path) => handlePastePath(pageSession.id, path)}
-      onFocusTerminal={focusPageTerminal}
-      tools={pageInColumn && !threeColumns ? {
+      onPastePath={(path) => void pasteContext(pageSession, droppedPathsText([path]))}
+      onPasteText={(text) => void pasteContext(pageSession, text)}
+      onFocusTerminal={returnToTerminal}
+      tools={pageInColumn && !toolsBeside ? {
         changes: pageSession.changedFiles?.length ?? 0,
-        shortcut: shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I",
-        onShow: (tab) => {
-          setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: tab }));
+        onShow: () => {
+          setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "changes" }));
           coverWithTools(activeWorkspace.id, true);
           contextFocusRequestKeyRef.current += 1;
           setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
@@ -2555,27 +2737,52 @@ export function App() {
       } : undefined}
     />
   ) : null;
-  const pointSession = activeSelectedSession && activeDeckAgents.includes(activeSelectedSession) ? activeSelectedSession : null;
-  const previewPanel = activePreviewDockOpen ? (
+  const pointSession = activeSelectedSession && !isShellSession(activeSelectedSession) ? activeSelectedSession : null;
+  const previewPanel = activePreviewDockOpen || comparisonOpen ? (
     <WorkspacePreviewPanel
+      key={activeWorkspace.id}
+      pointNote={pointNotes[activeWorkspace.id] ?? null}
+      onPointNoteChange={(note) => setPointNotes(current => note
+        ? { ...current, [activeWorkspace.id]: note }
+        : omitWorkspaceRecord(current, activeWorkspace.id))}
       pointTarget={pointSession?.runtimeId ? {
         sessionId: pointSession.runtimeId,
-        label: tileKindMeta(sessionTileKind(pointSession)).label,
+        label: pointSession.title,
         kind: sessionTileKind(pointSession),
       } : null}
-      onPointSent={() => setTerminalFocusRequestKey((key) => key + 1)}
-      behind={!previewInFront}
+      onPointSent={(sessionId) => {
+        const target = terminalSessionsRef.current.find(session => session.runtimeId === sessionId && isSplitCandidate(session));
+        if (!target) return;
+        setComparison(null);
+        if (target.id === activeSelectedSession?.id) focusPane(target);
+        else showSession(target);
+      }}
+      behind={!previewInFront && !comparing}
       candidates={activePreviewCandidates}
       refreshKey={activePreviewRefreshKey}
       selectedUrl={activeSelectedPreviewUrl}
-      onClose={handleClosePreviewDock}
+      onClose={comparing ? returnToTerminal : handleClosePreviewDock}
       onOpenExternal={handleOpenPreviewExternal}
       onRefresh={handleRefreshPreview}
       onSelectUrl={handleSelectPreviewUrl}
     />
   ) : null;
 
+  const showSidebar = () => setSidebarHidden(false);
+  const needsYouButton = (
+    <button type="button" className="needs-you-trigger" ref={needsYouTriggerRef} aria-expanded={needsYouOpen} aria-haspopup="dialog"
+      aria-label={needsYouCount ? `Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}` : "Needs you"}
+      onClick={handleToggleNeedsYou} title={visiting ? "Needs you" : "Needs you (" + shortcutLabel(keys.visit) + ")"}>
+      <ListFilter size={16} /> Needs you
+      {needsYouCount ? <span className="navigator-count">{needsYouCount}</span> : !visiting && <kbd>{shortcutLabel(keys.visit)}</kbd>}
+    </button>
+  );
+
+  const headerNeedsYou = sidebarHidden && needsYouCount > 0 && needsYouButton;
+  const sidebarControls = sidebarHidden && <><ShowSidebarButton onClick={showSidebar} />{headerNeedsYou}</>;
+
   return (
+    <PreferencesContext value={store}>
     <main
       className="agent-space-shell"
       onFocusCapture={(event) => {
@@ -2584,13 +2791,23 @@ export function App() {
           document.activeElement === event.target
           && event.target.closest("[data-testid='workbench-shell']")
         ) {
+          const terminalId = event.target.closest<HTMLElement>("article.terminal-tile")?.dataset.sessionId;
+          if (terminalId) setLastTerminalId(terminalId);
           workReturnFocusRef.current = event.target;
           workReturnFocusLabelRef.current = event.target.getAttribute("aria-label");
         }
       }}
       onKeyDownCapture={(event) => {
+        const primary = shortcutModifier === "Cmd" ? event.metaKey : event.ctrlKey;
+        if (primary && event.shiftKey && event.key === "Enter" && activeSurface === "work" && visibleLayout
+          && visibleLayout.ids.length > 1 && !newSessionOpen && !needsYouOpen && !commandPaletteOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          applyLayout({ ...visibleLayout, maximized: !visibleLayout.maximized });
+          return;
+        }
         // The composer is not a dialog, so it claims Escape only while it holds the keyboard.
-        if (event.key === "Escape" && activeSurface === "work" && armedRecoverySessionIds.size > 0
+        if (event.key === "Escape" && !visiting && activeSurface === "work" && armedRecoverySessionIds.size > 0
           && !activeAccessibleDismissalOwner(event.currentTarget)
           && !(event.target instanceof Element && event.target.closest(".new-session-composer"))) {
           event.preventDefault();
@@ -2609,18 +2826,39 @@ export function App() {
         {sessionStatusAnnouncement}
       </div>
       <section
+        data-solid={prefs.solid || undefined}
+        data-compact={prefs.compact || undefined}
+        data-sidebar-hidden={sidebarHidden || undefined}
         className={`desktop-frame ${shortcutModifier === "Cmd" ? "mac-frame" : ""}`}
         style={{ "--rail-width": `${railWidth}px`, ...(pageWidth === null ? {} : { "--page-width": `${pageWidth}px` }), "--drawer-height": `${drawerHeight}px` } as CSSProperties}
         aria-label="Alfred Agent Space desktop shell"
       >
         <ProjectNavigator
           activeSessionId={activeFocusSessionId}
+          paneIds={visibleLayout?.ids}
+          onHideSidebar={() => setSidebarHidden(true)}
+          pinnedProjects={pinnedProjects}
+          onToggleProjectPin={id => update({ projects: pinnedProjects.has(id)
+            ? prefs.projects.filter(project => project !== id) : [...prefs.projects, id] })}
+          actions={(
+            <div className="navigator-actions">
+              <button type="button" ref={commandPaletteTriggerRef} aria-label="Open command palette" onClick={handleOpenCommandPalette}>
+                <Search size={16} /> Search &amp; actions <kbd>{shortcutLabel(keys.search)}</kbd>
+              </button>
+              {workspacesReady && (
+                <button type="button" aria-label="New session" aria-expanded={composerExpanded && activeSurface === "work"}
+                  ref={newSessionRestRef} onClick={showNewSession}>
+                  <Pencil size={15} /> New session <kbd>{shortcutLabel(keys.new)}</kbd>
+                </button>
+              )}
+              {!sidebarHidden && needsYouButton}
+            </div>
+          )}
           asleepCount={activeSavedSessionCount}
           activeSurface={activeSurface}
           activeWorkspaceId={activeWorkspace.id}
           attentionCountsByWorkspace={attentionCountsByWorkspace}
           now={now}
-          pinnedSessionId={activePinnedSessionId}
           railResizer={(
             <ColumnResizeHandle
               label="Resize sidebar"
@@ -2669,18 +2907,22 @@ export function App() {
           onOpenAsleep={handleOpenSavedSessions}
           onOpenSettings={() => handleSelectPrimarySurface("settings")}
           onPinSession={handlePinSession}
-          onSelectSessionInWorkspace={handleSelectSessionInWorkspace}
+          onSelectSessionInWorkspace={(_workspaceId, id) => handleFocusSession(id)}
           onSelectSurface={handleSelectPrimarySurface}
           onSelectWorkspace={handleSelectWorkspaceFromRail}
         />
         <div className="mission-bar">
           <WorkbenchHeader
             activeSurface={activeSurface}
-            commandPaletteTriggerRef={commandPaletteTriggerRef}
-            historySelection={historySelection}
-            needsYouCount={needsYouCount}
-            needsYouOpen={needsYouOpen}
-            needsYouTriggerRef={needsYouTriggerRef}
+            onShowSidebar={sidebarHidden ? showSidebar : undefined}
+            onBackToTerminal={comparing ? returnToTerminal : undefined}
+            onCompare={canCompare && !newSessionOpen && !toolsOver ? () => {
+              coverWithTools(activeWorkspace.id, false);
+              setComparison(pageKey);
+            } : undefined}
+            onReturn={visiting ? returnToWorkspace : undefined}
+            needsYouButton={headerNeedsYou}
+            onBrowseFiles={activeInspectedSession && !detailsVisible ? handleFilterFiles : undefined}
             now={now}
             previewAvailable={previewVisible}
             previewOpen={previewInFront && !toolsOver}
@@ -2691,9 +2933,15 @@ export function App() {
             projectLabel={activeWorkspace.label}
             selectedSession={activeSelectedSession}
             sessionMetaRef={setSessionMetaSlot}
-            shortcutModifier={shortcutModifier}
-            onOpenCommandPalette={handleOpenCommandPalette}
-            onToggleNeedsYou={handleToggleNeedsYou}
+            onSplit={canArrange && splitAnchor ? () => {
+              setSplitSource(splitAnchor.id);
+              setCommandQuery("");
+              setCommandPaletteOpen(true);
+            } : undefined}
+            multiple={!!visibleLayout && visibleLayout.ids.length > 1}
+            onSwap={visibleLayout?.ids.length === 2 ? () => applyLayout(swapPanes(visibleLayout, visibleLayout.ids[0]!, visibleLayout.ids[1]!)) : undefined}
+            onRotate={visibleLayout?.ids.length === 2 ? () => applyLayout({ ...visibleLayout, stacked: !visibleLayout.stacked }) : undefined}
+            stacked={visibleLayout?.stacked ?? false}
             onTogglePreview={handleTogglePreviewDock}
           />
         </div>
@@ -2702,8 +2950,16 @@ export function App() {
           <div className="shell-action-alert" role="alert" aria-label="Shell action failed">
             <div>
               <strong>Action unavailable</strong>
-              <span>{shellActionError}</span>
+              <span>{typeof shellActionError === "string" ? shellActionError : shellActionError.message}</span>
             </div>
+            {typeof shellActionError !== "string" && shellActionError.text && (
+              <button type="button" className="copy-context" onClick={() => {
+                void navigator.clipboard.writeText(shellActionError.text).then(
+                  () => setShellActionError(null),
+                  () => setShellActionError("Could not copy to the clipboard."),
+                );
+              }}>Copy</button>
+            )}
             <button
               type="button"
               aria-label="Dismiss action error"
@@ -2783,10 +3039,12 @@ export function App() {
         <div
           className={[
             "workspace-layout",
+            comparing ? "comparing" : "",
+            visibleLayout && visibleLayout.ids.length > 1 && !visibleLayout.stacked && !visibleLayout.maximized ? "pane-columns" : "",
             `surface-${activeSurface}`,
             activePreviewDockOpen ? "preview-visible" : "",
             detailsVisible ? "context-visible" : "",
-            columnOpen && !toolsOver ? "page-visible" : "",
+            columnOpen && (!toolsOver || comparing) ? "page-visible" : "",
           ].filter(Boolean).join(" ")}
           data-testid="workbench-shell"
         >
@@ -2794,10 +3052,13 @@ export function App() {
             <div
               className={`surface-panel desk-surface-panel ${workSurfaceHidden ? "inactive" : "active"}`}
               data-testid="desk-runtime-surface"
-              aria-hidden={workSurfaceHidden ? "true" : undefined}
-              inert={workSurfaceHidden || undefined}
+              aria-hidden={workSurfaceHidden || comparing ? "true" : undefined}
+              inert={workSurfaceHidden || comparing || undefined}
             >
                 <TerminalDesk
+                  split={visibleLayout && split ? { layout: visibleLayout, panes: split, workspaces, update: applyLayout, resize: setLayout, remove: removePane } : null}
+                  dropAnchor={canSplit && splitAnchor ? splitAnchor.id : undefined}
+                  onDropPane={next => { setLayoutDrawer(false); applyLayout(next); }}
                   activeWorkspaceId={activeWorkspace.id}
                   sessionsLoaded={workspacesReady}
                   sessionMetaSlot={sessionMetaSlot}
@@ -2813,14 +3074,10 @@ export function App() {
                   onHideDrawer={handleToggleDrawer}
                   onSelectDrawerSession={handleSelectDrawerSession}
                   filePane={pageInColumn || previewInFront ? null : pagePanel}
-                  pinnedSessionId={activePinnedSessionId}
-                  pinBeside={pinBeside}
-                  onTogglePinBeside={() => setPinBeside((current) => !current)}
                   selectedSessionId={activeFocusSessionId}
                   sessions={terminalSessions}
                   surfaceActive={!workSurfaceHidden}
                   terminalFocusRequestKey={terminalFocusRequestKey}
-                  terminalPasteRequest={terminalPasteRequest}
                   onOpenFile={handleOpenFile}
                   workspaceGitBranch={activeWorkspace.gitBranch}
                   workspaceLabel={activeWorkspace.label}
@@ -2842,7 +3099,6 @@ export function App() {
                   onRuntimeSessionStarting={handleRuntimeSessionStarting}
                   onRuntimeSessionUnavailable={handleRuntimeSessionUnavailable}
                   onRenameSession={handleRenameSession}
-                  onPinSession={handlePinSession}
                   onSelectSession={handleSelectSession}
                   planLine={
                     <PlanLine
@@ -2863,28 +3119,29 @@ export function App() {
                     expanded={composerExpanded}
                     autoFocus={newSessionOpen}
                     restRef={newSessionRestRef}
-                    shortcutLabel={shortcutModifier === "Cmd" ? "⌘N" : "Ctrl N"}
-                    onExpand={() => openNewSession()}
-                    projects={workspaces}
+                    projects={newSessionParent ? workspaces.filter(item => item.id === newSessionParent.workspaceId)
+                      : composerKind === "plan" ? workspaces : [...workspaces, NEW_SCRATCH]}
                     projectId={composerProjectId}
                     kind={composerKind}
-                    planAvailable={planAvailable}
                     deepSeekAvailable={deepSeekAvailable}
                     geminiAvailable={geminiAvailable}
                     parentTitle={newSessionParent?.workspaceId === composerProjectId ? newSessionParent.title : undefined}
-                    draft={newSessionDraftsByWorkspace[composerProjectId] ?? ""}
+                    draft={drafts[composerProjectId] ?? ""}
                     claudeTrusted={claudeTrustByProject[composerProjectId]}
                     initialWorktree={terminalSessions.some((session) => session.workspaceId === composerProjectId && (session.runtimeStatus === "live" || session.runtimeStatus === "starting") && isAgentSession(session))}
                     disabled={commandPaletteOpen}
                     blockedReason={composerBlockedReason}
                     requestError={alfredStatus.kind === "error" ? alfredStatus.error.message : undefined}
                     onProjectChange={(id) => {
-                      if (!newSessionOpen) setNewSessionParentId(null);
+                      if (!newSessionOpen) {
+                        setNewSessionParentId(null);
+                        setPlanning(false);
+                      }
                       setNewSessionProjectId(id);
                       setNewSessionOpen(true);
                     }}
                     onKindChange={setNewSessionKind}
-                    onDraftChange={(draft) => setNewSessionDraftsByWorkspace((current) => ({ ...current, [composerProjectId]: draft }))}
+                    onDraftChange={(draft) => setDrafts((current) => ({ ...current, [composerProjectId]: draft }))}
                     onStart={handleStartNewSession}
                     onClose={closeNewSession}
                   />
@@ -2893,33 +3150,48 @@ export function App() {
             {activeSurface === "sessions" && (
               <div className="surface-panel active">
                 <SessionsSurface
+                  sidebarControls={sidebarControls}
                   armedRecoverySessionIds={armedRecoverySessionIds}
                   externalSessions={externalSessions}
                   externalSessionsError={externalSessionsError}
                   loadingExternalSessions={externalSessionsLoading}
                   now={now}
-                  sessions={terminalSessions}
+                  key={dayHistory?.day ?? "archive"}
+                  sessions={dayHistory ? terminalSessions.filter(s => dayHistory.ids.includes(s.id)) : terminalSessions}
                   sessionsApi={getDesktopSessionsApi()}
-                  state={sessionsViewState}
+                  state={dayHistory ? dayView : sessionsViewState}
+                  dayHistory={dayHistory}
+                  onAllHistory={() => handleSelectPrimarySurface("sessions")}
                   terminalApi={getDesktopTerminalApi()}
                   workspaces={workspaces}
-                  onBackToWork={handleExitToDeck}
+                  onBackToWork={dayHistory && !armedRecoverySessionIds.size ? () => setActiveSurface("analytics") : handleExitToDeck}
                   onDiscardSavedSession={handleCloseSession}
+                  besideIds={!visit && splitAnchor && (visibleLayout?.ids.length ?? 1) < MAX_PANES
+                    ? visibleLayout?.ids ?? [splitAnchor.id] : undefined}
                   onPrimaryAction={handleSessionsPrimaryAction}
-                  onSelectionChange={handleHistorySelectionChange}
                   onRefreshExternalSessions={() => void handleRefreshExternalSessions()}
-                  onStateChange={setSessionsViewState}
+                  onStateChange={dayHistory ? setDayView : setSessionsViewState}
                 />
               </div>
             )}
             {activeSurface === "analytics" && (
               <div className="surface-panel active">
-                <AnalyticsPage api={getDesktopAnalyticsApi()} onLeave={handleExitToDeck} />
+                <AnalyticsPage api={getDesktopAnalyticsApi()} onLeave={handleExitToDeck} projects={workspaces}
+                  sidebarControls={sidebarControls}
+                  view={analyticsView} setView={setAnalyticsView}
+                  onHistory={selection => {
+                    setDayHistory(selection);
+                    setDayView({ ...createInitialSessionsViewState(), source: "managed" });
+                    setActiveSurface("sessions");
+                  }}
+                />
               </div>
             )}
             {activeSurface === "settings" && (
               <div className="surface-panel active">
                 <SettingsPage
+                  gemini={geminiAvailable}
+                  deepSeek={deepSeekAvailable}
                   saveStatus={desktopSaveStatus}
                   settings={privacySettings}
                   onClearSavedTerminalData={handleClearSavedTerminalData}
@@ -2933,6 +3205,7 @@ export function App() {
           </div>
           <ContextColumn
             contextOpen={detailsVisible}
+            onClose={handleToggleContextDrawer}
             dismissalSuspended={
               commandPaletteOpen ||
               workspaceMenuOpen ||
@@ -2953,7 +3226,7 @@ export function App() {
                 path,
                 cwd: sessionFolder(activeInspectedSession),
               }),
-              onPastePath: (path: string) => handlePastePath(activeInspectedSession.id, path),
+              onPastePath: (path: string) => void pasteContext(activeInspectedSession, droppedPathsText([path])),
             } : null}
             timelineProps={{
               session: activeInspectedSession,
@@ -2970,8 +3243,8 @@ export function App() {
             }}
           />
           {columnOpen && (
-            <div className="page-column" hidden={toolsOver || undefined}>
-              <ColumnResizeHandle
+            <div className="page-column" hidden={(toolsOver && !comparing) || undefined}>
+              {!comparing && <ColumnResizeHandle
                 label="Resize page"
                 edge="left"
                 cssVariable="--page-width"
@@ -2982,9 +3255,9 @@ export function App() {
                 room={pageColumnRoom}
                 onChange={handlePageWidthChange}
                 onReset={handlePageWidthReset}
-              />
+              />}
               {activeInspectedSession && previewPanel}
-              {!previewInColumn && pagePanel}
+              {pagePanel}
             </div>
           )}
         </div>
@@ -2992,7 +3265,7 @@ export function App() {
           <NeedsYouPopover
             dismissalSuspended={commandPaletteOpen}
             items={needsYouAttention}
-            shortcutLabel={shortcutModifier === "Cmd" ? "⌘J" : "Ctrl J"}
+            shortcutLabel={visiting ? "Esc" : shortcutLabel(keys.visit)}
             triggerRef={needsYouTriggerRef}
             onClose={handleCloseNeedsYou}
             onRunAction={handleRunNeedsYouAction}
@@ -3000,10 +3273,15 @@ export function App() {
         )}
         {commandPaletteOpen && (
           <CommandPalette
+            split={canArrange && splitAnchor ? {
+              anchor: splitAnchor, picking: splitSource !== null, open: openBeside,
+              arrange: applyLayout,
+              start: () => { openNewSession(); startBeside.current = visibleLayout ?? singlePane(splitAnchor.id); },
+            } : undefined}
+            layout={visibleLayout}
             activeWorkspaceId={activeWorkspace.id}
             allSessions={workSessions}
             now={now}
-            pinnedSessionId={activePinnedSessionId}
             query={commandQuery}
             reviewQueuePreview={reviewQueuePreview}
             selectedSessionId={activeSelectedSession?.id ?? null}
@@ -3041,6 +3319,7 @@ export function App() {
         )}
       </section>
     </main>
+    </PreferencesContext>
   );
 }
 
@@ -3075,11 +3354,6 @@ function createStagedPlanSnapshot({
     prompt,
     sessions: planSessions,
   };
-}
-
-function isDrawerShell(sessions: readonly SessionTile[], sessionId: string): boolean {
-  const session = sessions.find((item) => item.id === sessionId);
-  return session !== undefined && drawerSessions(sessions, session.workspaceId).includes(session);
 }
 
 function removePendingPlanSession(plans: Record<string, SquadPlan>, sessionId: string): Record<string, SquadPlan> {
@@ -3300,7 +3574,7 @@ function resumeAfterUpdateRestart(sessions: SessionTile[], ids: string[]): Sessi
   return ids.reduce((current, id) => {
     const session = current.find((item) => item.id === id);
     // Without its conversation's id it would take the project's latest, which may be another session's.
-    if (!session?.resumeTarget || !canRelaunchRestoredSession(session) || !sessionRelaunchSafety(session).safe) return current;
+    if (!session?.resumeTarget || !session.command || !canRelaunchRestoredSession(session) || !sessionRelaunchSafety(session).safe) return current;
     return appendSessionActivity(relaunchRestoredSession(current, id), id, {
       kind: "lifecycle",
       title: "Resuming session",

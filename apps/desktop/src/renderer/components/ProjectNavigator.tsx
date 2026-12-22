@@ -1,11 +1,13 @@
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { usePreferences } from "../preferences";
+import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, Folder, FolderOpen, FolderPlus, History, LayoutGrid, PanelLeftClose, Pin, PinOff, Settings2 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import type { WorkspaceMissionBrief, WorkspaceRootStatus } from "../../shared/workspace-ipc";
-import { deckAgentSessions, deckFocusSession, isFreeChatScope, isFreeChatSession, isNavigableLiveSession } from "../session-scope";
+import { deckSessions, startsInDrawer,  isFreeChatScope, isFreeChatSession, isNavigableLiveSession } from "../session-scope";
 import type { SessionTile } from "../session-state";
 import { SESSION_STATE_LABELS, sessionState } from "../session-status";
 import { sessionAgeLabel } from "../session-time";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
+import { ChromeMenu } from "./ChromeMenu";
 import { SessionTree } from "./SessionTree";
 import { sessionTileKind } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
@@ -27,6 +29,11 @@ export type ProjectNavigatorSurface = "work" | "sessions" | "analytics" | "setti
 
 export type ProjectNavigatorProps = {
   activeSessionId: string | null;
+  paneIds?: string[] | undefined;
+  actions?: ReactNode;
+  onHideSidebar?: () => void;
+  pinnedProjects?: ReadonlySet<string>;
+  onToggleProjectPin?: (id: string) => void;
   /** Asleep conversations in the active project, as History counts them. */
   asleepCount: number;
   activeSurface: ProjectNavigatorSurface;
@@ -34,7 +41,6 @@ export type ProjectNavigatorProps = {
   attentionCountsByWorkspace: ReadonlyMap<string, number>;
   inert?: boolean;
   now: number;
-  pinnedSessionId: string | null;
   railResizer?: ReactNode;
   sessions: SessionTile[];
   workspaces: ProjectNavigatorWorkspace[];
@@ -50,11 +56,34 @@ export type ProjectNavigatorProps = {
   onSelectWorkspace: (workspaceId: string) => void;
 };
 
-const SURFACES: ReadonlyArray<{ id: ProjectNavigatorSurface; label: string }> = [
-  { id: "work", label: "Deck" },
-  { id: "sessions", label: "History" },
-  { id: "analytics", label: "Analytics" },
-];
+const VIEWS = [
+  { id: "sessions", label: "History", icon: History },
+  { id: "analytics", label: "Analytics", icon: ChartNoAxesColumn },
+] as const;
+
+function ViewSwitcher({ activeSurface, onSelectSurface, onOpenSettings }: Pick<ProjectNavigatorProps, "activeSurface" | "onSelectSurface" | "onOpenSettings">) {
+  const { prefs, update } = usePreferences();
+  const shortcut = VIEWS.find(view => view.id === prefs.pin) ?? VIEWS[0];
+  const items = [
+    ...VIEWS.map(view => ({ id: view.id, label: view.label, run: () => onSelectSurface(view.id) })),
+    ...VIEWS.filter(view => view !== shortcut).map(view => ({
+      id: "pin-" + view.id, label: "Pin " + view.label, run: () => update({ pin: view.id }),
+    })),
+  ];
+  return (
+    <footer className="navigator-footer">
+      <ChromeMenu label="Views" title="Views" items={items}>
+        <LayoutGrid size={15} /> Views <ChevronUp size={11} />
+      </ChromeMenu>
+      <button type="button" aria-current={activeSurface === shortcut.id ? "page" : undefined} onClick={() => onSelectSurface(shortcut.id)}>
+        <shortcut.icon size={15} /> {shortcut.label}
+      </button>
+      <button type="button" aria-label="Settings" title="Settings" aria-current={activeSurface === "settings" ? "page" : undefined} onClick={onOpenSettings}>
+        <Settings2 size={16} />
+      </button>
+    </footer>
+  );
+}
 
 export type ProjectRailState = "needs-you" | "your-turn" | "working" | "running";
 
@@ -92,9 +121,9 @@ function railGroups<T extends ProjectNavigatorWorkspace>(workspaces: readonly T[
 }
 
 /** The rail's top-to-bottom order, which ⌘1–⌘9 follow. */
-export function railOrder<T extends ProjectNavigatorWorkspace>(workspaces: readonly T[]): T[] {
+export function railOrder<T extends ProjectNavigatorWorkspace>(workspaces: readonly T[], pinned?: ReadonlySet<string>): T[] {
   const { projects, sandboxes } = railGroups(workspaces);
-  return [...projects, ...sandboxes];
+  return [...projects.filter(p => pinned?.has(p.id)), ...projects.filter(p => !pinned?.has(p.id)), ...sandboxes];
 }
 
 function RowChevron({ open }: { open: boolean }) {
@@ -104,13 +133,17 @@ function RowChevron({ open }: { open: boolean }) {
 
 export function ProjectNavigator({
   activeSessionId,
+  paneIds,
+  actions,
+  onHideSidebar,
+  pinnedProjects,
+  onToggleProjectPin,
   asleepCount,
   activeSurface,
   activeWorkspaceId,
   attentionCountsByWorkspace,
   inert = false,
   now,
-  pinnedSessionId,
   railResizer,
   sessions,
   workspaces,
@@ -125,16 +158,19 @@ export function ProjectNavigator({
   onSelectSurface,
   onSelectWorkspace,
 }: ProjectNavigatorProps) {
-  const { projects, sandboxes } = railGroups(workspaces);
+  const groups = railGroups(workspaces);
+  const pinned = groups.projects.filter(project => pinnedProjects?.has(project.id));
+  const projects = groups.projects.filter(project => !pinnedProjects?.has(project.id));
+  const { sandboxes } = groups;
+  const [expanded, setExpanded] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   // History is not inside a project, so no project row is current there.
   const onDeck = activeSurface === "work";
-  const activeIsSandbox = onDeck && sandboxes.some((workspace) => workspace.id === activeWorkspaceId);
+  const paneProjects = new Set(sessions.filter(s => paneIds?.includes(s.id)).map(s => s.workspaceId));
+  const activeIsSandbox = onDeck && sandboxes.some(workspace => workspace.id === activeWorkspaceId || paneProjects.has(workspace.id));
   const [sandboxesOpen, setSandboxesOpen] = useState(activeIsSandbox);
   // Parents whose workers are hidden; kept while the window is open, across project switches.
   const [collapsedParentIds, setCollapsedParentIds] = useState<ReadonlySet<string>>(() => new Set());
-  // The tree lists agents; shells sit in the drawer, though a running one still sets the project's state.
-  const activeDeckSessions = deckAgentSessions(sessions, activeWorkspaceId);
-  const focusSessionId = deckFocusSession(activeDeckSessions, activeSessionId)?.id ?? null;
+
   const toggleWorkers = (parentSessionId: string) => setCollapsedParentIds((current) => {
     const next = new Set(current);
     if (!next.delete(parentSessionId)) next.add(parentSessionId);
@@ -150,7 +186,7 @@ export function ProjectNavigator({
     projectRailState(sessions, workspace.id, attentionCountsByWorkspace.get(workspace.id) ?? 0, now),
   ]));
   const sandboxState = highestRailState(sandboxes.map((workspace) => railStates.get(workspace.id) ?? null));
-  const visibleRows = sandboxesOpen ? [...projects, ...sandboxes] : projects;
+  const visibleRows = [...pinned, ...projects, ...(sandboxesOpen ? sandboxes : [])];
 
   useLayoutEffect(() => {
     if (activeIsSandbox) setSandboxesOpen(true);
@@ -162,13 +198,26 @@ export function ProjectNavigator({
     const live = sessions.some((session) => isProjectLiveSession(session, workspace.id));
     const statusId = `project-${workspace.id}-status`;
     const rowIndex = visibleRows.indexOf(workspace);
-    // The active project lists its sessions under its row; the focused session, not the project, carries the fill.
-    const tree = active && (activeDeckSessions.length > 0 || asleepCount > 0);
-    // v5: a project heading its tree names its branch; its sessions below carry their own states.
+    const agents = deckSessions(sessions, workspace.id).filter(s => !startsInDrawer(s) || isNavigableLiveSession(s));
+    const inLayout = onDeck && paneProjects.has(workspace.id);
+    const hasChildren = agents.length > 0 || (active && asleepCount > 0);
+    const tree = hasChildren && (inLayout || (expanded.get(workspace.id) ?? active));
+    const focusSessionId = active ? activeSessionId ?? agents.find(s => !startsInDrawer(s))?.id ?? null : null;
     const branch = tree ? workspace.gitBranch : undefined;
+    const FolderIcon = tree ? FolderOpen : Folder;
+    const isPinned = pinnedProjects?.has(workspace.id);
+    const PinIcon = isPinned ? PinOff : Pin;
     return (
       <section className="project-item" key={workspace.id} role="listitem">
         <div className={`project-row${active ? " is-active" : ""}${tree ? " has-tree" : ""}`}>
+          {hasChildren && inLayout && <RowChevron open />}
+          {hasChildren && !inLayout && (
+            <button type="button" className="project-disclosure" aria-expanded={tree}
+              aria-label={`${tree ? "Collapse" : "Expand"} ${workspace.label}`}
+              onClick={() => setExpanded(current => new Map(current).set(workspace.id, !tree))}>
+              <RowChevron open={tree} />
+            </button>
+          )}
           <button
             type="button"
             className={`project-row-button${live ? "" : " is-calm"}`}
@@ -177,32 +226,44 @@ export function ProjectNavigator({
             aria-label={`${workspace.label} project`}
             data-label={workspace.label}
             data-project-destination={workspace.id}
-            onClick={() => onSelectWorkspace(workspace.id)}
+            onClick={() => {
+              if (expanded.get(workspace.id) === false) setExpanded(current => new Map(current).set(workspace.id, true));
+              onSelectWorkspace(workspace.id);
+            }}
             onKeyDown={(event) => handleProjectKeyDown(event, visibleRows, rowIndex, onSelectWorkspace, projectRefs)}
             ref={(element) => {
               projectRefs.current[workspace.id] = element;
             }}
             title={workspace.label}
           >
-            <RowChevron open={tree} />
+            <FolderIcon aria-hidden="true" size={15} />
             <span className="project-row-label">{workspace.label}</span>
             {tree
               ? branch && <span className="project-row-branch">{branch}</span>
               : state && <SessionStatusGlyph kind={state} label={SESSION_STATE_LABELS[state]} className="project-row-state" size={12} />}
             {state && <span className="visually-hidden" id={statusId}>{SESSION_STATE_LABELS[state]}</span>}
           </button>
-          {active && <div className="project-workspace-actions">{workspaceActions}</div>}
+          <div className="project-workspace-actions">
+            {workspace.rootPath && onToggleProjectPin && (
+              <button type="button" className="project-pin" title={isPinned ? "Unpin project" : "Pin project"}
+                aria-label={`${isPinned ? "Unpin" : "Pin"} ${workspace.label}`} onClick={() => onToggleProjectPin(workspace.id)}>
+                <PinIcon size={13} />
+              </button>
+            )}
+            {active && workspaceActions}
+          </div>
         </div>
         {tree && (
           <SessionTree
-            asleepCount={asleepCount}
+            asleepCount={active ? asleepCount : 0}
+            paneIds={paneIds}
+            projectActive={active}
             collapsedParentIds={collapsedParentIds}
             focusSessionId={focusSessionId}
             now={now}
-            pinnedSessionId={pinnedSessionId}
-            sessions={activeDeckSessions}
+            sessions={agents}
             workspaceLabel={workspace.label}
-            onFocusSession={onFocusSession}
+            onFocusSession={active ? onFocusSession : id => onSelectSessionInWorkspace(workspace.id, id)}
             onNewWorker={onNewWorker}
             onOpenAsleep={onOpenAsleep}
             onPinSession={onPinSession}
@@ -221,28 +282,25 @@ export function ProjectNavigator({
       role="navigation"
       inert={inert || undefined}
     >
-      {/* The native window buttons sit over this strip; it also drags the window. */}
-      <div className="project-navigator-titlebar" aria-hidden="true" />
-      <div className="project-navigator-surfaces">
-        {SURFACES.map((surface) => (
-          <button
-            type="button"
-            key={surface.id}
-            aria-current={activeSurface === surface.id ? "page" : undefined}
-            onClick={() => onSelectSurface(surface.id)}
-          >
-            {surface.label}
+      <div className="project-navigator-titlebar">
+        {!onDeck && <button type="button" className="workspace-back" onClick={() => onSelectSurface("work")} aria-label="Back to workspace">
+          <ArrowLeft size={14} /> Workspace
+        </button>}
+        {onHideSidebar && (
+          <button type="button" title="Hide sidebar" aria-label="Hide sidebar"
+            onMouseDown={event => event.preventDefault()} onClick={onHideSidebar}>
+            <PanelLeftClose size={15} />
           </button>
-        ))}
+        )}
       </div>
-      <header className="project-navigator-header">
-        <strong>Projects</strong>
-        <button type="button" className="project-navigator-add" aria-label="Add project" title="Add project" onClick={onAddWorkspace}>
-          <Plus aria-hidden="true" size={13} />
-        </button>
-      </header>
-
+      {actions}
       <div className="project-navigator-scroll">
+        {pinned.length > 0 && (
+          <>
+            <header className="project-navigator-header"><strong>Pinned</strong></header>
+            <div className="project-list" role="list" aria-label="Pinned projects">{pinned.map(renderRow)}</div>
+          </>
+        )}
         {recentResults.length > 0 && (
           <section className="project-recents" aria-label="Recent agent results">
             <header className="project-recents-header">
@@ -275,6 +333,12 @@ export function ProjectNavigator({
           </section>
         )}
 
+        <header className="project-navigator-header">
+          <strong>Projects</strong>
+          <button type="button" className="project-navigator-add" aria-label="Add project" title="Add project" onClick={onAddWorkspace}>
+            <FolderPlus aria-hidden="true" size={15} />
+          </button>
+        </header>
         <div className="project-list" role="list" aria-label="Projects">
           {projects.map(renderRow)}
           {sandboxes.length > 0 && (
@@ -329,14 +393,7 @@ export function ProjectNavigator({
           </section>
         )}
       </div>
-      <button
-        type="button"
-        className="project-navigator-settings"
-        aria-current={activeSurface === "settings" ? "page" : undefined}
-        onClick={onOpenSettings}
-      >
-        Settings
-      </button>
+      <ViewSwitcher activeSurface={activeSurface} onSelectSurface={onSelectSurface} onOpenSettings={onOpenSettings} />
       {railResizer}
     </aside>
   );

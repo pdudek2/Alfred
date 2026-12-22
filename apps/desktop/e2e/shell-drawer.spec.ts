@@ -11,14 +11,14 @@ type DesktopTerminalWindow = Window & {
   alfredDesktop?: { terminal: { list(): Promise<TerminalListResult> } };
 };
 
-test("keeps a shell's terminal mounted through Command B, tab switches and a typed agent's trip to the deck", async ({ harness }) => {
+test("keeps a shell's terminal mounted through Command B, tab switches and a change of foreground agent", async ({ harness }) => {
   const { page } = harness;
   const grid = page.getByTestId("terminal-grid");
   const shell = page.locator('.terminal-tile[data-session-id="manual-1"]');
   // A project with no agent: the empty deck above the drawer, which holds the first shell.
   await expect(shell).toHaveClass(/in-drawer/);
   await expect(page.getByRole("status", { name: "Empty project" })).toContainText("No agent is running");
-  await expect(treeRow(page, "manual-1")).toHaveCount(0);
+  await expect(treeRow(page, "manual-1").locator(".kind-manual")).toBeVisible();
   const shellHost = await handle(shell.locator(".xterm-host"));
   await expect(shell.locator(".xterm-rows > div").filter({ hasText: /%\s*$/ }).first()).toBeVisible();
 
@@ -52,18 +52,16 @@ test("keeps a shell's terminal mounted through Command B, tab switches and a typ
   await expectSameNode(shellHost, shell.locator(".xterm-host"));
   await expectSameNode(secondHost, second.locator(".xterm-host"));
 
-  // claude typed in the shell takes the deck and the rail tree while it runs, and goes back at the prompt.
   await expect(shell.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   await page.keyboard.type("claude");
   await page.keyboard.press("Enter");
-  await expect(shell).not.toHaveClass(/in-drawer/);
-  await expect(shell).not.toHaveClass(/focus-hidden/);
-  await expect(treeRow(page, "manual-1")).toBeVisible();
-  await expect(second).toHaveClass(/in-drawer/);
+  await expect(treeRow(page, "manual-1").locator(".kind-claude")).toBeVisible();
+  await expect(shell).toHaveClass(/in-drawer/);
+  await expect(second).toHaveClass(/focus-hidden/);
   await expectSameNode(shellHost, shell.locator(".xterm-host"));
   await shell.getByRole("textbox", { name: "Terminal input" }).press("Control+C");
   await expect(shell).toHaveClass(/in-drawer/);
-  await expect(treeRow(page, "manual-1")).toHaveCount(0);
+  await expect(treeRow(page, "manual-1").locator(".kind-manual")).toBeVisible();
   await expect(page.getByRole("status", { name: "Empty project" })).toBeVisible();
   await expectSameNode(shellHost, shell.locator(".xterm-host"));
   await expectSameNode(secondHost, second.locator(".xterm-host"));

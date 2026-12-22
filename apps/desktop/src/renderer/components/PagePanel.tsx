@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, RotateCw, X } from "lucide-react";
+import { usePreferences, shortcutLabel } from "../preferences";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, Plus, RotateCw, Table2, X } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { fileName, filePathOf, tabKey, type PanelTab } from "../page-panel-state";
 import { PAGE_CSP, PDF_PATH } from "../../shared/workspace-ipc";
 import { CodeView } from "./CodeView";
+import { CSV_PATH } from "./csv-table";
+import { CSV_VIEW_START, CsvView } from "./CsvView";
 import { FileView } from "./FileView";
 import "./page-panel.css";
 
@@ -18,13 +21,16 @@ export type PagePanelProps = {
   active: PanelTab;
   changedFiles: TerminalFileChange[] | undefined;
   onSelect: (tab: PanelTab) => void;
+  onOpenFile?: (() => void) | undefined;
+  hidden?: boolean;
   onCloseTab: (tab: PanelTab) => void;
   onFocusTerminal: () => void;
   onPastePath: (path: string) => void;
+  onPasteText: (text: string) => void;
   /** When the session started; code marks the lines changed since. */
   since?: number | undefined;
   /** Where the panel takes Tools' place: buttons that bring Tools back on a tab. */
-  tools?: { changes: number; shortcut: string; onShow: (tab: "files" | "changes") => void } | undefined;
+  tools?: { changes: number; onShow: () => void } | undefined;
 };
 
 // File types named by a coloured letter, as in the tree; pages, images and PDFs get a drawn mark.
@@ -38,6 +44,7 @@ const TYPE_MARKS: Record<string, [string, string]> = {
 /** A file's type as the panel's tabs and Details' Changed files show it. */
 export function TabMark({ tab }: { tab: PanelTab }) {
   if (tab.view === "file") return PDF_PATH.test(tab.path) ? <FileText aria-hidden="true" size={13} /> : <ImageIcon aria-hidden="true" size={13} />;
+  if (tab.view === "code" && CSV_PATH.test(tab.path)) return <Table2 aria-hidden="true" size={13} />;
   const mark = TYPE_MARKS[tab.path.split(".").at(-1)?.toLowerCase() ?? ""];
   if (tab.view === "page" || !mark) return <span className="page-panel-mark" aria-hidden="true">{tab.view === "page" ? "<>" : ""}</span>;
   return <span className="page-panel-mark" aria-hidden="true" style={{ color: mark[1] }}>{mark[0]}</span>;
@@ -47,7 +54,8 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
-export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, onCloseTab, onFocusTerminal, onPastePath, onSelect }: PagePanelProps) {
+export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, hidden, onOpenFile, onCloseTab, onFocusTerminal, onPastePath, onPasteText, onSelect }: PagePanelProps) {
+  const { prefs } = usePreferences();
   const [content, setContent] = useState<PageContent | null>(null);
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
   const page = active.view === "page" ? change(active) ?? null : null;
@@ -70,16 +78,20 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
 
   const shown = page && content?.path === pagePath ? content : null;
   const activeKey = tabKey(active);
+  const selectedTab = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!hidden) selectedTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeKey, hidden]);
   const codeChange = active.view === "code" ? change(active) : undefined;
 
   return (
-    <section className="page-panel" aria-label={`${active.view === "page" ? "Page" : active.view === "code" ? "Code" : "File"} ${fileName(active.path)}`}>
+    <section className="page-panel" hidden={hidden} aria-label={`${active.view === "page" ? "Page" : active.view === "code" ? "Code" : "File"} ${fileName(active.path)}`}>
       <header className="page-panel-top">
         <div className="page-panel-tabs" role="tablist" aria-label="Pages and files">
           {tabs.map((tab) => {
             const selected = tabKey(tab) === activeKey;
             return (
-              <div key={tabKey(tab)} className="page-panel-tab-slot" role="presentation" data-selected={selected}>
+              <div key={tabKey(tab)} ref={selected ? selectedTab : null} className="page-panel-tab-slot" role="presentation" data-selected={selected}>
                 <button
                   type="button"
                   role="tab"
@@ -93,7 +105,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
                   }}
                 >
                   <TabMark tab={tab} />
-                  {fileName(tab.path)}
+                  <span className="page-panel-tab-name">{fileName(tab.path)}</span>
                 </button>
                 {/* The tab closes from the keyboard with Delete; this mark is for the pointer. */}
                 <button
@@ -110,6 +122,11 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
             );
           })}
         </div>
+        {onOpenFile && (
+          <button type="button" className="page-panel-icon" title={"Open file (" + shortcutLabel(prefs.keys.files) + ")"} aria-label="Open file" onClick={onOpenFile}>
+            <Plus aria-hidden="true" size={15} />
+          </button>
+        )}
         {shown?.url != null && <span className="page-panel-age">{updatedLabel(shown.modifiedAt, now)}</span>}
         {active.view === "file" && (
           <button
@@ -135,10 +152,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
         )}
         {tools && (
           <div className="page-panel-tools">
-            <button type="button" onClick={() => tools.onShow("files")}>
-              Files <kbd>{tools.shortcut}</kbd>
-            </button>
-            <button type="button" onClick={() => tools.onShow("changes")}>
+            <button type="button" onClick={tools.onShow}>
               Changes{tools.changes > 0 && <>{" "}<span className="tools-tab-count">{tools.changes}</span></>}
             </button>
           </div>
@@ -147,7 +161,19 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
       {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}
       {active.view === "code" && (
         <div className="page-panel-body">
-          <CodeView file={active} folder={folder} since={since} change={codeChange} onPastePath={onPastePath} />
+          {CSV_PATH.test(active.path) ? (
+            <CsvView
+              key={activeKey}
+              file={active}
+              folder={folder}
+              since={since}
+              change={codeChange}
+              state={active.csv ?? CSV_VIEW_START}
+              onStateChange={(csv) => onSelect({ ...active, csv })}
+              onPastePath={onPastePath}
+              onPasteText={onPasteText}
+            />
+          ) : <CodeView key={activeKey} file={active} folder={folder} since={since} change={codeChange} onPastePath={onPastePath} onPasteText={onPasteText} />}
         </div>
       )}
       {page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}

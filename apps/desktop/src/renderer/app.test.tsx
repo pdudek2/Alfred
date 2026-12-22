@@ -404,6 +404,7 @@ function installDesktopBridge(
       if (!listening) throw new Error(`No terminal tile is listening for ${id}`);
     });
   const terminal: TerminalApi = {
+    pasteContext: vi.fn().mockResolvedValue("pasted"),
     create: createTerminal,
     forget: forgetTerminal,
     kill: killTerminal,
@@ -479,6 +480,7 @@ function installDesktopBridge(
       readFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       readTextFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       listDir: vi.fn().mockResolvedValue({ ok: true, entries: [], truncated: false }),
+      watchFiles: vi.fn(() => () => undefined),
       fileMarks: vi.fn().mockResolvedValue({ ok: true, marks: {} }),
       listFiles: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
       fileBase: vi.fn().mockResolvedValue({ ok: true, text: null }),
@@ -610,6 +612,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  localStorage.removeItem("alfred.ink.preferences.v1");
   terminalConstructorOptions.length = 0;
   terminalDisposeCalls.length = 0;
   terminalFocusSessionIds.length = 0;
@@ -650,7 +653,6 @@ function renderTerminalDeskForSessions(sessions: SessionTile[]) {
     onRuntimeSessionStarting: vi.fn(() => true),
     onRuntimeSessionUnavailable: vi.fn(),
     onRenameSession: vi.fn(),
-    onPinSession: vi.fn(),
     onSelectSession: vi.fn(),
     onApproveTile: vi.fn(),
     onRejectTile: vi.fn(),
@@ -671,15 +673,11 @@ function renderTerminalDeskForSessions(sessions: SessionTile[]) {
       onNewShell={() => {}}
       onHideDrawer={() => {}}
       onSelectDrawerSession={() => {}}
-      pinnedSessionId={null}
       selectedSessionId={selectedSessionId}
       sessions={nextSessions}
       sessionsLoaded
       surfaceActive
       terminalFocusRequestKey={0}
-      pinBeside={false}
-      onTogglePinBeside={() => {}}
-      terminalPasteRequest={null}
       onOpenFile={() => {}}
       workspaceLabel="Alfred"
       workspaceRootPath="/Users/sample/Desktop/Alfred"
@@ -746,13 +744,15 @@ async function openComposer(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openNewPlan(user: ReturnType<typeof userEvent.setup>) {
-  await openComposer(user);
-  await user.click(screen.getByRole("radio", { name: /^Plan with Alfred/ }));
+  await waitFor(() => expect(document.querySelector(".new-session-dock")).not.toBeNull());
+  await user.keyboard("{Meta>}k{/Meta}");
+  await submitCommandPalette(user, "Plan with Alfred");
+  expect(screen.getByLabelText("Goal")).toBeInTheDocument();
   return screen.getByRole("form", { name: "New session" });
 }
 
 // Deck, History and Settings live in the rail; Details is the side column.
-const SURFACE_BUTTONS = { Work: "Deck", History: "History", Details: "Details", Settings: "Settings" } as const;
+const SURFACE_BUTTONS = { Work: "Back to workspace", History: "History", Details: "Details", Settings: "Settings" } as const;
 
 function detailsOpen(): boolean {
   return screen.getByTestId("context-column").classList.contains("open");
@@ -765,6 +765,7 @@ function showDetailsTab(): void {
 }
 
 async function selectSurface(user: ReturnType<typeof userEvent.setup>, label: keyof typeof SURFACE_BUTTONS) {
+  if (label === "Work" && screen.getByTestId("workbench-shell").classList.contains("surface-work")) return;
   if (label === "Details") {
     // Tools starts open in the side column; Command I brings it back after you close it.
     if (!detailsOpen()) await user.keyboard("{Meta>}i{/Meta}");
@@ -791,7 +792,7 @@ function railSessions(projectLabel = "Alfred"): HTMLElement {
 function railRows(projectLabel = "Alfred"): string[] {
   return Array.from(railSessions(projectLabel).children).map((item) => {
     const title = item.querySelector(".session-tree-title")?.textContent ?? "";
-    const state = item.querySelector(".session-tree-state")?.className.match(/ status-([\w-]+)/)?.[1] ?? "";
+    const state = item.querySelector(".session-status-glyph")?.className.match(/ status-([\w-]+)/)?.[1] ?? "";
     return `${title}: ${state}`;
   });
 }
@@ -828,7 +829,8 @@ async function addScratchProject(user: ReturnType<typeof userEvent.setup>) {
 
 async function submitCommandPalette(user: ReturnType<typeof userEvent.setup>, query: string) {
   const search = screen.getByRole("textbox", { name: "Search commands" });
-  await user.type(search, query);
+  await user.click(search);
+  await user.paste(query);
   await pressCommandPaletteEnter(search);
 }
 
@@ -949,6 +951,33 @@ describe("App integration", () => {
     await waitFor(() => expect(screen.getByTestId("drawer-terminal-tile")).toHaveClass("ready"));
     expect(terminalFocusSessionIds).toHaveLength(focusCalls);
     expect(search).toHaveFocus();
+  });
+
+  it("keeps a late shell out of a split and leaves its keyboard with the chosen agent", async () => {
+    const user = userEvent.setup();
+    const bridge = installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), liveSnapshot("codex-2")]);
+    const pending = deferred<Awaited<ReturnType<TerminalApi["create"]>>>();
+    bridge.createTerminal.mockImplementationOnce(() => pending.promise);
+    render(<App />);
+    await screen.findByRole("button", { name: "Split terminal" });
+    await openNewTerminal(user);
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(bridge.createTerminal).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Split terminal" }));
+    const picker = screen.getByRole("dialog", { name: "Open beside" });
+    const target = within(picker).getByRole("option", { name: /codex-2/ });
+    expect(within(picker).queryByRole("option", { name: /zsh/ })).toBeNull();
+    await user.click(target);
+    await screen.findByRole("button", { name: "Swap panes" });
+    const focusCalls = terminalFocusSessionIds.length;
+    await act(async () => {
+      pending.resolve(manualLiveSnapshot("manual-1", "zsh"));
+      await pending.promise;
+    });
+    expect(terminalFocusSessionIds).toHaveLength(focusCalls);
+    expect(document.querySelectorAll("article[data-pane]")).toHaveLength(2);
+    expect(document.querySelector('article[data-session-id="manual-1"]')).toHaveAttribute("inert");
+    expect(bridge.createTerminal).toHaveBeenCalledOnce();
   });
 
   it("releases a rejected pending start after close, and the next terminal takes a new client ID", async () => {
@@ -1126,7 +1155,7 @@ describe("App integration", () => {
     expect(document.querySelector('[data-testid="terminal-tile"][data-session-id="staged-1"]')).toBeNull();
   });
 
-  it("moves a shell running an agent to the deck focus and back to the drawer at its prompt", async () => {
+  it("updates a shell's identity without moving it or changing the active agent", async () => {
     const { emitData, renameTerminal } = installDesktopBridge(undefined, null, [
       liveSnapshot("codex-1", { title: "Reviewer" }),
       manualLiveSnapshot("manual-1", "zsh"),
@@ -1138,7 +1167,7 @@ describe("App integration", () => {
     const breadcrumb = () => screen.getByRole("navigation", { name: "Breadcrumb" });
     await waitFor(() => expect(breadcrumb()).toHaveTextContent("Reviewer"));
     expect(drawerTile("manual-1")).toBe(shellTile);
-    expect(within(railSessions()).queryByText("zsh")).not.toBeInTheDocument();
+    expect(within(railSessions()).getByText("zsh")).toBeInTheDocument();
 
     await emitData({
       id: "runtime-manual-1",
@@ -1148,13 +1177,11 @@ describe("App integration", () => {
       foregroundAgentKind: "claude",
     } as TerminalDataEvent);
 
-    // While claude runs in it, the shell is the deck's focus and a row in the tree; the tile never remounts.
     expect(await screen.findByRole("article", { name: "Claude" })).toBe(shellTile);
-    expect(drawerTile("manual-1")).toBeNull();
+    expect(drawerTile("manual-1")).toBe(shellTile);
     expect(shellTile).not.toHaveAttribute("aria-hidden");
     expect(shellTile.querySelector(".xterm-host")).toBe(host);
-    expect(screen.getByTestId("workbench-header").querySelector(".session-meta-kind")).toHaveTextContent("Claude");
-    expect(breadcrumb()).toHaveTextContent("Claude");
+    expect(breadcrumb()).toHaveTextContent("Reviewer");
     expect(within(railSessions()).getByText("Claude")).toBeInTheDocument();
     expect(renameTerminal).toHaveBeenLastCalledWith({ clientId: "manual-1", title: "Claude" });
 
@@ -1164,7 +1191,7 @@ describe("App integration", () => {
       data: "% ",
       activities: [],
     });
-    // Back at its prompt, it returns to the drawer and the focus to the agent focused before.
+    expect(railSessions().querySelector('[data-session-id="manual-1"] .kind-manual')).toBeInTheDocument();
     await waitFor(() => expect(drawerTile("manual-1")).toBe(shellTile));
     expect(breadcrumb()).toHaveTextContent("Reviewer");
     expect(shellTile.querySelector(".xterm-host")).toBe(host);
@@ -1311,9 +1338,9 @@ describe("App integration", () => {
     expect(screen.queryByRole("form", { name: "New session" })).not.toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "New session" })).toHaveAttribute("aria-expanded", "false");
-    const dispatch = await openNewPlan(user);
+    const dispatch = await openComposer(user);
     expect(dispatch).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /^Plan with Alfred/ })).toHaveFocus();
+    expect(screen.getByLabelText("First prompt")).toHaveFocus();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("form", { name: "New session" })).not.toBeInTheDocument();
@@ -1329,6 +1356,9 @@ describe("App integration", () => {
     await screen.findByRole("article", { name: /(?<!\/)zsh(?! \d)(?! ·)/i });
     await openNewPlan(user);
     await user.type(screen.getByRole("textbox", { name: "Goal" }), "keep this draft");
+    await user.keyboard("{Escape}");
+    await openComposer(user);
+    expect(screen.getByLabelText("First prompt")).toHaveValue("");
     await user.keyboard("{Escape}");
     await selectSurface(user, "History");
     await selectSurface(user, "Work");
@@ -1445,7 +1475,7 @@ describe("App integration", () => {
     expect(screen.getByTestId("desk-runtime-surface")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("lists the active project's agents under its row in the project navigator, not its shells", async () => {
+  it("lists agents and shells together and marks the active terminal", async () => {
     installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), manualLiveSnapshot("manual-1", "zsh")]);
     render(<App />);
 
@@ -1454,7 +1484,7 @@ describe("App integration", () => {
     expect(within(panel).getByText("Projects")).toBeInTheDocument();
     expect(within(panel).getByRole("list", { name: /^projects$/i })).toBeInTheDocument();
     expect(within(railSessions()).getByRole("button", { name: /^Codex · codex-1/ })).toHaveAttribute("aria-current", "true");
-    expect(within(railSessions()).queryByRole("button", { name: /^zsh/ })).not.toBeInTheDocument();
+    expect(within(railSessions()).getByRole("button", { name: /^zsh/ })).not.toHaveAttribute("aria-current");
   });
 
   it("keeps Recovery out of the project signal and Needs you count", async () => {
@@ -1622,7 +1652,7 @@ describe("App integration", () => {
 
     const rail = await screen.findByRole("navigation", { name: "Projects and Free Chats" });
     const project = within(rail).getByRole("button", { name: "Alfred project" });
-    expect(within(rail).getByRole("button", { name: "Deck" })).toHaveAttribute("aria-current", "page");
+    expect(within(rail).getByRole("button", { name: "Open command palette" })).toHaveTextContent("⌘K");
     expect(project).toHaveAttribute("aria-current", "location");
 
     await selectSurface(user, "History");
@@ -1631,6 +1661,11 @@ describe("App integration", () => {
     expect(within(rail).getByRole("button", { name: "History" })).toHaveAttribute("aria-current", "page");
     expect(project).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("region", { name: "History" })).toBeVisible();
+
+    await user.click(within(rail).getByRole("button", { name: "Hide sidebar" }));
+    const historyHeader = screen.getByRole("heading", { name: "History" }).closest("header")!;
+    await user.click(within(historyHeader).getByRole("button", { name: "Show sidebar" }));
+    expect(within(rail).getByRole("button", { name: "History" })).toHaveAttribute("aria-current", "page");
 
     // Picking a project in the rail leaves History for that project's deck.
     await user.click(project);
@@ -1697,12 +1732,13 @@ describe("App integration", () => {
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
 
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Local controls")).not.toBeInTheDocument();
     expect(within(dialog).getByText("Choose what Alfred keeps on this Mac.")).toBeVisible();
     // History reads every local agent session; Settings has no switch for it.
     expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("heading", { name: "Local Data & Privacy" })).toHaveFocus();
+    expect(within(dialog).getByRole("heading", { name: "Local Data & Privacy" })).toBeVisible();
     expect(within(dialog).queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Off" }));
@@ -1733,9 +1769,9 @@ describe("App integration", () => {
     await user.click(screen.getByRole("button", { name: "Settings" }));
 
     const page = screen.getByRole("region", { name: "Settings" });
-    expect(within(page).getByRole("heading", { name: "Local Data & Privacy" })).toHaveFocus();
+    expect(within(page).getByRole("heading", { name: "Settings" })).toHaveFocus();
     await user.tab();
-    expect(within(page).getByRole("button", { name: "Keep recent" })).toHaveFocus();
+    expect(within(page).getByRole("button", { name: "Appearance" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(page).not.toBeInTheDocument();
     expect(screen.getByTestId("desk-runtime-surface")).not.toHaveAttribute("aria-hidden");
@@ -1750,6 +1786,7 @@ describe("App integration", () => {
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
 
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     const clear = within(dialog).getByRole("button", { name: "Clear asleep sessions…" });
     await user.click(clear);
 
@@ -1772,6 +1809,7 @@ describe("App integration", () => {
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
 
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions…" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions" }));
 
@@ -1799,6 +1837,7 @@ describe("App integration", () => {
     await user.click(screen.getByRole("button", { name: "Open command palette" }));
     await user.click(screen.getByRole("option", { name: /^Settings/ }));
     const dialog = screen.getByRole("region", { name: "Settings" });
+    await user.click(within(dialog).getByRole("button", { name: "Privacy" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions…" }));
     await user.click(within(dialog).getByRole("button", { name: "Clear asleep sessions" }));
 
@@ -1920,7 +1959,7 @@ describe("App integration", () => {
     expect(terminalDisposeCalls).toHaveLength(disposeCountBeforeSurfaceSwitch);
   });
 
-  it("opens Details again after reload and never saves or reads the retired drawer field", async () => {
+  it("remembers closed Tools on reload without saving or reading the retired drawer field", async () => {
     const user = userEvent.setup();
     const legacyLayouts = {
       viewStateByWorkspace: { A: { previewDockOpen: false, contextDrawerOpen: false } },
@@ -1940,6 +1979,8 @@ describe("App integration", () => {
     unmount();
     render(<App />);
     await screen.findByRole("article", { name: "Codex · codex-1" });
+    expect(screen.getByTestId("context-column")).toHaveClass("closed");
+    await selectSurface(user, "Details");
     expect(screen.getByTestId("context-column")).toHaveClass("open");
   });
 
@@ -2002,6 +2043,31 @@ describe("App integration", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Project actions" })).not.toBeInTheDocument();
     expect(screen.getByTestId("context-column")).toHaveClass("open");
+  });
+
+  it("restores each worktree’s own tabs and CSV selection when an agent changes worktrees", async () => {
+    const user = userEvent.setup();
+    const bridge = installDesktopBridge(undefined, null, [liveSnapshot("codex-1", { workTree: { root: "/trees/first" } })]);
+    const api = window.alfredDesktop!.workspace!;
+    vi.mocked(api.listFiles).mockResolvedValue({ ok: true, files: ["report.csv"], truncated: false });
+    vi.mocked(api.readTextFile).mockImplementation(async ({ cwd }) => ({ ok: true, text: `root\n${cwd}\n`, modifiedAt: 0 }));
+    render(<App />);
+    await screen.findByRole("article", { name: "Codex · codex-1" });
+    const move = (root: string) => bridge.emitData({ id: "runtime-codex-1", data: "", activities: [], workTree: { root } });
+    const openReport = async () => {
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+      const filter = await screen.findByRole("combobox", { name: "Filter files" });
+      await user.type(filter, "report");
+      await user.click(await screen.findByRole("option", { name: /report.csv/ }));
+      return screen.findByRole("grid", { name: "report.csv" });
+    };
+    await user.click(within(await openReport()).getByText("/trees/first"));
+    await move("/trees/second");
+    expect(screen.queryByRole("tab", { name: /report.csv/ })).toBeNull();
+    expect(await openReport()).toHaveTextContent("/trees/second");
+    expect(screen.queryByRole("button", { name: /Paste row/ })).toBeNull();
+    await move("/trees/first");
+    expect(await screen.findByRole("row", { selected: true })).toHaveTextContent("/trees/first");
   });
 
   it("returns focus to the previous element after opening Details with Command I", async () => {
@@ -2554,7 +2620,7 @@ describe("App integration", () => {
     // The top bar carries the title, the agent and the menu; a running tile is only its terminal.
     expect(visibleTiles[0]?.querySelector("header")).toBeNull();
     expect(visibleTiles[0]?.querySelector(".session-strip")).toBeNull();
-    expect(workbenchHeader.querySelector(".session-meta")).toHaveTextContent(/^Codex/);
+    expect(breadcrumb.querySelector(".session-meta-kind")).toHaveTextContent("Codex");
   });
 
   it("uses the rail tree to change Focus sessions without replacing xterm", async () => {
@@ -2596,27 +2662,15 @@ describe("App integration", () => {
     const pinned = screen.getByRole("article", { name: /^Pinned: Codex · two/ });
     expect(pinned).not.toHaveAttribute("aria-hidden");
     expect(screen.getByRole("article", { name: /^Codex · one/ })).not.toHaveAttribute("aria-hidden");
-    expect(screen.getByTestId("terminal-grid")).toHaveClass("has-pin");
-    // The pinned session keeps its row; only its Pin goes.
-    expect(within(railSessions()).getByRole("button", { name: /^Codex · two/ })).toBeInTheDocument();
+    expect(screen.getByTestId("terminal-grid")).toHaveAttribute("data-stacked", "true");
     expect(pinTwo()).not.toBeInTheDocument();
-    // Pin went with its row's control, so the keyboard lands on the new pin's Unpin.
-    expect(within(pinned).getByRole("button", { name: "Unpin Codex · two" })).toHaveFocus();
-    expect(hostOf("one")).toBe(focusHost);
-    expect(hostOf("two")).toBe(pinnedHost);
-
-    // Typing in the pinned terminal leaves the focus, the breadcrumb and Details on the focused session.
     fireEvent.focusIn(within(pinned).getByTestId("xterm-host"));
-    expect(breadcrumb).toHaveTextContent("Codex · one");
+    expect(breadcrumb).toHaveTextContent("Codex · two");
     showDetailsTab();
-    expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · one");
-
+    expect(screen.getByLabelText("Agent activity")).toHaveTextContent("Codex · two");
     await user.click(within(pinned).getByRole("button", { name: "Unpin Codex · two" }));
-
+    expect(pinned).not.toHaveAttribute("aria-hidden");
     expect(screen.queryByRole("article", { name: /^Pinned:/ })).not.toBeInTheDocument();
-    expect(screen.getByTestId("terminal-grid")).not.toHaveClass("has-pin");
-    expect(pinTwo()).toBeInTheDocument();
-    expect(screen.getByRole("article", { name: /^Codex · one/ })).toHaveFocus();
     expect(hostOf("one")).toBe(focusHost);
     expect(hostOf("two")).toBe(pinnedHost);
     expect(terminalDisposeCalls).toHaveLength(0);
@@ -2626,8 +2680,7 @@ describe("App integration", () => {
     });
     const palette = screen.getByRole("dialog", { name: "Command palette" });
     await user.type(within(palette).getByRole("textbox", { name: "Search commands" }), "pin");
-    expect(within(palette).queryByRole("option", { name: /Pin Codex · one/ })).not.toBeInTheDocument();
-    await user.click(within(palette).getByRole("option", { name: /Pin Codex · two under the focus/ }));
+    await user.click(within(palette).getByRole("option", { name: /Pin Codex · two/ }));
     expect(screen.getByRole("article", { name: /^Pinned: Codex · two/ })).toBeInTheDocument();
   });
 
@@ -3521,7 +3574,7 @@ describe("App integration", () => {
     const xtermHost = await screen.findByTestId("xterm-host");
     await selectSurface(user, "History");
     await user.click(await screen.findByRole("option", { name: /Reveal target/i }));
-    await user.click(screen.getByRole("button", { name: "Reveal in Deck" }));
+    await user.click(screen.getByRole("button", { name: "Open session" }));
 
     expect(screen.getByRole("article", { name: /Reveal target/i })).toBeInTheDocument();
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);
@@ -4103,6 +4156,7 @@ describe("App integration", () => {
     const sessions = await screen.findByRole("region", { name: "History" });
     const search = within(sessions).getByRole("searchbox", { name: "Search sessions" });
     expect(search).toHaveFocus();
+    await user.click(within(sessions).getByRole("button", { name: "Filters" }));
     await user.click(within(sessions).getByRole("tab", { name: "Codex CLI" }));
     await waitFor(() => expect(listExternalSessions).toHaveBeenCalledTimes(2));
     expect(listExternalSessions).toHaveBeenNthCalledWith(1, {
@@ -4570,7 +4624,6 @@ describe("App integration", () => {
       "Gemini",
       "DeepSeek",
       "Terminal",
-      "Plan with Alfred",
     ]);
     expect(composer).not.toContainElement(document.activeElement as HTMLElement);
     expect(within(emptyState).getByRole("button", { name: "Choose folder" })).toBeInTheDocument();
@@ -5828,6 +5881,9 @@ showDetailsTab();
     expect(screen.getByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
     expect(screen.getByText("Launch")).toBeInTheDocument();
     expect(screen.getByText("Review and resume")).toBeInTheDocument();
+    const launches = screen.getAllByRole("option");
+    const claude = screen.getByRole("option", { name: "New Claude session" });
+    expect(launches[launches.indexOf(claude) + 1]).toBe(screen.getByRole("option", { name: "New Gemini session" }));
     await pressCommandPaletteEnter(screen.getByRole("textbox", { name: "Search commands" }));
 
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
@@ -7655,8 +7711,8 @@ showDetailsTab();
       "Claude · claude: needs-you",
       "Codex · one: your-turn",
       "Codex · two: your-turn",
+      "zsh: running",
     ]));
-    // The busy shell shows its state on its drawer tab, not in the tree.
     const shellRunning = () => within(screen.getByRole("tablist", { name: "Shells" })).getByLabelText("status running");
     expect(shellRunning()).toBeInTheDocument();
     // A signal the main process sent after the list was read, which the list then lacks.
@@ -7670,7 +7726,7 @@ showDetailsTab();
     // A start screen is read off the terminal, which the list never carries either.
     terminalLines.splice(0, terminalLines.length, "  Folder access", "  Trust this folder?", "  enter continue · esc quit");
     await bridge.emitData({ id: "runtime-one", clientId: "one", data: "  Folder access", activities: [] });
-    const waiting = ["Codex · one: needs-you", "Claude · claude: needs-you", "Codex · two: needs-you"];
+    const waiting = ["Codex · one: needs-you", "Claude · claude: needs-you", "Codex · two: needs-you", "zsh: running"];
     await waitFor(() => expect(railRows()).toEqual(waiting));
 
     const listed = list.mock.calls.length;
@@ -8550,7 +8606,7 @@ showDetailsTab();
 
     expect(screen.queryByRole("region", { name: "Settings" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "History" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deck" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("workbench-shell")).toHaveClass("surface-work");
   });
 
   it("clears armed recovery state on confirmed Discard so Escape leaves History", async () => {
@@ -8819,8 +8875,7 @@ showDetailsTab();
       }],
       restoredSessions: [],
     });
-    fireEvent.keyDown(window, { key: "1", metaKey: true });
-    await selectSurface(user, "Work");
+    await user.keyboard("{Meta>}1{/Meta}");
     expect(await screen.findByRole("article", { name: /Replacement session/i })).toBeInTheDocument();
 
     await act(async () => pendingForget.resolve(result));
@@ -8914,7 +8969,7 @@ showDetailsTab();
     expect(screen.getByRole("option", { name: /(?<!\/)zsh(?! \d)(?! ·)/i })).toBeInTheDocument();
     const preselected = within(screen.getByRole("listbox", { name: "Session results" }))
       .getByRole("option", { selected: true });
-    expect(within(preselected).getByLabelText("status asleep")).toBeInTheDocument();
+    expect(within(preselected).getByText("Asleep")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Scrollback" })).toHaveTextContent("asleep output");
     await user.click(screen.getByRole("option", { name: /(?<!\/)Codex 9(?! \d)(?! ·)/i }));
     await user.click(screen.getByRole("button", { name: "Resume" }));
@@ -8978,7 +9033,7 @@ showDetailsTab();
     expect(await within(results).findByRole("option", { name: /Saved free chat/ })).toBeInTheDocument();
     expect(within(results).getByRole("option", { name: /Codex · restored visible/ })).toBeInTheDocument();
     expect(
-      within(results).getAllByRole("option").filter((row) => within(row).queryByLabelText("status asleep")),
+      within(results).getAllByRole("option").filter((row) => within(row).queryByText("Asleep")),
     ).toHaveLength(2);
   });
 
@@ -9388,7 +9443,7 @@ showDetailsTab();
     await waitFor(() => {
       expect(resolveStagedPlan).toHaveBeenCalledWith({ sessionIds: ["alfred-1"] });
     });
-    await selectSurface(user, "Work");
+    await user.keyboard("{Escape}");
     await openPlan(user);
     expect(screen.queryByRole("listitem", { name: /Draft Safe task/i })).not.toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Draft Risky task" })).toBeInTheDocument();
@@ -9626,7 +9681,7 @@ showDetailsTab();
 
     await user.click(screen.getByRole("button", { name: "Launch Safe task" }));
 
-    await selectSurface(user, "Work");
+    await user.keyboard("{Escape}");
     await openPlan(user);
     await waitFor(() => {
       expect(screen.getByRole("listitem", { name: /Draft Safe task/i })).toBeInTheDocument();
@@ -9857,7 +9912,10 @@ showDetailsTab();
     await user.click(screen.getByRole("button", { name: "Choose project" }));
     await user.click(screen.getByRole("menuitemradio", { name: "Beta" }));
     await user.click(screen.getByRole("radio", { name: new RegExp(`^${kind}`) }));
-    await user.type(screen.getByLabelText("First prompt"), "--prompt=keep this literal");
+    await user.click(screen.getByLabelText("First prompt"));
+    await user.paste("--prompt=keep this literal");
+    await user.click(screen.getByRole("button", { name: "New session" }));
+    expect(screen.getByLabelText("First prompt")).toHaveValue("--prompt=keep this literal");
     await user.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(createTerminal).toHaveBeenCalledWith(expect.objectContaining({
       agentKind, command, workspaceId: "B", cwd: "/project-b", args: [...model, promptFlag, "--prompt=keep this literal"],
@@ -9904,7 +9962,7 @@ showDetailsTab();
     await act(async () => pending.resolve({ ok: true, plan: { sessions: [{ kind: "codex", title: "Beta draft", command: "codex", args: ["Plan Beta"] }] } }));
     // Beta's deck is empty, so the composer stays in view, done and cleared.
     await waitFor(() => expect(screen.getByRole("form", { name: "New session" })).not.toHaveAttribute("aria-busy", "true"));
-    expect(screen.getByLabelText("Goal")).toHaveValue("");
+    expect(screen.getByLabelText("First prompt")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Beta project" })).toHaveAttribute("aria-current", "location");
     await openPlan(user);
     expect(screen.getByRole("listitem", { name: /Draft Beta draft/ })).toBeInTheDocument();

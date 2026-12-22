@@ -10,6 +10,7 @@ import {
   PREVIEW_FRAME_PREFIX,
   type PreviewFrameState,
   type PreviewLog,
+  type PreviewPasteOutcome,
   type PreviewPick,
 } from "../../shared/preview-ipc";
 import "./workspace-preview.css";
@@ -20,8 +21,23 @@ type PreviewLogs = Record<PreviewLog["kind"], PreviewLog[]>;
 const KEPT_LOGS = 200;
 const NO_LOGS: PreviewLogs = { console: [], network: [] };
 
-/** The deck's focused agent, which a note from Point goes to. */
+/** The deck's focused agent; a note from Point stays with the one focused when its element was picked. */
 export type PreviewPointTarget = { sessionId: string; label: string; kind: TileKind };
+
+/** Why the note was not pasted; `lost` when main no longer has the pick. */
+type NoteProblem = Exclude<PreviewPasteOutcome, "pasted"> | "lost";
+
+function noteProblemText(problem: NoteProblem, label: string): string {
+  switch (problem) {
+    case "ended": return `${label} ended or restarted since you pointed, so nothing was pasted.`;
+    case "moved": return `${label} moved to another folder since you pointed, so nothing was pasted.`;
+    case "waiting": return `${label} may be asking you something, and a paste could answer it. Answer it first, or copy the note.`;
+    case "unsafe": return `${label} would take each pasted line as Enter right now. Copy the note instead.`;
+    case "lost": return "Alfred no longer has this element. Point at it again.";
+  }
+}
+
+export type PreviewPointNote = { pick: PreviewPick; target: PreviewPointTarget; note: string };
 
 export type WorkspacePreviewPanelProps = {
   candidates: PreviewUrlCandidate[];
@@ -32,7 +48,9 @@ export type WorkspacePreviewPanelProps = {
   onRefresh: () => void;
   onSelectUrl: (url: string) => void;
   pointTarget: PreviewPointTarget | null;
-  onPointSent: () => void;
+  pointNote: PreviewPointNote | null;
+  onPointNoteChange: (note: PreviewPointNote | null) => void;
+  onPointSent: (sessionId: string) => void;
   /** Files are in front: the page stays loaded, with its history and console, until Preview comes back. */
   behind?: boolean;
 };
@@ -47,6 +65,8 @@ export function WorkspacePreviewPanel({
   onRefresh,
   onSelectUrl,
   pointTarget,
+  pointNote: pointed,
+  onPointNoteChange,
   onPointSent,
   behind = false,
 }: WorkspacePreviewPanelProps) {
@@ -61,9 +81,10 @@ export function WorkspacePreviewPanel({
   const [draft, setDraft] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
   const [pointing, setPointing] = useState(false);
-  const [pick, setPick] = useState<PreviewPick | null>(null);
-  const [note, setNote] = useState("");
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [restoredPickId] = useState(pointed?.pick.id);
+  const note = pointed?.note ?? "";
+  const [problem, setProblem] = useState<NoteProblem | null>(null);
+  const [copied, setCopied] = useState(false);
   const [logs, setLogs] = useState<PreviewLogs>(NO_LOGS);
 
   const mountUrl = selected && loaded?.base === selected.url ? loaded.url : selected?.url;
@@ -160,30 +181,41 @@ export function WorkspacePreviewPanel({
       api?.cancelPoint();
       return;
     }
-    if (!api || !frame) return;
+    if (!api || !frame || !pointTarget) return;
     const { x, y, width, height } = frame.getBoundingClientRect();
-    setPick(null);
     setPointing(true);
-    void api.point({ name: frameName, box: { x, y, width, height } })
+    void api.point({ name: frameName, sessionId: pointTarget.sessionId, box: { x, y, width, height } })
       .catch(() => null)
-      .then((picked) => {
+      .then((pick) => {
         setPointing(false);
-        if (!picked) return;
-        setPick(picked);
-        setNote("");
-        setSendError(null);
+        if (!pick) return;
+        onPointNoteChange({ pick, target: pointTarget, note });
+        setProblem(null);
+        setCopied(false);
       });
   };
 
-  const sendNote = () => {
-    if (!pick || !pointTarget) return;
-    void getDesktopPreviewApi()?.sendPoint({ pickId: pick.id, note, sessionId: pointTarget.sessionId }).then(
-      () => {
-        setPick(null);
-        onPointSent();
+  const closeNote = () => onPointNoteChange(null);
+
+  const pasteNote = () => {
+    if (!pointed) return;
+    const { pick, target } = pointed;
+    void getDesktopPreviewApi()?.pastePoint({ pickId: pick.id, note, sessionId: target.sessionId }).then(
+      (outcome) => {
+        if (outcome !== "pasted") {
+          setProblem(outcome);
+          return;
+        }
+        closeNote();
+        onPointSent(target.sessionId);
       },
-      () => setSendError(`${pointTarget.label} did not get the note; point at the element again.`),
+      () => setProblem("lost"),
     );
+  };
+
+  const copyNote = () => {
+    if (!pointed) return;
+    void getDesktopPreviewApi()?.copyPoint({ pickId: pointed.pick.id, note }).then(() => setCopied(true), () => setProblem("lost"));
   };
 
   // Escape closes the note first, then stops Point, and only then closes Preview.
@@ -191,8 +223,8 @@ export function WorkspacePreviewPanel({
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
-    if (pick) setPick(null);
-    else if (pointing) getDesktopPreviewApi()?.cancelPoint();
+    if (pointing) getDesktopPreviewApi()?.cancelPoint();
+    else if (pointed) closeNote();
     else onClose();
   };
 
@@ -317,37 +349,43 @@ export function WorkspacePreviewPanel({
             }}
           />
         )}
-        {pick && pointTarget && (
+        {pointed && !pointing && (
           <form
             className="workspace-preview-note"
-            aria-label={`Note to ${pointTarget.label}`}
+            aria-label={`Note to ${pointed.target.label}`}
             onSubmit={(event) => {
               event.preventDefault();
-              sendNote();
+              pasteNote();
             }}
           >
             <p className="workspace-preview-note-to">
-              <TileKindIcon kind={pointTarget.kind} size={13} />
-              <span>To <strong>{pointTarget.label}</strong> · with element and screenshot</span>
+              <TileKindIcon kind={pointed.target.kind} size={13} />
+              <span>To <strong>{pointed.target.label}</strong> · with element and screenshot</span>
             </p>
             <textarea
               aria-label="Note for the agent"
-              autoFocus
-              placeholder={`What should change in ${pick.selector}?`}
+              autoFocus={pointed.pick.id !== restoredPickId}
+              placeholder={`What should change in ${pointed.pick.selector}?`}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => {
+                onPointNoteChange({ ...pointed, note: event.target.value });
+                setCopied(false);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  sendNote();
+                  pasteNote();
                 }
               }}
             />
-            <pre className="workspace-preview-note-lines" aria-label="Sent with the note">{pick.lines}</pre>
-            {sendError && <p className="workspace-preview-note-error" role="alert">{sendError}</p>}
+            <pre className="workspace-preview-note-lines" aria-label="Added to the note">{pointed.pick.lines}</pre>
+            {problem && <p className="workspace-preview-note-error" role="alert">{noteProblemText(problem, pointed.target.label)}</p>}
             <div className="workspace-preview-note-actions">
-              <button type="button" onClick={() => setPick(null)}>Cancel</button>
-              <button type="submit" className="primary">Send ↵</button>
+              <button type="button" onClick={closeNote}>Cancel</button>
+              <button type="button" onClick={copyNote}>{copied ? "Copied" : "Copy"}</button>
+              {problem === "ended" || problem === "moved" || problem === "lost"
+                ? <button type="button" className="primary" disabled={!pointTarget} onClick={togglePoint}>Point again</button>
+                : <button type="submit" className="primary">Paste ↵</button>}
             </div>
           </form>
         )}

@@ -1,25 +1,18 @@
-import { AppWindow, ChevronRight, Search } from "lucide-react";
+import { usePreferences, shortcutLabel } from "../preferences";
+import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, PanelLeft, LayoutGrid, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
-import type { Ref } from "react";
-import type { HistorySelection } from "../history-presentation";
+import type { ReactNode, Ref } from "react";
 import type { SessionTile } from "../session-state";
 import { sessionState } from "../session-status";
-import { AlfredSignalGlyph } from "./AlfredSignalGlyph";
+import { sessionTileKind, tileKindMeta } from "../tile-kind";
+import { TileKindIcon } from "../tile-kind-icon";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
 export type PrimarySurface = "work" | "sessions" | "analytics" | "settings";
 
-const SURFACE_TITLES: Record<PrimarySurface, string> = { work: "Deck", sessions: "History", analytics: "Analytics", settings: "Settings" };
-
 export type WorkbenchHeaderProps = {
   activeSurface: PrimarySurface;
-  commandPaletteTriggerRef?: Ref<HTMLButtonElement>;
-  /** The session open in History's reader; it follows "History" in the breadcrumb. */
-  historySelection?: HistorySelection | null;
-  needsYouCount: number;
-  needsYouOpen: boolean;
-  needsYouTriggerRef?: Ref<HTMLButtonElement>;
   now: number;
   previewAvailable: boolean;
   previewOpen: boolean;
@@ -29,22 +22,33 @@ export type WorkbenchHeaderProps = {
   projectDetail: string;
   projectLabel: string;
   selectedSession: SessionTile | null;
-  /** Where the focused terminal puts who runs it, since when, and its menu. */
+  onCompare?: (() => void) | undefined;
+  onBackToTerminal?: (() => void) | undefined;
+  onReturn?: (() => void) | undefined;
+  needsYouButton?: ReactNode;
   sessionMetaRef?: Ref<HTMLDivElement>;
-  shortcutModifier: "Cmd" | "Ctrl";
-  onOpenCommandPalette: () => void;
-  onToggleNeedsYou: () => void;
   onTogglePreview: () => void;
   onToggleFiles: () => void;
+  onShowSidebar?: (() => void) | undefined;
+  onBrowseFiles?: (() => void) | undefined;
+  onSplit?: (() => void) | undefined;
+  multiple?: boolean;
+  stacked?: boolean;
+  onRotate?: (() => void) | undefined;
+  onSwap?: (() => void) | undefined;
 };
+
+export function ShowSidebarButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
+      onMouseDown={event => event.preventDefault()} onClick={onClick}>
+      <PanelLeftOpen size={16} />
+    </button>
+  );
+}
 
 export function WorkbenchHeader({
   activeSurface,
-  commandPaletteTriggerRef,
-  historySelection = null,
-  needsYouCount,
-  needsYouOpen,
-  needsYouTriggerRef,
   now,
   previewAvailable,
   previewOpen,
@@ -53,47 +57,63 @@ export function WorkbenchHeader({
   projectDetail,
   projectLabel,
   selectedSession,
+  needsYouButton,
+  onReturn,
+  onCompare,
+  onBackToTerminal,
   sessionMetaRef,
-  shortcutModifier,
-  onOpenCommandPalette,
-  onToggleNeedsYou,
   onTogglePreview,
   onToggleFiles,
+  onShowSidebar,
+  onBrowseFiles,
+  onSplit,
+  onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
+  const { prefs } = usePreferences();
+  if (activeSurface === "analytics" || activeSurface === "sessions") return null;
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
+  const kind = session && sessionTileKind(session);
   const state = session ? sessionState(session, "ready", now) : null;
-  const key = (letter: string) => shortcutModifier === "Cmd" ? `⌘${letter}` : `Ctrl ${letter}`;
 
   return (
-    <header className="workbench-header" data-testid="workbench-header">
-      <nav className="workbench-breadcrumb" aria-label="Breadcrumb">
-        {session && state ? (
+    <header className={`workbench-header${multiple && onDeck && !onBackToTerminal ? " has-pair" : ""}`} data-testid="workbench-header">
+      {onShowSidebar && <ShowSidebarButton onClick={onShowSidebar} />}
+      {onBackToTerminal ? (
+        <button type="button" className="visit-back" onClick={onBackToTerminal}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to terminal
+        </button>
+      ) : onReturn && (
+        <button type="button" className="visit-back" onClick={onReturn}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to workspace
+          <kbd aria-hidden="true">{shortcutLabel(prefs.keys.visit)}</kbd>
+        </button>
+      )}
+      {needsYouButton}
+      <nav className={multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+        {session && kind && state ? (
           <>
+            <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
+              <TileKindIcon kind={kind} size={15} />
+              <span className="visually-hidden">{tileKindMeta(kind).label}</span>
+            </span>
             <span className="workbench-breadcrumb-parent" title={projectDetail}>{projectLabel}</span>
             <ChevronRight aria-hidden="true" size={12} />
             <span className="workbench-breadcrumb-current">
-              <SessionStatusGlyph kind={state.kind} label={state.label} size={13} />
               <span className="workbench-session-title">{session.title}</span>
-            </span>
-          </>
-        ) : activeSurface === "sessions" && historySelection ? (
-          <>
-            <span className="workbench-breadcrumb-parent">History</span>
-            <ChevronRight aria-hidden="true" size={12} />
-            <span className="workbench-breadcrumb-current">
-              <SessionStatusGlyph kind={historySelection.status.kind} label={historySelection.status.label} size={13} />
-              <span className="workbench-session-title workbench-history-title">{historySelection.title}</span>
+              <SessionStatusGlyph kind={state.kind} label={state.label} size={13} />
             </span>
           </>
         ) : (
           <span className="workbench-breadcrumb-current" title={onDeck ? projectDetail : undefined}>
-            <span className="workbench-surface-title">{onDeck ? projectLabel : SURFACE_TITLES[activeSurface]}</span>
+            <span className="workbench-surface-title">{onDeck ? projectLabel : "Settings"}</span>
           </span>
         )}
       </nav>
       {onDeck && <div className="workbench-session-meta" ref={sessionMetaRef} />}
-      <div className="workbench-actions">
+      {!onBackToTerminal && <div className="workbench-actions">
         {onDeck && (previewAvailable || openFiles) && (
           <>
             {openFiles && (() => {
@@ -125,36 +145,38 @@ export function WorkbenchHeader({
                 <span>Preview</span>
               </button>
             )}
+            {onCompare && (
+              <button type="button" className="workbench-preview-toggle" onClick={onCompare}
+                title="Compare with Preview" aria-label="Compare with Preview">
+                <PanelLeft aria-hidden="true" size={14} /> Compare
+              </button>
+            )}
             <span className="workbench-divider" aria-hidden="true" />
           </>
         )}
-        {needsYouCount > 0 && (
-          <button
-            ref={needsYouTriggerRef}
-            type="button"
-            className="workbench-needs-you"
-            aria-label={`Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}`}
-            aria-expanded={needsYouOpen}
-            aria-haspopup="dialog"
-            title={`Needs you (${key("J")})`}
-            onClick={onToggleNeedsYou}
-          >
-            <AlfredSignalGlyph />
-            <span>{needsYouCount} {needsYouCount === 1 ? "needs" : "need"} you</span>
+        {onDeck && onBrowseFiles && !openFiles && (
+          <button type="button" aria-label="Browse files" title="Browse files" onClick={onBrowseFiles}>
+            <FolderOpen size={15} /> Files
           </button>
         )}
-        <button
-          ref={commandPaletteTriggerRef}
-          type="button"
-          className="workbench-control"
-          aria-label="Open command palette"
-          title={`Search (${key("K")})`}
-          onClick={onOpenCommandPalette}
-        >
-          <Search aria-hidden="true" size={13} />
-          <kbd>{key("K")}</kbd>
-        </button>
-      </div>
+        {onDeck && onRotate && (
+          <button type="button" className="workbench-preview-toggle" onClick={onRotate}
+            title={stacked ? "Arrange side by side" : "Stack vertically"} aria-label={stacked ? "Arrange side by side" : "Stack vertically"}>
+            {stacked ? <Columns2 size={15} /> : <Rows2 size={15} />}
+          </button>
+        )}
+        {onDeck && onSwap && (
+          <button type="button" className="workbench-preview-toggle" aria-label="Swap panes" title="Swap panes" onClick={onSwap}>
+            <ArrowLeftRight size={15} />
+          </button>
+        )}
+        {onDeck && onSplit && (
+          <button type="button" className="workbench-preview-toggle terminal-split-action" aria-label={multiple ? "Layout" : "Split terminal"}
+            title={multiple ? "Arrange terminals" : "Open a running terminal or start a new one beside this one"} onClick={onSplit}>
+            {multiple ? <LayoutGrid size={14} /> : <Columns2 size={14} />}<span>{multiple ? "Layout" : "Split"}</span>
+          </button>
+        )}
+      </div>}
     </header>
   );
 }

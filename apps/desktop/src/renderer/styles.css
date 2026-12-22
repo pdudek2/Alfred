@@ -6,13 +6,15 @@
   --surface-canvas: #060607;
   --surface-panel: #0E0E10;
   --surface-raised: #151518;
-  --surface-chrome: #0C0C0E;
+  --surface-chrome: #131315;
+  --surface-active-pane: #2A2A2E;
   --surface-control: #151518;
   --surface-control-hover: #1C1C20;
 
   --text-primary: #F0F0F2;
   --text-secondary: #CACACF;
   --text-muted: #96969E;
+  --icon-muted: #ACACB3;
   --text-faint: #8A8A93;
 
   --border: rgba(255, 255, 255, 0.05);
@@ -169,6 +171,10 @@ button {
   grid-template-rows: 52px auto minmax(0, 1fr);
 }
 
+.desktop-frame:has(> .mission-bar:empty) {
+  grid-template-rows: 0 auto minmax(0, 1fr);
+}
+
 .mission-bar {
   grid-column: 2;
   grid-row: 1;
@@ -202,6 +208,7 @@ button {
   border: 1px solid var(--border-strong);
   border-radius: 7px;
   padding: 10px 10px 10px 12px;
+  font: 12px/1.3 var(--sans);
   background: var(--surface-panel);
   color: var(--text-primary);
   display: flex;
@@ -222,7 +229,6 @@ button {
 
 .shell-action-alert span {
   color: var(--text-muted);
-  font: 12px/1.3 var(--sans);
 }
 
 .shell-action-alert button {
@@ -237,6 +243,11 @@ button {
   display: inline-grid;
   place-items: center;
   cursor: pointer;
+}
+
+.shell-action-alert .copy-context {
+  width: auto;
+  padding-inline: 10px;
 }
 
 .shell-action-alert button:hover,
@@ -565,6 +576,55 @@ button {
   border-left: 1px solid var(--border);
 }
 
+.workspace-layout.surface-work.pane-columns {
+  container: pane-space / inline-size;
+}
+
+@container pane-space (width < 1045px) {
+  .pane-columns > .orchestrator-surface { grid-column: 1 / -1; }
+  .pane-columns.context-visible > .orchestrator-surface { margin-right: -16px; }
+  .pane-columns [data-pane].selected { anchor-name: --focused-terminal; }
+  .pane-columns:not(.comparing) > :is(.context-column, .page-column) {
+    position-anchor: --focused-terminal;
+    width: calc(100% - anchor-size(width, 50%) - 1px);
+    grid-column: auto;
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 5;
+    background: var(--surface-canvas);
+    border-left: 1px solid var(--border);
+  }
+  .pane-columns:not(.comparing):has(:is([data-pane="right"], [data-pane="fourth"], [data-count="3"] > [data-pane="third"]).selected) > :is(.context-column, .page-column) {
+    inset: 0 auto 0 0;
+    border-right: 1px solid var(--border);
+    border-left: none;
+  }
+  .pane-columns:not(.comparing) > .context-column { padding: 8px 12px 0; }
+  .pane-columns:not(.comparing) > .page-column > [role="separator"] { display: none; }
+}
+
+.workspace-layout.surface-work.comparing > .page-column {
+  grid-column: auto;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  z-index: 6;
+  background: var(--surface-canvas);
+}
+
+.workspace-layout.surface-work.comparing > .context-column.open {
+  grid-column: auto;
+  position: absolute;
+  inset: 0 0 0 auto;
+  padding: 8px 12px;
+  width: min(400px, 50%);
+  z-index: 7;
+  background: var(--surface-canvas);
+  border-left: 1px solid var(--border);
+}
+
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */
 .project-navigator {
   grid-column: 1;
@@ -580,62 +640,115 @@ button {
   user-select: none;
 }
 
+.desktop-frame[data-sidebar-hidden] {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.desktop-frame[data-sidebar-hidden] .project-navigator { display: none; }
+.mac-frame[data-sidebar-hidden] .workbench-header { padding-left: 98px; }
+
 .project-navigator-titlebar {
   flex: 0 0 52px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   -webkit-app-region: drag;
 }
 
-/* Only macOS draws its window buttons inside the rail; elsewhere the strip is just top padding. */
-.desktop-frame:not(.mac-frame) .project-navigator-titlebar {
-  flex-basis: 10px;
-}
-
-.project-navigator-surfaces {
-  flex: none;
-  display: flex;
-  flex-direction: column;
+.navigator-actions,
+.navigator-footer .chrome-menu-popover {
+  display: grid;
   gap: 1px;
-  padding: 0 8px 10px;
 }
 
-.project-navigator-surfaces button,
-.project-navigator-settings {
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  padding: 0 10px;
-  background: transparent;
-  color: var(--text-muted);
+.navigator-actions { padding: 0 10px 6px; }
+
+.navigator-footer {
   display: flex;
+  flex: none;
   align-items: center;
-  font: 400 13px/18px var(--sans);
-  text-align: left;
-  cursor: pointer;
+  gap: 4px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
 }
 
-.project-navigator-surfaces button:hover,
-.project-navigator-settings:hover {
+.navigator-footer > button:last-child { margin-left: auto; }
+
+.show-sidebar,
+.visit-back,
+header .needs-you-trigger,
+.project-navigator-titlebar button,
+.navigator-actions button,
+.navigator-footer > button,
+.navigator-footer .chrome-menu-trigger,
+.navigator-footer .chrome-menu-popover button {
+  min-width: 0;
+  width: auto;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 400 13px/18px var(--sans);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.project-navigator-titlebar button,
+.show-sidebar { color: var(--text-muted); padding: 0 7px; }
+.project-navigator-titlebar .workspace-back { font-size: 12px; }
+.navigator-actions button { gap: 11px; height: 33px; font-size: 13.5px; }
+:is(.navigator-actions, .navigator-footer) svg { color: var(--icon-muted); stroke-width: 1.65; }
+.navigator-actions kbd { margin-left: auto; color: var(--text-faint); font: 400 12px/16px var(--sans); }
+.navigator-count { margin-left: auto; color: var(--signal); font-variant-numeric: tabular-nums; }
+.visit-back {
+  flex: none;
   background: var(--surface-control-hover);
   color: var(--text-primary);
 }
+.visit-back kbd { color: var(--text-muted); font: inherit; }
+.visit-back:hover { background: var(--border-strong); }
+.workbench-header:has(.visit-back) .workbench-breadcrumb-parent {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+header .needs-you-trigger { flex: none; }
 
-.project-navigator-surfaces button[aria-current="page"],
-.project-navigator-settings[aria-current="page"] {
-  background: var(--surface-control);
+.show-sidebar:hover,
+header .needs-you-trigger:is(:hover, [aria-expanded="true"]),
+:is(.project-navigator-titlebar, .navigator-actions, .navigator-footer) button:is(:hover, [aria-current="page"], [aria-expanded="true"]) {
+  background: var(--border-strong);
   color: var(--text-primary);
-  font-weight: 500;
 }
 
-.project-navigator-surfaces button:focus-visible,
-.project-navigator-settings:focus-visible {
+:is(.project-navigator-titlebar, .navigator-actions, .navigator-footer) button:focus-visible,
+.show-sidebar:focus-visible,
+header .needs-you-trigger:focus-visible,
+.project-disclosure:focus-visible,
+.project-pin:focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: -2px;
 }
 
-.project-navigator-settings {
-  flex: none;
-  margin: 0 8px 12px;
+.navigator-footer .chrome-menu-popover {
+  inset: auto auto calc(100% + 10px) 0;
+  width: 210px;
+  padding: 5px;
+  background: var(--surface-control-hover);
+  border-radius: 10px;
 }
+
+.navigator-footer .chrome-menu-popover button { justify-content: flex-start; }
+.navigator-footer .chrome-menu-popover button:last-child { color: var(--text-muted); }
+.navigator-footer .chrome-menu-popover button:hover { background: var(--border-strong); }
 
 .project-navigator-header {
   flex: none;
@@ -644,10 +757,10 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 8px;
-  padding: 8px 10px 6px;
-  border-top: 1px solid var(--border);
-  color: var(--text-faint);
+  height: 40px;
+  margin: 10px 0 2px;
+  padding: 0 6px 0 10px;
+  color: var(--text-muted);
   font: 500 12px/16px var(--sans);
 }
 
@@ -686,7 +799,7 @@ button {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 8px 8px;
+  padding: 0 10px 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--surface-control-hover) transparent;
 }
@@ -803,9 +916,9 @@ button {
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .project-row.is-active {
@@ -818,27 +931,55 @@ button {
 }
 
 .project-row.has-tree .project-row-button[aria-current="location"] {
-  font-weight: 600;
+  font-weight: 540;
 }
 
-/* Contract §4: one row per project, label then one state glyph. */
+.desktop-frame[data-compact] {
+  --project-height: 28px;
+  --session-padding: 4px;
+}
+
 .project-row-button {
-  position: relative;
   min-width: 0;
   width: 100%;
-  height: 30px;
+  height: var(--project-height, 34px);
   border: 0;
-  border-radius: 8px;
-  padding: 0 10px;
+  border-radius: 6px;
+  padding: 0 10px 0 22px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 400 13px/18px var(--sans);
+  font: 500 13.5px/18px var(--sans);
+  letter-spacing: -.01em;
   text-align: left;
 }
+
+.project-row-button > svg { flex: none; color: var(--icon-muted); stroke-width: 1.6; }
+.project-row-button.project-sandbox-toggle { padding-left: 6px; }
+
+.project-disclosure, .project-pin {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.project-row.has-tree > .project-row-chevron { position: absolute; left: 6px; pointer-events: none; }
+.project-disclosure { position: absolute; left: 0; width: 21px; }
+.project-pin { opacity: 0; }
+.project-row:is(:hover, :focus-within) .project-pin { opacity: 1; }
+.project-row:has(.project-pin):is(:hover, :focus-within) .project-row-label { padding-right: 22px; }
+.project-row.is-active:is(:hover, :focus-within) .project-row-label { padding-right: 50px; }
+.project-disclosure:hover, .project-pin:hover { background: var(--border-strong); color: var(--text-primary); }
 
 .project-row-chevron {
   flex: 0 0 10px;
@@ -857,7 +998,7 @@ button {
 }
 
 .project-row-button.is-calm {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .project-row-button:hover {
@@ -902,15 +1043,16 @@ button {
 
 /* The project menu takes the state glyph's place on hover, so the glyph lines up with the tree's below. */
 .project-workspace-actions {
+  display: flex;
+  align-items: center;
   position: absolute;
-  top: 2px;
+  top: 4px;
   right: 2px;
   min-width: 0;
 }
 
-.project-row.is-active:hover :is(.project-row-state, .project-row-branch),
-.project-row.is-active:focus-within :is(.project-row-state, .project-row-branch) {
-  visibility: hidden;
+.project-row:has(.project-pin, .workspace-title-trigger):is(:hover, :focus-within) :is(.project-row-state, .project-row-branch) {
+  display: none;
 }
 
 /* The project menu stays out of sight until the row is hovered, focused or its menu is open. */
@@ -1044,65 +1186,23 @@ html[data-alfred-window-material="native"] .desktop-frame {
   background: transparent;
 }
 
-/* Controls on the material lift by opacity, because its tone follows what lies behind the window. */
-html[data-alfred-window-material="native"] {
-  --native-control: color-mix(in oklab, white 7%, transparent);
-  --native-control-hover: color-mix(in oklab, white 10%, transparent);
+html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .mission-bar {
+  background: rgb(16 16 17 / 96%);
+  border-bottom: 1px solid var(--border);
 }
 
-/* The tint keeps the material near the canvas's near-black chrome. */
-html[data-alfred-window-material="native"] .mission-bar {
-  border-color: color-mix(in oklab, white 13%, transparent);
-  background: rgba(8, 8, 10, 0.78);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, white 7%, transparent);
+html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .project-navigator {
+  background: rgb(18 18 21 / 77%);
+  border-color: rgb(255 255 255 / 10%);
 }
 
-html[data-alfred-window-material="native"] .project-navigator {
-  border-color: color-mix(in oklab, white 13%, transparent);
-  background: rgba(8, 8, 10, 0.78);
-}
-
-html[data-alfred-window-material="native"] .project-navigator-surfaces button[aria-current="page"],
-html[data-alfred-window-material="native"] .project-navigator-settings[aria-current="page"],
-html[data-alfred-window-material="native"] .project-row.is-active,
-html[data-alfred-window-material="native"] .workbench-actions .workbench-preview-toggle[aria-pressed="true"],
-html[data-alfred-window-material="native"] .workbench-actions .workbench-control {
-  background: var(--native-control);
-}
-
-/* Over the native material the focused tree row takes the active row's fill, and the project above it none. */
-html[data-alfred-window-material="native"] .project-row.is-active.has-tree {
-  background: transparent;
-}
-
-html[data-alfred-window-material="native"] .session-tree-entry.is-focused,
-html[data-alfred-window-material="native"] .session-tree-entry:focus-within:not(:hover) {
-  --tree-row-bg: var(--native-control);
-}
-
-html[data-alfred-window-material="native"] .session-tree-entry:hover {
-  --tree-row-bg: var(--native-control-hover);
-}
-
-html[data-alfred-window-material="native"] .project-session.is-active {
-  background: var(--native-control);
-}
-
-html[data-alfred-window-material="native"] .project-navigator-surfaces button:hover,
-html[data-alfred-window-material="native"] .project-navigator-settings:hover,
-html[data-alfred-window-material="native"] .project-session:hover,
-html[data-alfred-window-material="native"] .project-recent-result:hover,
-html[data-alfred-window-material="native"] .workbench-actions button:hover:not(:disabled),
-html[data-alfred-window-material="native"] .workbench-actions button[aria-expanded="true"] {
-  background: var(--native-control-hover);
-}
+.desktop-frame[data-solid] .mission-bar { background: var(--surface-terminal); }
 
 html[data-alfred-window-material="native"] .orchestrator-surface,
 html[data-alfred-window-material="native"] .desktop-alert-stack {
   background: var(--surface-canvas);
 }
 
-/* The top bar from the v4 canvas: breadcrumb on the left, session view and global actions on the right. */
 .workbench-header {
   container: workbench / inline-size;
   width: 100%;
@@ -1162,6 +1262,19 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   flex: none;
 }
 
+.workbench-header.has-pair .workbench-session-meta {
+  margin-left: auto;
+  order: 2;
+}
+
+.workbench-header.has-pair .workbench-session-meta:not(:has(form)) {
+  margin-left: 0;
+}
+
+.workbench-header.has-pair .session-meta > span {
+  display: none;
+}
+
 .workbench-actions {
   flex: none;
   margin-left: auto;
@@ -1194,11 +1307,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 }
 
 /* The key hint takes its button's colour: faint text failed 4.5:1 on a hovered button. */
-.workbench-actions kbd {
-  color: inherit;
-  font: 400 12px/16px var(--sans);
-}
-
 .workbench-actions svg {
   flex: none;
   opacity: 0.7;
@@ -1260,31 +1368,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   width: 1px;
   height: 18px;
   background: var(--border);
-}
-
-.workbench-actions .workbench-needs-you {
-  color: var(--signal);
-  font: 500 13px/18px var(--sans);
-  font-variant-numeric: tabular-nums;
-}
-
-.workbench-actions .workbench-needs-you:hover,
-.workbench-actions .workbench-needs-you[aria-expanded="true"] {
-  background: var(--surface-control);
-  color: var(--signal);
-}
-
-.workbench-needs-you .alfred-signal-glyph {
-  width: 12px;
-  height: 12px;
-  opacity: 1;
-}
-
-.workbench-actions .workbench-control {
-  gap: 8px;
-  padding: 0 10px;
-  background: var(--surface-control);
-  color: var(--text-muted);
 }
 
 .chrome-menu {
@@ -1448,6 +1531,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 }
 
 .terminal-grid {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -1462,6 +1546,14 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
    row and its selected shell take the last two rows, across every column. */
 .terminal-grid.has-drawer {
   --drawer-rows: 35px calc(var(--drawer-height, 250px) - 35px);
+}
+
+.terminal-grid.has-pair.has-drawer {
+  --drawer-rows: 35px clamp(85px, var(--drawer-height, 250px) - 35px, 100% - 325px);
+}
+
+.terminal-grid.has-drawer:not(:has(.in-drawer)) {
+  --drawer-rows: 35px 0px;
 }
 
 .terminal-grid > .terminal-empty-state,
@@ -1770,105 +1862,147 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   grid-area: 1 / 1;
 }
 
-/* v4 Pinned board: a second session kept under the focus, 3:2, a 12px track apart. The tiles keep their DOM order
-   and only change rows, so pinning never remounts a terminal. */
-.terminal-grid.has-pin {
-  --deck-rows: minmax(0, 3fr) 12px minmax(0, 2fr);
+.terminal-grid.has-pair { background: var(--border-strong); }
+[data-pane="left"], [data-pane="full"] { grid-area: 1 / 1; }
+[data-pane="right"] { grid-area: 1 / 3; }
+[data-stacked] > [data-pane="right"], [data-pane="third"] { grid-area: 3 / 1; }
+[data-pane="fourth"], [data-count="3"] > [data-pane="third"] { grid-area: 3 / 3; }
+[data-count="3"] > [data-pane="left"] { grid-row: 1 / 4; }
+
+.pane-divider {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  touch-action: none;
+  outline: none;
+}
+.pane-divider-x { grid-column: 2; grid-row: 1; cursor: col-resize; }
+[data-count="3"] > .pane-divider-x, [data-count="4"] > .pane-divider-x { grid-row: 1 / 4; }
+.pane-divider-y { grid-column: 1 / -1; grid-row: 2; cursor: row-resize; }
+[data-count="3"] > .pane-divider-y { grid-column: 3; }
+.pane-divider::before { content: ""; position: absolute; inset: 0 -4px; }
+.pane-divider-y::before { inset: -4px 0; }
+.pane-divider:is(:hover, :active, :focus-visible) { background: var(--text-secondary); }
+.pane-divider:focus-visible::before { box-shadow: inset 0 0 0 2px var(--focus-border); }
+.pane-drop-plan {
+  pointer-events: none;
+  display: grid;
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  grid-template-rows: var(--deck-rows, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+}
+.pane-drop-plan:is([data-count="2"]:not([data-stacked]), [data-count="1"]) { --deck-rows: minmax(0, 1fr); }
+.pane-drop-plan > div {
+  display: grid;
+  place-content: center;
+  font: 500 13px/18px var(--sans);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--surface-raised) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--text-secondary);
+  border-radius: 6px;
+  margin: 4px;
 }
 
-.terminal-grid.has-pin > .terminal-tile:not(.pinned, .in-drawer) {
-  grid-row: 1;
+.terminal-tile[data-pane] {
+  grid-template-rows: 36px minmax(0, 1fr) auto;
 }
 
-.terminal-grid.has-pin > .terminal-tile.pinned {
-  grid-row: 3;
-}
-
-/* v5 Split board: the pinned session beside the focus, half and half. */
-.terminal-grid.has-pin.pin-beside {
-  --deck-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 12px;
-}
-
-.terminal-grid.has-pin.pin-beside > .terminal-tile:not(.pinned, .in-drawer) {
-  grid-row: 1;
-  grid-column: 1;
-}
-
-.terminal-grid.has-pin.pin-beside > .terminal-tile.pinned {
-  grid-row: 1;
-  grid-column: 2;
-}
-
-/* The pinned tile names itself in a header row instead of the session strip. */
-.terminal-tile.pinned {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.terminal-tile.pinned > .xterm-host,
-.terminal-tile.pinned > .terminal-drop-overlay {
-  grid-area: 2 / 1;
-}
-
-.terminal-pinned-head {
-  grid-row: 1;
+.terminal-pane-head {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 40px;
-  padding: 0 12px 0 16px;
+  padding: 3px 9px;
+  gap: 6px;
   border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
 }
 
-.terminal-pinned-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  font: 500 13px/18px var(--sans);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.terminal-pinned-kind {
-  flex: 0 0 auto;
-  color: var(--text-faint);
-  font: 400 12px/16px var(--sans);
-}
-
-.terminal-pinned-unpin,
-.terminal-pinned-place {
-  margin-left: auto;
-  height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
+.terminal-pane-head button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: none;
   background: transparent;
-  color: var(--text-secondary);
-  font: 400 13px/18px var(--sans);
-  white-space: nowrap;
+  color: inherit;
+  font: 400 12px/16px var(--sans);
   cursor: pointer;
 }
 
-.terminal-pinned-place + .terminal-pinned-unpin {
-  margin-left: 0;
-}
-
-.terminal-pinned-unpin,
-.terminal-pinned-place:hover {
-  background: var(--surface-control);
+.terminal-pane-head button:hover {
+  background: var(--surface-control-hover);
   color: var(--text-primary);
 }
 
-.terminal-pinned-unpin,
-.terminal-pinned-place:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: -2px;
+.pane-label {
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+}
+
+.pane-label :is(span, strong) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pane-label strong {
+  min-width: 0;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.terminal-tile.selected .terminal-pane-head {
+  background: var(--surface-active-pane);
+  color: var(--text-secondary);
+}
+
+.terminal-tile[data-pane]:not(.selected) > :is(.terminal-pane-head, .xterm-host) {
+  opacity: .7;
+}
+
+.terminal-tile[data-pane] > :is(.terminal-pane-head, .xterm-host) {
+  transition: opacity 110ms ease, background-color 110ms ease;
+}
+
+.pane-kind { display: inline-flex; flex: none; }
+.pane-kind.kind-codex .kind-brand-icon { width: 17px; height: 17px; }
+.pane-project { flex: 0 0 auto; max-width: 32%; }
+.pane-branch { max-width: 32%; margin-left: auto; color: var(--icon-muted); font-size: 11.5px; }
+
+.pane-label[aria-pressed="true"] strong {
+  color: var(--text-primary);
+}
+
+.terminal-tile[data-pane] > :is(.xterm-host, .terminal-drop-overlay) {
+  grid-area: 2 / 1;
+}
+
+.terminal-tile[data-pane] > .session-strip {
+  grid-row: 3;
+}
+
+.terminal-pane-head .pane-label[draggable="true"] { cursor: grab; }
+.terminal-pane-head .pane-label[draggable="true"]:active { cursor: grabbing; }
+.terminal-pane-head .pane-pin[aria-pressed="true"] { color: var(--text-primary); background: var(--surface-control); }
+.terminal-pane-head > button:not(.pane-label) { flex: none; padding: 0 5px; }
+.terminal-pane-head > button:not(.pane-label, [aria-pressed="true"]) { opacity: .63; }
+.terminal-pane-head:is(:hover, :focus-within) > button:not(.pane-label) { opacity: 1; }
+.terminal-grid.has-pair .terminal-tile { container-type: inline-size; }
+@container (width < 460px) {
+  .terminal-pane-head { gap: 2px; padding-inline: 5px; }
+  .terminal-pane-head .pane-branch { display: none; }
+}
+@container (width < 300px) {
+  .terminal-pane-head .pane-project, .terminal-pane-head .pane-project + span { display: none; }
 }
 
 /* v4 Drop board: a dragged file dims the whole session box, strip included, and says where its path goes. The OS
    draws the file itself. It lets the pointer through, so the box underneath keeps receiving the drag. Positioned
-   rather than placed in the grid, so the strip keeps its row; a pinned tile's grid-area keeps it to the terminal. */
+   rather than placed in the grid, so the strip keeps its row; a split pane’s grid-area keeps it to the terminal. */
 .terminal-drop-overlay {
   position: absolute;
   inset: 10px;
@@ -1949,32 +2083,31 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   padding: 10px 12px 10px 20px;
   color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
+  overflow-wrap: anywhere;
 }
 
 .session-strip-action {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .session-strip-action > span {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .session-strip .continue-button {
   flex: none;
-  height: 30px;
+  max-width: 100%;
+  min-height: 30px;
   border: 0;
   border-radius: 10px;
-  padding: 0 12px;
+  padding: 6px 12px;
   background: var(--surface-control-hover);
   color: var(--text-primary);
   font: 400 13px/18px var(--sans);
-  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1992,8 +2125,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   outline-offset: -2px;
 }
 
-/* The focused session beside its title in the top bar: who runs it, where, since when, and its menu. When the bar
-   runs short the age goes first, then the agent, so the project name and the title keep their room. */
 .session-meta {
   min-width: 0;
   display: flex;
@@ -2305,6 +2436,34 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   font: 400 12px/16px var(--sans);
 }
 
+.pane-map {
+  margin: 14px 14px 4px;
+  height: 128px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.pane-map:not([data-count="2"]) { grid-template-rows: minmax(0, 1fr) 4px minmax(0, 1fr); }
+.pane-map > div {
+  display: grid;
+  align-content: center;
+  text-align: center;
+  border-radius: 6px;
+  padding-inline: 8px;
+  background: var(--surface-control);
+  color: var(--text-secondary);
+  font: 400 12px/17px var(--sans);
+}
+.pane-map .destination {
+  color: var(--text-primary);
+  background: var(--surface-control-hover);
+  box-shadow: inset 0 0 0 1px var(--text-secondary);
+}
+.pane-map :is(span, strong) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pane-map span { color: var(--text-muted); }
+.pane-map strong { font-weight: 500; }
+.command-palette:has(.pane-map) .command-palette-list { max-height: min(390px, 80vh - 200px); }
+
 /* Rows and group names share one 36px pitch, so the list always ends on a whole row. */
 .command-palette-list {
   max-height: calc(round(down, min(460px, 58vh) - 12px, 36px) + 12px);
@@ -2432,8 +2591,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
     background: var(--surface-canvas);
   }
 
-  html[data-alfred-window-material="native"] .mission-bar,
-  html[data-alfred-window-material="native"] .project-navigator {
+  html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) :is(.mission-bar, .project-navigator) {
     background: var(--surface-chrome);
   }
 }

@@ -1,17 +1,34 @@
+.needs-you-trigger,
+.show-sidebar {
+  anchor-name: --needs-you-origin;
+}
+
+.workbench-header,
+.analytics-header,
+.history-header,
+.terminal-pane-head {
+  anchor-name: --workspace-heading;
+}
+
 .needs-you-popover {
   position: fixed;
-  top: 46px;
-  right: 12px;
+  top: calc(anchor(--needs-you-origin bottom, 146px) + 6px);
+  left: max(12px, var(--rail-width, 264px) - 8px);
   z-index: 110;
   width: 380px;
   max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 64px);
+  max-height: calc(100vh - 160px);
   overflow-y: auto;
   border-radius: var(--radius-panel);
   padding: 8px;
   background: var(--surface-panel);
   box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-panel);
   font: 400 13px/18px var(--sans);
+}
+
+[data-sidebar-hidden] .needs-you-popover {
+  left: anchor(--needs-you-origin left, 12px);
+  top: calc(anchor(--workspace-heading bottom, 52px) + 6px);
 }
 
 .needs-you-popover:focus {

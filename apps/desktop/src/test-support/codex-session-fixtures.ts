@@ -49,7 +49,10 @@ export async function writeMixedCodexSessionFixtures(
     } else {
       records.push(messageRecord("user", fixture.title));
       for (let block = 1; block < fixture.transcriptBlocks; block += 1) {
-        records.push(messageRecord("assistant", `Long transcript block ${String(block).padStart(3, "0")}.`));
+        const lines = block === 132
+          ? Array.from({ length: 32 }, (_, i) => `  ✓ Check ${i + 1} passed`).join("\n")
+          : "";
+        records.push(messageRecord("assistant", `Long transcript block ${String(block).padStart(3, "0")}.\n${lines}`));
       }
     }
     const file = path.join(sessionDir, `rollout-${fixture.id}.jsonl`);

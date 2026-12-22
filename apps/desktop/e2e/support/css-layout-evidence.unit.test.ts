@@ -24,8 +24,8 @@ describe("CSS layout evidence support", () => {
     expect(privacySafeScreenshotStyle).not.toContain(".agent-context-essentials");
     expect(privacySafeScreenshotStyle).toContain(".project-row-label");
     expect(privacySafeScreenshotStyle).toContain(".project-session-title");
-    expect(privacySafeScreenshotStyle).toContain(".sessions-result > span:not(.session-status-glyph)");
-    expect(privacySafeScreenshotStyle).toContain(".workbench-history-title");
+    expect(privacySafeScreenshotStyle).toContain(".sessions-result__title");
+    expect(privacySafeScreenshotStyle).toContain(".sessions-result__project");
     expect(privacySafeScreenshotStyle).not.toContain(".sessions-reader__breadcrumb");
     expect(privacySafeScreenshotStyle).toContain(".sessions-transcript > header > *");
     expect(privacySafeScreenshotStyle).not.toContain(".session-observatory-");
@@ -49,7 +49,6 @@ describe("CSS layout evidence support", () => {
       <span class="session-location-value">/fixture/project</span>
       <span class="workbench-breadcrumb-parent">Fixture project</span>
       <span class="workbench-surface-title">Fixture project</span>
-      <span class="workbench-session-title workbench-history-title" data-private>Private session</span>
       <ul class="session-tree-list"><li><span class="session-tree-title" data-private>Private session</span><span class="session-tree-meta" data-private>Private output</span></li></ul>
       <div class="new-session-prompt"><textarea>fixture prompt</textarea></div>
       <header class="agent-timeline-header"><strong data-private>Private session</strong></header>
@@ -62,14 +61,19 @@ describe("CSS layout evidence support", () => {
       <span class="project-row-label">Fixture project</span>
       <span class="project-session-title">Fixture session</span>
       <section class="sessions-surface">
-        <aside class="sessions-navigator">
+        <header class="history-header">
           <label class="sessions-navigator__search"><input value="private query"></label>
+        </header>
+        <aside class="sessions-navigator">
           <div class="sessions-results">
-            <button class="sessions-result"><span class="session-status-glyph"></span><span class="sessions-result__title" data-private>Private session</span><span class="sessions-result__kind">Codex</span><time>9d</time></button>
+            <button class="sessions-result">
+              <span class="sessions-result__title" data-private>Private session</span><time>9d</time>
+              <span class="sessions-result__meta"><span class="sessions-result__project" data-private>Private project</span></span>
+            </button>
           </div>
         </aside>
         <main class="sessions-reader">
-          <article class="sessions-transcript"><header><h1 data-private>Private session</h1><p data-private>Codex worked in private-branch.</p></header>
+          <article class="sessions-transcript"><header><div data-private>Private project · private-branch</div><h2 data-private>Private session</h2></header>
             <section data-testid="transcript-block"><div>private transcript</div></section>
           </article>
         </main>

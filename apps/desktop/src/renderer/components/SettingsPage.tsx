@@ -1,4 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { actions, bindKey, defaultKeys, defaults, faces, programs, shortcutLabel, shortcuts, textOptions,
+  usePreferences, type Preferences, type Shortcut } from "../preferences";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   DesktopPrivacySettings,
   DesktopSaveStatus,
@@ -8,6 +10,8 @@ import type {
 import "./settings-page.css";
 
 export type SettingsPageProps = {
+  gemini: boolean;
+  deepSeek: boolean;
   saveStatus: DesktopSaveStatus;
   settings: DesktopPrivacySettings;
   onClearSavedTerminalData: () => Promise<DesktopStateClearSavedTerminalDataResult>;
@@ -19,6 +23,8 @@ export type SettingsPageProps = {
 
 /** Settings is a surface beside Deck and History; Escape leaves it as it leaves History. */
 export function SettingsPage({
+  gemini,
+  deepSeek,
   saveStatus,
   settings,
   onClearSavedTerminalData,
@@ -27,6 +33,8 @@ export function SettingsPage({
   onRetrySave,
   onUpdateSettings,
 }: SettingsPageProps) {
+  const [section, setSection] = useState<typeof sections[number]>("Appearance");
+  const { error, update } = usePreferences();
   const [clearArmed, setClearArmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const privacyHeadingId = useId();
@@ -86,9 +94,23 @@ export function SettingsPage({
         else onLeave();
       }}
     >
-      <section className="settings-section" aria-labelledby={privacyHeadingId}>
+      <header className="settings-header">
+        <h1 ref={headingRef} tabIndex={-1}>Settings</h1>
+        <Choice label="Settings category" options={sections} value={section} onChange={choice => {
+          setClearArmed(false);
+          setSection(choice);
+        }} />
+      </header>
+      {error && <div role="alert" className="settings-notice error">
+        Preferences could not be saved. Changes apply to this window only.
+        <button className="settings-button" onClick={() => update({})}>Retry</button>
+      </div>}
+      {section === "Appearance" && <Appearance />}
+      {section === "Terminal" && <TerminalPreferences gemini={gemini} deepSeek={deepSeek} />}
+      {section === "Shortcuts" && <Shortcuts />}
+      {section === "Privacy" && <section className="settings-section" aria-labelledby={privacyHeadingId}>
         <header className="settings-section-header">
-          <h2 ref={headingRef} id={privacyHeadingId} tabIndex={-1}>Local Data & Privacy</h2>
+          <h2 id={privacyHeadingId}>Local Data & Privacy</h2>
           <p>Choose what Alfred keeps on this Mac.</p>
         </header>
 
@@ -162,7 +184,122 @@ export function SettingsPage({
             {message}
           </div>
         )}
-      </section>
+      </section>}
     </section>
   );
+}
+
+const sections = ["Appearance", "Terminal", "Shortcuts", "Privacy"] as const;
+
+function Row({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return <div className="settings-row">
+    <div className="settings-row-copy"><strong>{title}</strong>{note && <span>{note}</span>}</div>
+    {children}
+  </div>;
+}
+
+function Choice<T extends string>({ label, options, value, onChange }: {
+  label: string; options: readonly T[]; value: T; onChange: (choice: T) => void;
+}) {
+  return <div className="settings-segmented" role="group" aria-label={label}>
+    {options.map(id => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{id}</button>)}
+  </div>;
+}
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return <button type="button" role="switch" className="settings-toggle" aria-checked={checked} aria-label={label}
+    onClick={() => onChange(!checked)}><span /></button>;
+}
+
+function Appearance() {
+  const { prefs, update } = usePreferences();
+  return <section className="settings-section" aria-label="Appearance">
+    <h2>Sidebar</h2>
+    <Row title="Window material" note="Glass follows your system transparency settings.">
+      <Choice label="Window material" options={["Glass", "Solid"]} value={prefs.solid ? "Solid" : "Glass"}
+        onChange={choice => update({ solid: choice === "Solid" })} />
+    </Row>
+    <Row title="Spacing">
+      <Choice label="Sidebar spacing" options={["Default", "Compact"]} value={prefs.compact ? "Compact" : "Default"}
+        onChange={choice => update({ compact: choice === "Compact" })} />
+    </Row>
+    <Row title="Preview sessions on hover">
+      <Toggle label="Preview sessions on hover" checked={prefs.preview} onChange={preview => update({ preview })} />
+    </Row>
+    <h2>Workspace</h2>
+    <Row title="Restore layout on launch" note="Reopen panes, Tools and available previews. Sessions stay asleep.">
+      <Toggle label="Restore layout on launch" checked={prefs.restore} onChange={restore => update({ restore })} />
+    </Row>
+  </section>;
+}
+
+function TerminalPreferences({ gemini, deepSeek }: { gemini: boolean; deepSeek: boolean }) {
+  const { prefs, update } = usePreferences();
+  const { fontSize, fontFamily, lineHeight } = textOptions(prefs);
+  return <section className="settings-section" aria-label="Terminal preferences">
+    <h2>Terminal text</h2>
+    <div className="settings-sample" style={{ fontSize, fontFamily, lineHeight: lineHeight * 1.3 }}>
+      <span>~/alfred</span> $ git status<br/>On branch main<br/>$ <i className={prefs.cursor} />
+    </div>
+    <Row title="Typeface">
+      <Choice label="Typeface" options={Object.keys(faces) as (keyof typeof faces)[]} value={prefs.face} onChange={face => update({ face })} />
+    </Row>
+    <Row title="Font size">
+      <div className="settings-segmented">
+        <button aria-label="Decrease font size" disabled={prefs.size <= 11} onClick={() => update({ size: prefs.size - 1 })}>−</button>
+        <output>{prefs.size} px</output>
+        <button aria-label="Increase font size" disabled={prefs.size >= 20} onClick={() => update({ size: prefs.size + 1 })}>+</button>
+      </div>
+    </Row>
+    <Row title="Line spacing">
+      <Choice label="Line spacing" options={["Tight","Default","Wide"] as const} value={prefs.line} onChange={line => update({ line })} />
+    </Row>
+    <Row title="Cursor">
+      <Choice label="Cursor" options={["Bar","Block","Underline"]} value={prefs.cursor[0]!.toUpperCase()+prefs.cursor.slice(1)}
+        onChange={choice => update({ cursor: choice.toLowerCase() as Preferences["cursor"] })} />
+    </Row>
+    <h2>New sessions</h2>
+    <Row title="Default program">
+      <select aria-label="Default program" value={prefs.program} onChange={event => update({ program: event.target.value as Preferences["program"] })}>
+        {Object.entries(programs).map(([id, name]) =>
+          <option value={id} key={id} disabled={(id === "gemini" && !gemini) || (id === "deepseek" && !deepSeek)}>{name}</option>)}
+      </select>
+    </Row>
+    <Row title="Restore terminal defaults">
+      <button className="settings-button outlined" onClick={() => update({ size: defaults.size, line: defaults.line,
+        cursor: defaults.cursor, face: defaults.face, program: defaults.program })}>Reset</button>
+    </Row>
+  </section>;
+}
+
+function Shortcuts() {
+  const { prefs, update } = usePreferences();
+  const [binding, setBinding] = useState<Shortcut>();
+  const [issue, setIssue] = useState("");
+  return <section className="settings-section" aria-label="App shortcuts">
+    <Row title="App shortcuts" note={`Choose an action and press one key. Alfred adds ${navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}. Esc cancels. Backspace clears an optional shortcut.`}>
+      <button className="settings-button outlined" onClick={() => { setIssue(""); update({ keys: defaultKeys }); }}>Restore defaults</button>
+    </Row>
+    {actions.map(action => <Row key={action} title={shortcuts[action]}>
+      <div className="settings-binding">
+        {binding === action && issue && <span role="alert">{issue}</span>}
+        <button className="settings-button outlined" aria-label={"Change shortcut for " + shortcuts[action]}
+          aria-pressed={binding === action} onClick={event => { event.currentTarget.focus(); setIssue(""); setBinding(action); }}
+          onBlur={() => setBinding(undefined)}
+          onKeyDown={event => {
+            if (binding !== action || event.key === "Tab") return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === "Escape") { setBinding(undefined); return; }
+            if (["Meta","Control","Shift","Alt"].includes(event.key)) return;
+            const key = event.key === "Backspace" ? "" : event.key.toLowerCase();
+            const keys = bindKey(prefs.keys, action, key);
+            if (typeof keys === "string") setIssue(keys);
+            else { update({ keys }); setBinding(undefined); }
+          }}>
+          {binding === action ? "Press a key…" : shortcutLabel(prefs.keys[action]) || "Assign"}
+        </button>
+      </div>
+    </Row>)}
+  </section>;
 }

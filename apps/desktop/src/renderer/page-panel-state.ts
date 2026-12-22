@@ -1,11 +1,18 @@
 import type { TerminalFileChange } from "../shared/terminal-ipc";
 import { PAGE_PATH } from "../shared/workspace-ipc";
+import { sessionFolder } from "./workspace-path-matching";
+import type { SessionTile } from "./session-state";
 
 /** A file as a terminal or an agent named it, with the folder a relative path starts from. */
 export type PanelFile = { path: string; cwd: string };
 /** A page runs in a frame, a file (image or PDF) is drawn, code is read as text. */
 export type PanelView = "page" | "file" | "code";
-export type PanelTab = PanelFile & { view: PanelView };
+export type CsvViewState = { raw: boolean; selected: number | null };
+export type PanelTab = PanelFile & { view: PanelView; csv?: CsvViewState };
+
+export function panelKey(session: Pick<SessionTile, "id" | "workspaceId" | "cwd" | "workTree">): string {
+  return JSON.stringify([session.workspaceId, session.id, sessionFolder(session).replace(/^\/private\/var\//, "/var/")]);
+}
 
 /**
  * What the user did with a session's panel beside the terminal. Page tabs come from the agent's changed files; file
@@ -79,9 +86,14 @@ export function openTab(state: PagePanelState | undefined, files: readonly Termi
   const key = tabKey(tab);
   const closedPages = { ...state?.closedPages };
   if (tab.view === "page") delete closedPages[tab.path];
-  const opened = state?.opened ?? [];
+  const opened = [...state?.opened ?? []];
+  if (tab.view !== "page") {
+    const index = opened.findIndex((item) => tabKey(item) === key);
+    if (index === -1) opened.push(tab);
+    else opened[index] = { ...opened[index], ...tab };
+  }
   return {
-    opened: tab.view === "page" ? opened : [...opened.filter((item) => tabKey(item) !== key), tab],
+    opened,
     closedPages,
     active: { key, lastEdit: lastPageEdit(agentPages(files)) },
   };

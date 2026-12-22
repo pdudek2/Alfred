@@ -30,15 +30,10 @@ const baseProps = {
   projectDetail: "…/project · main",
   projectLabel: "Alfred",
   selectedSession: liveA,
-  shortcutModifier: "Cmd",
-  onOpenCommandPalette: vi.fn(),
   onTogglePreview: vi.fn(),
   openFiles: null,
   filesOpen: false,
   onToggleFiles: vi.fn(),
-  needsYouCount: 0,
-  needsYouOpen: false,
-  onToggleNeedsYou: vi.fn(),
 } satisfies Omit<WorkbenchHeaderProps, "now">;
 
 function renderHeader(overrides: Partial<WorkbenchHeaderProps> = {}) {
@@ -77,33 +72,11 @@ describe("WorkbenchHeader", () => {
     expect(screen.getByRole("button", { name: "Show open files, a.css" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("shows History outside the deck without leaking the selected session", () => {
-    renderHeader({ activeSurface: "sessions", selectedSession: liveA });
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^History$/);
-    expect(screen.queryByText(liveA.title)).not.toBeInTheDocument();
-    expect(screen.queryByRole("tablist", { name: "Session view" })).not.toBeInTheDocument();
-  });
-
-  it("follows History with the session open in its reader, glyph and all", () => {
-    renderHeader({
-      activeSurface: "sessions",
-      selectedSession: liveA,
-      historySelection: { title: "Oracle memory schema v2", status: { kind: "asleep", label: "asleep" } },
-    });
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumb).toHaveTextContent("HistoryOracle memory schema v2");
-    expect(within(breadcrumb).getByLabelText("status asleep")).toBeInTheDocument();
-    // The deck's focused session stays out of History's breadcrumb.
-    expect(screen.queryByText(liveA.title)).not.toBeInTheDocument();
-  });
-
-  it("ignores a History selection while the deck is showing", () => {
-    renderHeader({
-      selectedSession: liveB,
-      historySelection: { title: "Oracle memory schema v2", status: { kind: "asleep", label: "asleep" } },
-    });
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("AlfredCodex review");
-    expect(screen.queryByText("Oracle memory schema v2")).not.toBeInTheDocument();
+  it("leaves History its own header even when the sidebar is hidden", () => {
+    const { rerender } = renderHeader({ activeSurface: "sessions", selectedSession: liveA });
+    expect(screen.queryByTestId("workbench-header")).toBeNull();
+    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} activeSurface="sessions" selectedSession={liveA} onShowSidebar={vi.fn()} />);
+    expect(screen.queryByTestId("workbench-header")).toBeNull();
   });
 
   it("toggles Preview from one pressed button, with no Terminal tab", async () => {
@@ -127,29 +100,13 @@ describe("WorkbenchHeader", () => {
     expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
   });
 
-  it("exposes search and leaves New session to the deck and Details to the side column", () => {
-    renderHeader();
-    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "New" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open command palette" })).toHaveTextContent("⌘K");
-  });
-
-  it("hides the Needs you count at zero and toggles the popover from it", async () => {
-    const user = userEvent.setup();
-    const onToggleNeedsYou = vi.fn();
-    const { rerender } = renderHeader({ needsYouCount: 0, onToggleNeedsYou });
-    expect(screen.queryByRole("button", { name: /^Needs you/ })).not.toBeInTheDocument();
-
-    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} needsYouCount={1} onToggleNeedsYou={onToggleNeedsYou} />);
-    const single = screen.getByRole("button", { name: "Needs you, 1 session" });
-    expect(single).toHaveTextContent("1 needs you");
-    expect(single).toHaveAttribute("aria-expanded", "false");
-
-    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} needsYouCount={3} needsYouOpen onToggleNeedsYou={onToggleNeedsYou} />);
-    const trigger = screen.getByRole("button", { name: "Needs you, 3 sessions" });
-    expect(trigger).toHaveTextContent("3 need you");
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await user.click(trigger);
-    expect(onToggleNeedsYou).toHaveBeenCalledOnce();
+  it("keeps file access available when the sidebar is hidden", async () => {
+    const onBrowseFiles = vi.fn();
+    const onShowSidebar = vi.fn();
+    renderHeader({ onBrowseFiles, onShowSidebar });
+    await userEvent.click(screen.getByRole("button", { name: "Browse files" }));
+    expect(onBrowseFiles).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(onShowSidebar).toHaveBeenCalledOnce();
   });
 });

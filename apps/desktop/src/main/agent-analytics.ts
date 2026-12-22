@@ -1,12 +1,14 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
   WAITING_BINS_SEC,
   type AnalyticsDay,
+  type AnalyticsDaySessions,
   type AnalyticsModel,
   type AnalyticsPeriod,
   type AnalyticsSummary,
 } from "../shared/analytics-ipc.js";
+import type { PersistedTerminalSessionSnapshot } from "../shared/terminal-ipc.js";
 
 /** One line of the agent event log (agent-events.ts). */
 export type AnalyticsLine = {
@@ -15,9 +17,16 @@ export type AnalyticsLine = {
   attributes: Record<string, unknown>;
   event: string;
   session: string;
+  programs?: string[];
+  timestamp?: number;
 };
 
-type SummaryOptions = { now: number; period: AnalyticsPeriod; timeZone: string; recording: boolean };
+export type LinkedSession = { clientId: string; title: string; projectId?: string };
+/** Saved sessions by the name the event log knows them under. */
+export type SessionLinks = ReadonlyMap<string, LinkedSession>;
+
+type SummaryOptions = { now: number; period: AnalyticsPeriod | { day: string }; timeZone: string; recording: boolean };
+type ProjectOptions = { links: SessionLinks; projectId?: string | undefined };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PERIOD_DAYS: Record<Exclude<AnalyticsPeriod, "all">, number> = { "7d": 7, "30d": 30 };
@@ -25,8 +34,9 @@ const PERIOD_DAYS: Record<Exclude<AnalyticsPeriod, "all">, number> = { "7d": 7, 
 const AWAY_SEC = 4 * 60 * 60;
 /** A turn longer than this lost its end. */
 const LONGEST_TURN_SEC = 6 * 60 * 60;
-/** About a third of the log is the agents' own start-up chatter, which nothing here reads. */
-const UNREAD_EVENT = /"event":"(?:hook_execution_complete|hook_registered|hook_plugin_metrics|plugin_loaded|mcp_server_connection|managed_settings_resolved)"/;
+/** The events the summary counts; the rest, over half of the log, is not worth parsing. */
+const COUNTED_EVENT = /"event":"(?:api_request|api_error|codex\.sse_event|user_prompt|codex\.user_prompt|tool_result|subagent_completed|compaction|alfred\.worker_started)"/;
+const TURN_END = /"hook_event":"Stop"/;
 /** Words before the program in a command: `do cat x`, `env FOO=1 node`. */
 const LEADING_WORDS = new Set(["do", "then", "else", "env", "time", "exec", "!", "{", "("]);
 const SKIPPED_PROGRAMS = new Set([
@@ -34,46 +44,178 @@ const SKIPPED_PROGRAMS = new Set([
   "case", "esac", "in", "function", "local", "return", "break", "continue",
 ]);
 
-/** The day files that can hold events of the period: they are named by UTC date, so one more day on each side. */
-export async function readAgentEventLines(dir: string, period: AnalyticsPeriod, now: number): Promise<AnalyticsLine[]> {
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return [];
+// File dates are UTC. Keep only the inputs to the metrics, never prompts, command lines or transcripts.
+const pastDays = new Map<string, { version: string; lines: AnalyticsLine[] }>();
+const metricFields = new Set([
+  "event.kind", "model", "slug", "anthropic.custom_base_url", "input_tokens", "cache_creation_tokens",
+  "cache_read_tokens", "output_tokens", "input_token_count", "cached_token_count", "output_token_count",
+  "cost_usd", "query_source", "ttft_ms", "duration_ms", "delivery.mode", "hook_event", "tool_name", "success", "status_code",
+]);
+function metricLine({ agent, at, event, session, attributes }: AnalyticsLine): AnalyticsLine {
+  const values: Record<string, unknown> = {};
+  for (const key of Object.keys(attributes)) {
+    if (metricFields.has(key)) values[key] = attributes[key];
+    else if (key === "agent_id" || key === "command_name") values[key] = true;
   }
-  const first = period === "all" ? "" : new Date(now - (PERIOD_DAYS[period] + 1) * DAY_MS).toISOString().slice(0, 10);
-  const last = new Date(now + DAY_MS).toISOString().slice(0, 10);
+  const line: AnalyticsLine = { agent, at, event, session, attributes: values, timestamp: Date.parse(at) };
+  if (event === "tool_result" && values["tool_name"] === "Bash") line.programs = shellPrograms(attributes["tool_parameters"]);
+  return line;
+}
+
+export function clearAnalyticsCache(): void {
+  pastDays.clear();
+}
+
+async function readDay(file: string, closed: boolean): Promise<AnalyticsLine[]> {
+  const meta = await stat(file, { bigint: true });
+  const version = [meta.ino, meta.size, meta.mtimeNs, meta.ctimeNs].join(":");
+  const cached = pastDays.get(file);
+  if (closed && cached?.version === version) return cached.lines;
+  pastDays.delete(file);
   const lines: AnalyticsLine[] = [];
-  for (const name of names.sort()) {
-    const day = /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)?.[1];
-    if (!day || day < first || day > last) continue;
-    // shortcut: every open reads and parses the files again (59 MB took 65–190 ms); cache per file past ~300 ms.
-    const text = await readFile(path.join(dir, name), "utf8").catch(() => "");
-    for (const raw of text.split("\n")) {
-      if (!raw || UNREAD_EVENT.test(raw)) continue;
-      try {
-        const line: unknown = JSON.parse(raw);
-        if (isLine(line)) lines.push(line);
-      } catch {
-        // A line cut short by a crash.
+  for (const raw of (await readFile(file, "utf8")).split("\n")) {
+    if (!COUNTED_EVENT.test(raw) && !TURN_END.test(raw)) continue;
+    try {
+      const line: unknown = JSON.parse(raw);
+      if (isLine(line)) {
+        const { agent, at, event, session, attributes } = line;
+        lines.push(closed ? metricLine(line) : { agent, at, event, session, attributes });
+      }
+    } catch {
+      // A line cut short by a crash.
+    }
+  }
+  if (closed) {
+    pastDays.set(file, { version, lines });
+    let count = 0;
+    for (const entry of pastDays.values()) count += entry.lines.length;
+    if (count > 300_000 || pastDays.size > 366) {
+      for (const key of [...pastDays.keys()].sort()) {
+        count -= pastDays.get(key)!.lines.length;
+        pastDays.delete(key);
+        if (count <= 300_000 && pastDays.size <= 366) break;
       }
     }
   }
   return lines;
 }
 
+/** The day files that can hold events of the period: they are named by UTC date, so one more day on each side. */
+export async function readAgentEventLines(dir: string, period: AnalyticsPeriod | { day: string }, now: number, timeZone = "UTC"): Promise<AnalyticsLine[]> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const clock = localClock(timeZone);
+  const today = clock(now).day;
+  const [start, end] = typeof period === "object"
+    ? [Date.parse(period.day), Date.parse(period.day)]
+    : [period === "all" ? 0 : now - PERIOD_DAYS[period] * DAY_MS, now];
+  const first = new Date(start - DAY_MS).toISOString().slice(0, 10);
+  const last = new Date(end + DAY_MS).toISOString().slice(0, 10);
+  const lines: AnalyticsLine[] = [];
+  for (const name of names.sort()) {
+    const day = /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)?.[1];
+    if (!day || day < first || day > last) continue;
+    const endOfDay = Date.parse(day) + DAY_MS - 1;
+    const file = path.join(dir, name);
+    try {
+      const entries = await readDay(file, endOfDay < now && clock(endOfDay).day < today);
+      for (const line of entries) lines.push(line);
+    } catch (error) {
+      pastDays.delete(file);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  return lines;
+}
+
+/** A key equal to the client id is from before each session had its own: another session may have used that id. */
+export function sessionLinks(sessions: PersistedTerminalSessionSnapshot[]): SessionLinks {
+  const links = new Map<string, LinkedSession>();
+  const seen = new Set<string>();
+  for (const { clientId, eventLogKey, title, workspaceId } of sessions) {
+    if (!eventLogKey || eventLogKey === clientId || seen.has(eventLogKey)) {
+      if (eventLogKey) links.delete(eventLogKey);
+    } else {
+      links.set(eventLogKey, { clientId, title, ...(workspaceId === undefined ? {} : { projectId: workspaceId }) });
+    }
+    if (eventLogKey) seen.add(eventLogKey);
+  }
+  return links;
+}
+
+export function summarizeProject(lines: AnalyticsLine[], options: SummaryOptions & ProjectOptions): AnalyticsSummary {
+  if (options.projectId === undefined) return summarizeAgentEvents(lines, options);
+  return {
+    ...summarizeAgentEvents(linesOfProject(lines, options), options),
+    ...unlinkedCounts(lines, options),
+  };
+}
+
+function unlinkedCounts(lines: AnalyticsLine[], options: SummaryOptions & ProjectOptions) {
+  const unmatched = lines.filter(line => {
+    const link = options.links.get(line.session);
+    return !link || (options.projectId !== undefined && link.projectId === undefined);
+  });
+  const summary = summarizeAgentEvents(unmatched, options);
+  const clock = localClock(options.timeZone);
+  const days = new Set(summary.days.map(day => day.day));
+  const unlinkedEvents = unmatched.filter(line => {
+    const at = line.timestamp ?? Date.parse(line.at);
+    return at <= options.now && days.has(clock(at).day);
+  }).length;
+  return { unlinkedEvents, unlinkedSessions: summary.sessions };
+}
+
+export function sessionsOfDay(
+  lines: AnalyticsLine[],
+  { day, links, now, projectId, timeZone }: ProjectOptions & { day: string; now: number; timeZone: string },
+): AnalyticsDaySessions {
+  const bySession = new Map<string, AnalyticsLine[]>();
+  for (const line of linesOfProject(lines, { links, projectId })) {
+    const own = bySession.get(line.session);
+    if (own) own.push(line);
+    else bySession.set(line.session, [line]);
+  }
+  let counted = 0;
+  const sessions: AnalyticsDaySessions["sessions"] = [];
+  for (const [key, own] of bySession) {
+    const summary = summarizeAgentEvents(own, { now, period: { day }, timeZone, recording: true });
+    if (summary.sessions === 0) continue;
+    counted += 1;
+    const link = links.get(key);
+    if (link) sessions.push({ ...link, costUsd: summary.costUsd, models: summary.models });
+  }
+  const tokens = (models: AnalyticsModel[]) => models.reduce((sum, model) => sum + totalTokens(model), 0);
+  return {
+    counted,
+    ...unlinkedCounts(lines, { links, now, projectId, timeZone, period: { day }, recording: true }),
+    sessions: sessions.sort((a, b) => b.costUsd - a.costUsd || tokens(b.models) - tokens(a.models)).slice(0, 500),
+  };
+}
+
+function linesOfProject(lines: AnalyticsLine[], { links, projectId }: ProjectOptions): AnalyticsLine[] {
+  return projectId === undefined ? lines : lines.filter((line) => links.get(line.session)?.projectId === projectId);
+}
+
 export function summarizeAgentEvents(lines: AnalyticsLine[], options: SummaryOptions): AnalyticsSummary {
   const clock = localClock(options.timeZone);
   const events = lines
-    .map((line) => ({ line, at: Date.parse(line.at) }))
+    .map((line) => ({ line, at: line.timestamp ?? Date.parse(line.at) }))
     .filter(({ at }) => Number.isFinite(at) && at <= options.now)
     .sort((a, b) => a.at - b.at);
+  const { period } = options;
   const today = clock(options.now).day;
-  const firstDay = options.period === "all"
-    ? (events[0] ? clock(events[0].at).day : today)
-    : clock(options.now - (PERIOD_DAYS[options.period] - 1) * DAY_MS).day;
-  const days = dayRange(firstDay, today);
+  const firstDay = typeof period === "object"
+    ? period.day
+    : period === "all"
+      ? (events[0] ? clock(events[0].at).day : today)
+      : clock(options.now - (PERIOD_DAYS[period] - 1) * DAY_MS).day;
+  const days = dayRange(firstDay, typeof period === "object" ? period.day : today);
   const dayIndex = new Map(days.map((day, index) => [day.day, index]));
 
   const workers = new Set(events.filter(({ line }) => line.event === "alfred.worker_started").map(({ line }) => line.session));
@@ -125,7 +267,7 @@ export function summarizeAgentEvents(lines: AnalyticsLine[], options: SummaryOpt
     if (line.event === "api_request" || (line.event === "codex.sse_event" && attributes["event.kind"] === "response.completed")) {
       const codex = line.event === "codex.sse_event";
       const name = String(attributes["model"] ?? attributes["slug"] ?? "unknown");
-      const priced = !codex && attributes["anthropic.custom_base_url"] !== true && attributes["anthropic.custom_base_url"] !== "true";
+      const priced = !codex && count(attributes["cost_usd"]) !== undefined && attributes["anthropic.custom_base_url"] !== true && attributes["anthropic.custom_base_url"] !== "true";
       const model = modelFor(line.agent, name, priced);
       const counts = codex
         ? codexTokens(attributes)
@@ -200,7 +342,7 @@ export function summarizeAgentEvents(lines: AnalyticsLine[], options: SummaryOpt
       if (attributes["tool_name"] !== "Bash") continue;
       shell.calls += 1;
       if (attributes["success"] === false || attributes["success"] === "false") shell.failed += 1;
-      for (const program of shellPrograms(attributes["tool_parameters"])) {
+      for (const program of line.programs ?? shellPrograms(attributes["tool_parameters"])) {
         shell.programs.set(program, (shell.programs.get(program) ?? 0) + 1);
       }
       continue;
@@ -228,6 +370,8 @@ export function summarizeAgentEvents(lines: AnalyticsLine[], options: SummaryOpt
     .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || totalTokens(b) - totalTokens(a));
   return {
     recording: options.recording,
+    unlinkedSessions: 0,
+    unlinkedEvents: 0,
     days,
     sessions: sessions.size,
     costUsd: modelList.reduce((sum, model) => sum + (model.costUsd ?? 0), 0),

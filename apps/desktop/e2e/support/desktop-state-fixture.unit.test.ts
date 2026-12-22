@@ -8,7 +8,7 @@ describe("desktop state fixture", () => {
     const { paths } = await createDesktopFixture();
 
     try {
-      for (const agent of ["codex", "claude"]) {
+      for (const agent of ["codex", "claude", "agy"]) {
         const posixPath = path.join(paths.home, "bin", agent);
         expect((await stat(posixPath)).mode & 0o111).not.toBe(0);
         const posixCommand = await readFile(posixPath, "utf8");

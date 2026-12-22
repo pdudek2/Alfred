@@ -115,7 +115,7 @@ const wrapWithHangingIndent = [
 ];
 
 /** A read-only view of one file; its language loads by file name. */
-export function createCodeEditor(parent: HTMLElement, filePath: string, text: string): CodeEditor {
+export function createCodeEditor(parent: HTMLElement, filePath: string, text: string, onSelection: (text: string) => void): CodeEditor {
   const language = new Compartment();
   const view = new EditorView({
     parent,
@@ -124,6 +124,11 @@ export function createCodeEditor(parent: HTMLElement, filePath: string, text: st
       extensions: [
         // Read-only but focusable, so ⌘F and selection work.
         EditorState.readOnly.of(true),
+        EditorView.updateListener.of(({ selectionSet, docChanged, state }) => {
+          if (!selectionSet && !docChanged) return;
+          const { from, to } = state.selection.main;
+          onSelection(state.sliceDoc(from, to));
+        }),
         // An explicit tab stop: axe and screen readers do not count a contenteditable as one.
         EditorView.contentAttributes.of({ "aria-label": `Code of ${filePath.split("/").at(-1)}`, "aria-readonly": "true", tabindex: "0" }),
         lineNumbers(),
@@ -146,7 +151,7 @@ export function createCodeEditor(parent: HTMLElement, filePath: string, text: st
     setText(next) {
       if (next === view.state.doc.toString()) return;
       const { scrollTop, scrollLeft } = view.scrollDOM;
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next }, selection: { anchor: 0 } });
       view.scrollDOM.scrollTop = scrollTop;
       view.scrollDOM.scrollLeft = scrollLeft;
     },

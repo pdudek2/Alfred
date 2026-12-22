@@ -1,3 +1,5 @@
+import type { PaneLayout } from "./pane-layout.js";
+
 /** The v5 boards draw the rail at this width; it only widens from here. */
 export const DEFAULT_RAIL_WIDTH = 264;
 /** Still leaves the terminal and Details their minimum widths at the smallest window. */
@@ -55,6 +57,7 @@ export type WorkspaceLayoutsSnapshot = {
   railWidth?: number;
   pageWidth?: number;
   drawerHeight?: number;
+  paneLayout?: PaneLayout;
 };
 
 export type WorkspaceLayoutRequest = {
@@ -71,6 +74,7 @@ export type LayoutApi = {
   setRailWidth(width: number): Promise<void>;
   /** null forgets the dragged width, so the panel sizes itself again. */
   setPageWidth(width: number | null): Promise<void>;
+  setPaneLayout?(layout: PaneLayout | null): Promise<void>;
   setDrawerHeight(height: number): Promise<void>;
 };
 
@@ -79,5 +83,6 @@ export const layoutChannels = {
   setWorkspaceViewState: "alfred:layout:set-workspace-view-state",
   setRailWidth: "alfred:layout:set-rail-width",
   setPageWidth: "alfred:layout:set-page-width",
+  setPaneLayout: "alfred:layout:set-pane-layout",
   setDrawerHeight: "alfred:layout:set-drawer-height",
 } as const;

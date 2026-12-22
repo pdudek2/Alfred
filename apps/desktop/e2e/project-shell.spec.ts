@@ -78,11 +78,9 @@ test("proves the project-first shell without replacing xterm", async ({ harness 
   await switchProject(page, "Fixture Beta");
   await switchProject(page, "Fixture Alpha");
 
-  // The active project lists its agent, the focus, in its tree and its five shells on the drawer's tabs;
-  // Free Chats keep their rows.
   await expect(navigator.locator(".project-session[data-session-id^='manual-']")).toHaveCount(0);
   const activeSessionGroup = page.getByRole("list", { name: "Sessions in Fixture Alpha" });
-  await expect(activeSessionGroup.locator(".session-tree-row")).toHaveCount(1);
+  await expect(activeSessionGroup.locator(".session-tree-row")).toHaveCount(6);
   const shellTabs = page.getByRole("tablist", { name: "Shells" });
   await expect(shellTabs.getByRole("tab")).toHaveCount(5);
   await expect(shellTabs.getByRole("tab", { name: new RegExp(longSessionLabel) })).toBeVisible();
@@ -91,7 +89,7 @@ test("proves the project-first shell without replacing xterm", async ({ harness 
   await expect(activeSessionGroup.getByRole("button", { name: "Restored scratch fixture 1" })).toHaveCount(0);
   await expect(freeChats.getByRole("button", { name: "Restored scratch fixture 1" })).toHaveCount(0);
   await expect((await listMainProcessTerminals(page)).restoredSessions).toHaveLength(1);
-  await expect(navigator.getByRole("button", { name: "Deck", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("workbench-shell")).toHaveClass(/surface-work/);
   await expect(header.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Fixture Alpha");
   // Free Chats in Beta's scope put no state glyph on the Beta row.
   await expect(navigator.getByRole("button", { name: "Fixture Beta project" }).locator(".project-row-state")).toHaveCount(0);

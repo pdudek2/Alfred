@@ -3,6 +3,7 @@ import type { SessionTile } from "./session-state";
 import {
   deckAgentSessions,
   deckFocusSession,
+  isSplitCandidate,
   drawerSessions,
   isFreeChatPath,
   isFreeChatScope,
@@ -31,6 +32,16 @@ function shell(overrides: Partial<SessionTile> = {}): SessionTile {
 }
 
 describe("session scope", () => {
+  it("only offers running terminals to open beside a pane", () => {
+    const live = session({ runtimeId: "one" });
+    expect(isSplitCandidate(live)).toBe(true);
+    expect(isSplitCandidate(session())).toBe(false);
+    expect(isSplitCandidate({ ...live, stage: "staged" })).toBe(false);
+    for (const runtimeStatus of ["starting", "restored", "exited", "error", "unavailable"] as const) {
+      expect(isSplitCandidate({ ...live, runtimeStatus })).toBe(false);
+    }
+  });
+
   it("splits a project's live sessions into deck agents and drawer shells", () => {
     const sessions = [
       session({ id: "codex-1" }),
@@ -44,8 +55,8 @@ describe("session scope", () => {
       shell({ id: "other-project-shell", workspaceId: "B" }),
     ];
 
-    expect(deckAgentSessions(sessions, "A").map((item) => item.id)).toEqual(["codex-1", "typed-1", "ended-codex"]);
-    expect(drawerSessions(sessions, "A").map((item) => item.id)).toEqual(["manual-1", "dev-1"]);
+    expect(deckAgentSessions(sessions, "A").map((item) => item.id)).toEqual(["codex-1", "ended-codex"]);
+    expect(drawerSessions(sessions, "A").map((item) => item.id)).toEqual(["manual-1", "dev-1", "typed-1"]);
     expect(isShellSession(shell({ command: "claude" }))).toBe(false);
     // A shell selected last never becomes the focus, which picks among agents.
     expect(deckFocusSession(deckAgentSessions(sessions, "A"), "manual-1")?.id).toBe("codex-1");

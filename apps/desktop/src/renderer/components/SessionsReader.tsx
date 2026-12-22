@@ -1,6 +1,8 @@
+import { Columns2, GitBranch } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { SessionSummary, TranscriptBlock, TranscriptPage } from "../../shared/sessions-ipc";
-import { EXTERNAL_SOURCE_LABELS, type HistorySummarySentence } from "../history-presentation";
+import type { TranscriptBlock, TranscriptPage } from "../../shared/sessions-ipc";
+import { historyTimestamp, type HistoryRow } from "../history-presentation";
+import { TileKindIcon } from "../tile-kind-icon";
 import type { SessionsPrimaryAction } from "../sessions-projection";
 import { ghosttyVesperTerminalProfile } from "../terminal-visual-profile";
 
@@ -41,8 +43,8 @@ type SessionsReaderProps = {
     reason: string;
   } | null;
   readerRef: RefObject<HTMLDivElement | null>;
-  selected: SessionSummary | null;
-  summary: HistorySummarySentence | null;
+  row: HistoryRow | undefined;
+  branch: string | undefined;
   emptyState: SessionsReaderEmptyState | null;
   status: SessionsReaderStatus;
   pageError: string | null;
@@ -51,6 +53,7 @@ type SessionsReaderProps = {
   onLoadMore: () => void;
   onRetryTranscript: () => void;
   onPrimaryAction: () => void;
+  onBeside?: (() => void) | undefined;
   onReaderModeChange: (mode: "conversation" | "raw") => void;
   onScrollTopChange: (scrollTop: number) => void;
   onFocus: () => void;
@@ -63,8 +66,8 @@ export function SessionsReader({
   savedActions,
   recoveryReview,
   readerRef,
-  selected,
-  summary,
+  row,
+  branch,
   emptyState,
   status,
   pageError,
@@ -73,10 +76,13 @@ export function SessionsReader({
   onLoadMore,
   onRetryTranscript,
   onPrimaryAction,
+  onBeside,
   onReaderModeChange,
   onScrollTopChange,
   onFocus,
 }: SessionsReaderProps) {
+  const selected = row?.summary;
+  const Pane = selected ? "article" : "div";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [discardArmed, setDiscardArmed] = useState(false);
   useEffect(() => { setDiscardArmed(false); }, [selected?.sessionKey]);
@@ -128,46 +134,19 @@ export function SessionsReader({
       }}
     >
       <div className="sessions-reader__body">
-        <div
-          ref={readerRef}
-          className="sessions-reader__scroll"
-          tabIndex={-1}
-          onScroll={(event) => onScrollTopChange(event.currentTarget.scrollTop)}
-        >
-          {!selected && emptyState ? (
-            <div className="sessions-reader__start" role="status">
-              <strong>{emptyState.title}</strong>
-              <p>{emptyState.detail}</p>
-              <div className="sessions-reader__start-actions">
-                <button type="button" onClick={emptyState.primaryAction.onClick}>
-                  {emptyState.primaryAction.label}
-                </button>
-                {emptyState.secondaryAction && (
-                  <button type="button" onClick={emptyState.secondaryAction.onClick}>
-                    {emptyState.secondaryAction.label}
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : !selected ? (
-            <div className="sessions-reader__empty">
-              <strong>Choose a session from the list.</strong>
-            </div>
-          ) : (
-            <article aria-label={selected.title} className="sessions-transcript">
-              <header>
-                <h1>{selected.title}</h1>
-                {summary && (
-                  <p className="sessions-transcript__summary">
-                    {summary.before}<span>{summary.where}</span>{summary.after}
-                  </p>
-                )}
-              </header>
+        <Pane className="sessions-transcript" aria-label={selected?.title}>
+          {selected && row && (
+            <>
               {(primaryAction || savedActions) && (
-                <div className="sessions-reader__actions">
+                <footer className="sessions-reader__actions">
                   {primaryAction && (
                     <button type="button" className="sessions-reader__primary" onClick={onPrimaryAction}>
                       {primaryAction.label}
+                    </button>
+                  )}
+                  {onBeside && (
+                    <button type="button" onClick={onBeside}>
+                      <Columns2 size={14} aria-hidden="true" /> Open beside
                     </button>
                   )}
                   {savedActions && (
@@ -176,7 +155,6 @@ export function SessionsReader({
                       role="toolbar"
                       aria-label={savedActions.ended ? "Ended session actions" : "Asleep session actions"}
                     >
-                      <span className="sessions-reader__actions-spacer" />
                       <button
                         type="button"
                         className="sessions-reader__discard"
@@ -194,7 +172,7 @@ export function SessionsReader({
                       </button>
                     </div>
                   )}
-                </div>
+                </footer>
               )}
               {savedActionFeedback && (
                 <section
@@ -216,11 +194,15 @@ export function SessionsReader({
                   <span>{recoveryReview.cwd}</span>
                 </section>
               )}
-              {/* The canvas draws Prompt and Commands here. Alfred keeps no per-command record yet, so the
-                  session's own text stands in: the conversation, or a terminal's scrollback. */}
-              <section className="sessions-transcript__section" aria-label={transcriptLabel}>
-                <header>
-                  <h2>{transcriptLabel}</h2>
+              <header>
+                <div className="sessions-transcript__location">
+                  <span title={row.project}>{row.project}</span>
+                  {branch && (
+                    <span className="sessions-transcript__branch" title={branch}>
+                      <GitBranch size={13} aria-label="Branch" />
+                      <span>{branch}</span>
+                    </span>
+                  )}
                   <button
                     ref={detailsTriggerRef}
                     type="button"
@@ -230,38 +212,72 @@ export function SessionsReader({
                   >
                     Run details
                   </button>
-                </header>
-                {status === "loading" ? (
-                  <div className="sessions-reader__empty"><strong>Loading transcript…</strong></div>
-                ) : status === "missing" || status === "error" ? (
-                  <div className="sessions-reader__empty">
-                    <strong>Transcript is unavailable.</strong>
-                    {status === "error" && (
-                      <button type="button" onClick={onRetryTranscript}>Refresh transcript</button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {partial && <p className="sessions-transcript__partial">Transcript is incomplete.</p>}
-                    <TranscriptBlocks blocks={blocks} />
-                    {pageError && (
-                      <p className="sessions-transcript__partial">
-                        {pageError}{" "}
-                        <button type="button" onClick={onRetryTranscript}>Refresh transcript</button>
-                      </p>
-                    )}
-                    {nextCursor && (
-                      <button type="button" className="sessions-transcript__more" onClick={onLoadMore}>
-                        Load more transcript
-                      </button>
-                    )}
-                  </>
-                )}
-              </section>
-            </article>
+                </div>
+                <h2 title={selected.title}>{selected.title}</h2>
+                <p>
+                  {selected.source === "managed" && "Alfred · "}{row.program} ·{" "}
+                  <time dateTime={new Date(selected.updatedAt).toISOString()}>{historyTimestamp(selected.updatedAt)}</time>
+                  {" · "}<span data-state={row.status.kind}>{row.stateLabel}</span>
+                </p>
+              </header>
+            </>
           )}
-        </div>
-        {detailsOpen && selected && (
+          <div
+            ref={readerRef}
+            className="sessions-reader__scroll"
+            role={selected ? "region" : undefined}
+            aria-label={selected ? transcriptLabel : undefined}
+            tabIndex={-1}
+            onScroll={(event) => onScrollTopChange(event.currentTarget.scrollTop)}
+          >
+            {!row && emptyState ? (
+              <div className="sessions-reader__start" role="status">
+                <strong>{emptyState.title}</strong>
+                <p>{emptyState.detail}</p>
+                <div className="sessions-reader__start-actions">
+                  <button type="button" onClick={emptyState.primaryAction.onClick}>
+                    {emptyState.primaryAction.label}
+                  </button>
+                  {emptyState.secondaryAction && (
+                    <button type="button" onClick={emptyState.secondaryAction.onClick}>
+                      {emptyState.secondaryAction.label}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : !row ? (
+              <div className="sessions-reader__empty">
+                <strong>Choose a session from the list.</strong>
+              </div>
+            ) : status === "loading" ? (
+              <div className="sessions-reader__empty"><strong>Loading transcript…</strong></div>
+            ) : status === "missing" || status === "error" ? (
+              <div className="sessions-reader__empty">
+                <strong>Transcript is unavailable.</strong>
+                {status === "error" && (
+                  <button type="button" onClick={onRetryTranscript}>Refresh transcript</button>
+                )}
+              </div>
+            ) : (
+              <>
+                {partial && <p className="sessions-transcript__partial">Transcript is incomplete.</p>}
+                <TranscriptBlocks blocks={blocks} row={row} />
+                {pageError && (
+                  <p className="sessions-transcript__partial">
+                    {pageError}{" "}
+                    <button type="button" onClick={onRetryTranscript}>Refresh transcript</button>
+                  </p>
+                )}
+                {nextCursor && (
+                  <button type="button" className="sessions-transcript__more" onClick={onLoadMore}>
+                    Load more transcript
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </Pane>
+        {detailsOpen && selected && row && (
           <aside
             id="sessions-run-details"
             className="sessions-run-details"
@@ -280,9 +296,9 @@ export function SessionsReader({
             </header>
             <dl>
               <RunDetail label="Project" value={selected.project.label} />
-              <RunDetail label="Source" value={selected.source === "managed" ? "From Alfred" : EXTERNAL_SOURCE_LABELS[selected.source]} />
+              <RunDetail label="Source" value={selected.source === "managed" ? "From Alfred" : row.program} />
               <RunDetail label="Location" value={selected.locationLabel} technical />
-              {selected.branch && <RunDetail label="Branch" value={selected.branch} technical />}
+              {branch && <RunDetail label="Branch" value={branch} technical />}
               {selected.model && <RunDetail label="Model" value={selected.model} technical />}
               {(selected.delegatedRunCount ?? 0) > 0 && (
                 <RunDetail
@@ -325,12 +341,12 @@ function RunDetail({
   return (
     <div>
       <dt>{label}</dt>
-      <dd className={technical ? "technical" : undefined}>{value}</dd>
+      <dd title={value} className={technical ? "technical" : undefined}>{value}</dd>
     </div>
   );
 }
 
-function TranscriptBlocks({ blocks }: { blocks: TranscriptBlock[] }) {
+function TranscriptBlocks({ blocks, row }: { blocks: TranscriptBlock[]; row: HistoryRow }) {
   const terminalBlocks = blocks.filter((block) => block.kind === "terminal");
   let renderedTerminal = false;
 
@@ -351,7 +367,11 @@ function TranscriptBlocks({ blocks }: { blocks: TranscriptBlock[] }) {
         if (block.kind === "message") {
           return (
             <section className={`sessions-message ${block.role}`} data-testid="transcript-block" key={block.id}>
-              <strong className="sessions-message__role">{roleLabel(block.role)}</strong>
+              <strong className="sessions-message__role">
+                {block.role === "assistant" ? (
+                  <><TileKindIcon kind={row.kind} size={14} />{row.program}</>
+                ) : block.role === "user" ? "You" : "System"}
+              </strong>
               <div className="sessions-message__body">{block.text}</div>
             </section>
           );
@@ -364,10 +384,4 @@ function TranscriptBlocks({ blocks }: { blocks: TranscriptBlock[] }) {
       })}
     </div>
   );
-}
-
-function roleLabel(role: Extract<TranscriptBlock, { kind: "message" }>["role"]): string {
-  if (role === "user") return "You";
-  if (role === "assistant") return "Assistant";
-  return "System";
 }

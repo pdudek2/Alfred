@@ -37,13 +37,15 @@ test("lists only blocked sessions across projects without reflowing the terminal
   // and must stay out of Needs you.
   const trigger = page.getByRole("button", { name: "Needs you, 1 session" });
   await expect(trigger).toBeVisible();
-  await expect(trigger).toHaveText("1 needs you");
+  await expect(trigger.locator(".navigator-count")).toHaveText("1");
   const grid = page.getByTestId("terminal-grid");
   const gridBefore = await elementGeometry(grid);
 
   await trigger.click();
   const popover = page.getByRole("dialog", { name: "Needs you" });
   await expect(popover).toBeVisible();
+  const origin = (await trigger.boundingBox())!;
+  expect((await popover.boundingBox())!.y).toBeCloseTo(origin.y + origin.height + 6, 0);
   await expect(popover.getByRole("list", { name: "Blocked on you" }).getByRole("listitem")).toHaveCount(1);
   await expect(popover).toContainText("Fixture item 1");
   await expect(popover).toContainText("Fixture safety policy blocks launch outside the approved root.");
@@ -117,10 +119,8 @@ test.describe("mixed Needs you actions", () => {
     const popover = await bootstrapMixedAttention(page);
     const trigger = page.getByRole("button", { name: "Needs you, 2 sessions" });
     const rows = popover.getByRole("list", { name: "Blocked on you" }).getByRole("listitem");
-    await expect(trigger).toHaveText("2 need you");
     await expect(rows).toHaveCount(2);
-    const headerCount = Number((await trigger.innerText()).match(/^\d+/)?.[0]);
-    expect(await rows.count()).toBe(headerCount);
+    await expect(trigger.locator(".navigator-count")).toHaveText(String(await rows.count()));
     await expect(popover).not.toContainText("Fixture item 3");
     await expect(popover).not.toContainText("Fixture item 4");
     await expect(popover).not.toContainText("Restored fixture");
@@ -166,7 +166,7 @@ test.describe("mixed Needs you actions", () => {
         ? { args: snapshot.args, command: snapshot.command, workspaceId: snapshot.workspaceId }
         : null;
     }).toEqual({ args: ["fixture item 3\n"], command: "/usr/bin/printf", workspaceId: "A" });
-    await expect(trigger).toHaveText("2 need you");
+    await expect(trigger.locator(".navigator-count")).toHaveText("2");
 
   });
 
@@ -184,7 +184,6 @@ test.describe("mixed Needs you actions", () => {
       await expect(page.getByRole("region", { name: "History" })).toBeVisible();
       await expectSameNode(before, screen, "Work→History replaced the xterm screen");
       expect(await documentOverflow(page)).toBe(0);
-      // Escape is the keyboard's way back to the deck; the rail's Deck row is the mouse's.
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("desk-runtime-surface")).toBeVisible();
       await expectSameNode(before, screen, "History→Work replaced the xterm screen");

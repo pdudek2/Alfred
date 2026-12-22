@@ -1,5 +1,3 @@
-/* History, after the v4 canvas: a quiet list on the left and one session on the right. */
-
 .workspace-layout.surface-sessions .orchestrator-surface {
   min-height: 0;
   overflow: hidden;
@@ -10,34 +8,114 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  display: flex;
-  padding: 0 16px 16px 8px;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / clamp(235px, 31%, 351px) minmax(0, 1fr);
+  --history-inset: max(clamp(20px, 3vw, 52px), (var(--history-width, 100%) - 1120px) / 2);
+  padding-inline: var(--history-inset);
   color: var(--text-secondary);
   font-family: var(--sans);
 }
 
-/* ---------- List ---------- */
-
-/* 380px of list on the canvas, plus the column's own padding and hairline. */
-.sessions-navigator {
-  flex: none;
-  width: 397px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding-right: 16px;
-  border-right: 1px solid var(--border);
+.mac-frame[data-sidebar-hidden] .sessions-surface {
+  --history-width: 100vw;
 }
 
-.sessions-navigator__search {
-  flex: 1 1 auto;
-  min-width: 0;
+.mac-frame[data-sidebar-hidden] .history-toolbar {
+  padding-left: max(0px, 98px - var(--history-inset));
+}
+
+.history-header {
+  grid-column: 1 / -1;
+  padding: 32px 0 21px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font: 400 13px/18px var(--sans);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.history-header :is(button, label, select, input) {
+  -webkit-app-region: no-drag;
+}
+
+.history-toolbar,
+.history-sidebar-controls,
+.history-day,
+.sessions-navigator__filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-toolbar h1 {
+  margin: 0 4px 0 0;
+  color: var(--text-primary);
+  font: 550 24px/30px var(--sans);
+  letter-spacing: -0.035em;
+}
+
+.history-toolbar [role="status"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.history-header :where(.history-toolbar, .history-day) > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  border-radius: 6px;
   height: 32px;
+  min-width: 28px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.history-back:first-child { margin-left: -6px; }
+.history-sidebar-controls { margin-right: 8px; }
+.history-header:has(.history-day) .history-back { margin-right: 12px; }
+
+.history-toolbar .history-filters,
+.history-day button {
+  background: var(--surface-control);
+  color: var(--text-secondary);
+  padding-inline: 12px;
+}
+
+.history-header :where(.history-toolbar, .history-day) > button:hover,
+.history-toolbar .history-filters[aria-expanded="true"] {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.history-header button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.history-day,
+.sessions-navigator__filters {
+  gap: 18px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.history-day strong { color: var(--text-primary); }
+.history-day button { margin-left: auto; }
+
+.sessions-navigator__search {
+  width: min(41%, 420px);
+  margin-left: auto;
+  min-width: 0;
+  height: 33px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  border-radius: 9px;
+  border-radius: 6px;
   background: var(--surface-control);
   color: var(--text-muted);
 }
@@ -78,39 +156,6 @@
   box-shadow: inset 0 0 0 1px var(--focus-border);
 }
 
-/* The count and project scope end the search row: four source tabs leave no room for them beside the tabs. */
-.sessions-navigator__filters {
-  flex: none;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 2px;
-}
-
-/* The bottom padding keeps the tabs' pulled-in targets off the results list. */
-.sessions-navigator__tabs {
-  flex: none;
-  padding: 12px 10px 4px;
-}
-
-/* The tabs sit in an 18px line on the canvas; the shared 24px click target is pulled back in. */
-.sessions-navigator .sessions-navigator__tabs [role="tab"] {
-  margin-block: -3px;
-}
-
-/* The canvas reads "41 in Alfred": the count, then the project the list is scoped to. */
-.sessions-navigator__scope {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-faint);
-  font: 400 12px/16px var(--sans);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .sessions-navigator__project {
   min-width: 0;
   display: inline-flex;
@@ -123,7 +168,7 @@
   appearance: none;
   field-sizing: content;
   min-width: 0;
-  max-width: 128px;
+  max-width: 260px;
   height: 24px;
   border: 0;
   border-radius: 6px;
@@ -145,35 +190,17 @@
   color: var(--text-primary);
 }
 
-.sessions-navigator__scope > button {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin-left: 2px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 7px;
-  padding: 0;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-
-.sessions-navigator__scope > button:hover {
-  color: var(--text-primary);
-}
-
-.sessions-navigator__scope > button:disabled {
-  color: var(--text-faint);
-  opacity: 0.5;
-  cursor: default;
-}
-
-.sessions-navigator__project select:focus-visible,
-.sessions-navigator__scope > button:focus-visible {
+.history-header :is(select, button):focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: 1px;
+}
+
+.sessions-navigator {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px 16px 0;
+  border-right: 1px solid var(--border);
 }
 
 .sessions-navigator__notice {
@@ -184,28 +211,6 @@
   gap: 2px 8px;
   color: var(--text-faint);
   font: 400 12px/16px var(--sans);
-}
-
-.sessions-navigator__notice button {
-  border: 0;
-  border-radius: 4px;
-  padding: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.sessions-navigator__notice button:hover {
-  color: var(--text-primary);
-}
-
-.sessions-navigator__notice button:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: 1px;
 }
 
 .sessions-results {
@@ -227,13 +232,13 @@
 
 .sessions-result {
   width: 100%;
-  height: 34px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 3px 8px;
   border: 0;
-  border-radius: 9px;
-  padding: 0 10px;
+  border-radius: 7px;
+  padding: 9px 10px;
   background: transparent;
   color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
@@ -257,27 +262,38 @@
   outline-offset: -2px;
 }
 
-.sessions-result__title {
-  flex: 1 1 auto;
-  min-width: 0;
+.sessions-result__program {
+  display: grid;
+  place-items: center;
+}
+
+.sessions-result__title,
+.sessions-result__project {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sessions-result__kind,
 .sessions-result__age {
-  flex: none;
   color: var(--text-faint);
+  font: 400 12px/16px var(--sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sessions-result__meta {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
   font: 400 12px/16px var(--sans);
   white-space: nowrap;
 }
 
-.sessions-result__age {
-  min-width: 26px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
+.sessions-result__meta [aria-hidden] { display: flex; }
+.sessions-surface :is([data-state="needs-you"], [data-state="your-turn"]) { color: var(--signal); }
+.sessions-surface [data-state="failed"] { color: var(--signal-danger); }
 
 .sessions-navigator__maintenance {
   flex: none;
@@ -300,7 +316,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px 0;
+  padding: 8px 0 0;
   color: var(--text-faint);
   font: 400 12px/16px var(--sans);
   font-variant-numeric: tabular-nums;
@@ -335,7 +351,6 @@
 /* ---------- Reader ---------- */
 
 .sessions-reader {
-  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -347,7 +362,7 @@
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .sessions-reader--details-open .sessions-reader__body {
@@ -355,6 +370,8 @@
 }
 
 .sessions-reader__scroll {
+  flex: 1;
+  padding: 12px 4px 24px 0;
   min-width: 0;
   min-height: 0;
   overflow-x: hidden;
@@ -381,65 +398,104 @@
   background: var(--surface-control-hover);
 }
 
-/* 760px of text on the canvas, plus the article's own side padding. */
 .sessions-transcript {
   min-width: 0;
-  max-width: 804px;
-  padding: 4px 8px 32px 36px;
+  min-height: 0;
+  padding-left: clamp(24px, 3vw, 48px);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+}
+
+.sessions-reader--details-open .sessions-transcript {
+  padding-inline: 24px;
 }
 
 .sessions-transcript > header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sessions-transcript h1 {
-  margin: 0;
-  color: var(--text-primary);
-  font: 600 17px/22px var(--sans);
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-
-.sessions-transcript__summary {
-  margin: 0;
+  flex: none;
+  padding: 26px 0 20px;
   color: var(--text-muted);
   font: 400 13px/19px var(--sans);
 }
 
-.sessions-transcript__summary span {
-  color: var(--text-secondary);
-}
-
-.sessions-reader__actions,
-.sessions-reader__saved-actions {
+.sessions-transcript__location,
+.sessions-transcript__branch {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
-.sessions-reader__saved-actions,
-.sessions-reader__actions-spacer {
-  flex: 1 1 auto;
+.sessions-transcript__branch { gap: 5px; }
+.sessions-transcript__branch svg { flex: none; }
+
+.sessions-transcript__location > span:first-child,
+.sessions-transcript__branch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessions-transcript__location button {
+  flex: none;
+  margin-left: auto;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sessions-transcript__location button:hover {
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+.sessions-transcript h2 {
+  margin: 10px 0 4px;
+  color: var(--text-primary);
+  font: 550 21px/26px var(--sans);
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.sessions-transcript > header p { margin: 0; }
+.sessions-transcript > header time { white-space: nowrap; }
+
+/* Tab from the results reaches the primary action before Run details. */
+.sessions-reader__actions {
+  order: 2;
+  flex: none;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding: 14px 0 18px;
+}
+
+.sessions-reader__saved-actions {
+  margin-right: auto;
 }
 
 .sessions-reader__actions button,
 .sessions-reader__start-actions button {
-  height: 30px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 6px;
   padding: 0 12px;
-  background: var(--surface-control);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  color: var(--text-primary);
+  background: transparent;
+  color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
   white-space: nowrap;
   cursor: pointer;
@@ -450,15 +506,9 @@
   background: var(--surface-control-hover);
 }
 
-.sessions-reader__actions button:disabled {
-  color: var(--text-faint);
-  cursor: default;
-}
-
 .sessions-reader__actions .sessions-reader__primary,
 .sessions-reader__start-actions button:first-child {
   background: var(--text-primary);
-  box-shadow: none;
   color: var(--surface-panel);
   font-weight: 500;
 }
@@ -469,8 +519,6 @@
 }
 
 .sessions-reader__actions .sessions-reader__discard {
-  background: transparent;
-  box-shadow: none;
   color: var(--signal-danger);
 }
 
@@ -478,21 +526,19 @@
   background: var(--signal-danger-soft);
 }
 
-.sessions-reader__actions .sessions-reader__discard:disabled {
-  color: var(--text-faint);
-}
-
-.sessions-reader__actions button:focus-visible,
-.sessions-reader__start-actions button:focus-visible,
-.sessions-transcript__section button:focus-visible,
+.sessions-transcript button:focus-visible,
 .sessions-run-details button:focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: 2px;
 }
 
-/* What a review, apply or discard came to, and the reason a resume needs a second look. */
 .sessions-saved-action-feedback,
 .sessions-recovery-review {
+  order: 1;
+  max-height: 22vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
   display: grid;
   gap: 2px;
   border-radius: 10px;
@@ -519,57 +565,23 @@
   overflow-wrap: anywhere;
 }
 
-.sessions-transcript__section {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.sessions-transcript__section > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sessions-transcript__section h2 {
-  margin: 0;
-  color: var(--text-faint);
-  font: 500 12px/16px var(--sans);
-}
-
-.sessions-transcript__section > header button,
 .sessions-transcript__partial button,
 .sessions-reader__empty button {
   border: 0;
   border-radius: 4px;
   padding: 0;
   background: none;
-  color: var(--text-muted);
-  font: 400 12px/16px var(--sans);
-  cursor: pointer;
-}
-
-.sessions-transcript__section > header button:hover,
-.sessions-transcript__partial button:hover,
-.sessions-reader__empty button:hover {
-  color: var(--text-primary);
-}
-
-/* The label keeps its 16px line; the margins only give the click target its 24px. */
-.sessions-transcript__section > header button {
-  height: 24px;
-  margin: -4px;
-  padding: 0 4px;
-}
-
-.sessions-transcript__partial button,
-.sessions-reader__empty button {
+  color: var(--text-secondary);
+  font: inherit;
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.sessions-transcript__partial button:hover,
+.sessions-reader__empty button:hover {
+  color: var(--text-primary);
 }
 
 .sessions-transcript__partial,
@@ -585,31 +597,26 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 24px;
 }
 
-.sessions-message {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.sessions-transcript__blocks > :last-child {
-  border-bottom: 0;
+.sessions-transcript__partial + .sessions-transcript__blocks {
+  margin-top: 16px;
 }
 
 .sessions-message__role {
-  color: var(--text-faint);
-  font: 500 12px/16px var(--sans);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font: 550 13px/18px var(--sans);
 }
 
 .sessions-message__body {
-  min-width: 0;
-  max-width: 64ch;
+  max-width: 76ch;
   color: var(--text-secondary);
-  font: 400 14px/21px var(--sans);
+  font: 400 14px/23px var(--sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -621,7 +628,6 @@
 .sessions-transcript__blocks pre {
   min-width: 0;
   margin: 0;
-  padding: 12px 0;
   overflow-x: auto;
   color: var(--text-secondary);
   font-size: 13px;
@@ -648,7 +654,7 @@
 
 /* Nothing selected, or nothing to show. */
 .sessions-reader__empty {
-  padding: 4px 8px 0 36px;
+  padding-top: 12px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -661,13 +667,24 @@
   font-weight: 400;
 }
 
-.sessions-transcript__section .sessions-reader__empty {
-  padding: 12px 0 0;
+.sessions-navigator:has(.sessions-results:only-child:empty) {
+  display: none;
+}
+
+.sessions-navigator:has(.sessions-results:only-child:empty) + .sessions-reader {
+  grid-column: 1 / -1;
+}
+
+.sessions-reader:has(.sessions-reader__start) .sessions-transcript {
+  padding-left: 0;
 }
 
 .sessions-reader__start {
-  width: min(540px, 100%);
-  padding: clamp(32px, 12vh, 110px) 8px 32px 36px;
+  width: min(460px, 100%);
+  padding: clamp(32px, 14vh, 132px) 0 32px;
+  margin-inline: auto;
+  text-align: center;
+  align-items: center;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -696,6 +713,7 @@
 
 /* Run details: where the session ran and the raw transcript switch. */
 .sessions-run-details {
+  padding-block: 24px;
   min-width: 0;
   min-height: 0;
   overflow-x: hidden;
@@ -790,7 +808,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .sessions-reader--details-open .sessions-reader__scroll {
+  .sessions-reader--details-open .sessions-transcript {
     display: none;
   }
 

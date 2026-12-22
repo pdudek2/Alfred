@@ -15,6 +15,7 @@ const terminalChannels = {
   reconcile: "alfred:terminal:reconcile",
   prepareLaunch: "alfred:terminal:prepare-launch",
   create: "alfred:terminal:create",
+  pasteContext: "alfred:terminal:paste-context",
   write: "alfred:terminal:write",
   resize: "alfred:terminal:resize",
   kill: "alfred:terminal:kill",
@@ -61,6 +62,7 @@ const layoutChannels = {
   setWorkspaceViewState: "alfred:layout:set-workspace-view-state",
   setRailWidth: "alfred:layout:set-rail-width",
   setPageWidth: "alfred:layout:set-page-width",
+  setPaneLayout: "alfred:layout:set-pane-layout",
   setDrawerHeight: "alfred:layout:set-drawer-height",
 } as const;
 
@@ -77,6 +79,8 @@ const workspaceChannels = {
   readFile: "alfred:workspace:read-file",
   readTextFile: "alfred:workspace:read-text-file",
   listDir: "alfred:workspace:list-dir",
+  watchFiles: "alfred:workspace:watch-files",
+  filesChanged: "alfred:workspace:files-changed",
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
   fileBase: "alfred:workspace:file-base",
@@ -97,13 +101,15 @@ const sessionsChannels = {
 const analyticsChannels = {
   planLimits: "alfred:analytics:plan-limits",
   summary: "alfred:analytics:summary",
+  daySessions: "alfred:analytics:day-sessions",
 } as const satisfies AnalyticsChannels;
 
 const previewChannels = {
   navigate: "alfred:preview:navigate",
   point: "alfred:preview:point",
   cancelPoint: "alfred:preview:cancel-point",
-  sendPoint: "alfred:preview:send-point",
+  pastePoint: "alfred:preview:paste-point",
+  copyPoint: "alfred:preview:copy-point",
   event: "alfred:preview:event",
 } as const satisfies PreviewChannels;
 
@@ -128,6 +134,7 @@ const terminal: TerminalApi = {
   prepareLaunch: (request) =>
     ipcRenderer.invoke(terminalChannels.prepareLaunch, request) as ReturnType<TerminalApi["prepareLaunch"]>,
   create: (request) => ipcRenderer.invoke(terminalChannels.create, request) as ReturnType<TerminalApi["create"]>,
+  pasteContext: (request) => ipcRenderer.invoke(terminalChannels.pasteContext, request) as ReturnType<TerminalApi["pasteContext"]>,
   write: (request) => {
     ipcRenderer.send(terminalChannels.write, request);
   },
@@ -180,6 +187,7 @@ const layout: LayoutApi = {
     ipcRenderer.invoke(layoutChannels.setWorkspaceViewState, request) as ReturnType<LayoutApi["setWorkspaceViewState"]>,
   setRailWidth: (width) => ipcRenderer.invoke(layoutChannels.setRailWidth, width) as ReturnType<LayoutApi["setRailWidth"]>,
   setPageWidth: (width) => ipcRenderer.invoke(layoutChannels.setPageWidth, width) as ReturnType<LayoutApi["setPageWidth"]>,
+  setPaneLayout: (layout) => ipcRenderer.invoke(layoutChannels.setPaneLayout, layout) as Promise<void>,
   setDrawerHeight: (height) =>
     ipcRenderer.invoke(layoutChannels.setDrawerHeight, height) as ReturnType<LayoutApi["setDrawerHeight"]>,
 };
@@ -204,6 +212,15 @@ const workspace: WorkspaceApi = {
   readFile: (request) => ipcRenderer.invoke(workspaceChannels.readFile, request) as ReturnType<WorkspaceApi["readFile"]>,
   readTextFile: (request) => ipcRenderer.invoke(workspaceChannels.readTextFile, request) as ReturnType<WorkspaceApi["readTextFile"]>,
   listDir: (request) => ipcRenderer.invoke(workspaceChannels.listDir, request) as ReturnType<WorkspaceApi["listDir"]>,
+  watchFiles: (request, onChange) => {
+    const listener = () => onChange();
+    ipcRenderer.on(workspaceChannels.filesChanged, listener);
+    ipcRenderer.send(workspaceChannels.watchFiles, request);
+    return () => {
+      ipcRenderer.off(workspaceChannels.filesChanged, listener);
+      ipcRenderer.send(workspaceChannels.watchFiles, null);
+    };
+  },
   fileMarks: (request) => ipcRenderer.invoke(workspaceChannels.fileMarks, request) as ReturnType<WorkspaceApi["fileMarks"]>,
   listFiles: (request) => ipcRenderer.invoke(workspaceChannels.listFiles, request) as ReturnType<WorkspaceApi["listFiles"]>,
   fileBase: (request) => ipcRenderer.invoke(workspaceChannels.fileBase, request) as ReturnType<WorkspaceApi["fileBase"]>,
@@ -233,6 +250,7 @@ const sessions: SessionsApi = {
 const analytics: AnalyticsApi = {
   planLimits: (provider) => ipcRenderer.invoke(analyticsChannels.planLimits, provider) as ReturnType<AnalyticsApi["planLimits"]>,
   summary: (request) => ipcRenderer.invoke(analyticsChannels.summary, request) as ReturnType<AnalyticsApi["summary"]>,
+  daySessions: (request) => ipcRenderer.invoke(analyticsChannels.daySessions, request) as ReturnType<AnalyticsApi["daySessions"]>,
 };
 
 const preview: PreviewApi = {
@@ -241,7 +259,8 @@ const preview: PreviewApi = {
   cancelPoint: () => {
     ipcRenderer.send(previewChannels.cancelPoint);
   },
-  sendPoint: (request) => ipcRenderer.invoke(previewChannels.sendPoint, request) as ReturnType<PreviewApi["sendPoint"]>,
+  pastePoint: (request) => ipcRenderer.invoke(previewChannels.pastePoint, request) as ReturnType<PreviewApi["pastePoint"]>,
+  copyPoint: (request) => ipcRenderer.invoke(previewChannels.copyPoint, request) as ReturnType<PreviewApi["copyPoint"]>,
   onEvent: sharedSubscription<PreviewEvent>(previewChannels.event),
 };
 

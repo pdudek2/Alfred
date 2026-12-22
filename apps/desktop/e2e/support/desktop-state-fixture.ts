@@ -20,8 +20,10 @@ export type DesktopStateFixtureOptions = {
   blockedStagedItem?: number;
   waitingStagedItem?: number;
   projectShell?: boolean;
+  extraProjects?: string[];
   restoredScratchSessions?: number;
   restoredSessions?: number;
+  terminalScrollbackRetention?: DesktopStateFile["privacySettings"]["terminalScrollbackRetention"];
   unsafeRecoveryItem?: number;
   externalSessionFixture?: "mixed";
   externalSessionSummaryCount?: number;
@@ -68,25 +70,26 @@ export async function createDesktopFixture(
       await mkdir(path.join(root, "deploy", "releases", "own"), { recursive: true });
       await writeFile(path.join(root, "deploy", "releases", "own", "release.json"), JSON.stringify({ mainHash: "same" }));
     }
+    const agents = ["codex", "claude", "agy"];
     await Promise.all([
       mkdir(path.join(paths.home, ".config"), { recursive: true }),
       mkdir(path.join(paths.home, ".codex"), { recursive: true }),
       mkdir(path.join(paths.home, ".claude"), { recursive: true }),
-      ...["codex", "claude"].map((agent) =>
+      ...agents.map((agent) =>
         writeFile(
           path.join(paths.home, "bin", agent),
           // Appending to the marker makes the agent print; the hook file says where its hooks would report, and the
-          // args file what Alfred launched it with. Like the real agents, it shows its first prompt (after "--").
+          // args file what Alfred launched it with.
           `#!/bin/sh\nmarker="\${TMPDIR:-/tmp}/alfred-${agent}-fixture-$$"\n`
             + `printf '%s\\n%s\\n' "$ALFRED_HOOK_SOCKET" "$ALFRED_SESSION_ID" > "\${TMPDIR:-/tmp}/alfred-${agent}-hook-$$"\n`
             + `printf '%s\\n' "$@" > "\${TMPDIR:-/tmp}/alfred-${agent}-args-$$"\n`
-            + `prompt=""; seen=""\nfor arg in "$@"; do if [ -n "$seen" ]; then prompt="$arg"; elif [ "$arg" = "--" ]; then seen=1; fi; done\n`
+            + `prompt=""; seen=""\nfor arg in "$@"; do if [ -n "$seen" ]; then prompt="$arg"; elif [ "$arg" = "${agent === "agy" ? "-i" : "--"}" ]; then seen=1; fi; done\n`
             + `printf '${agent} fixture ready\\n' > "$marker"\n`
             + `if [ -n "$prompt" ]; then printf '> %s\\n' "$prompt" >> "$marker"; fi\nexec /usr/bin/tail -f "$marker"\n`,
           { encoding: "utf8", mode: 0o755 },
         )
       ),
-      ...["codex", "claude"].map((agent) =>
+      ...agents.map((agent) =>
         writeFile(
           path.join(paths.home, "bin", `${agent}.cmd`),
           `@echo off\r\necho ${agent} fixture ready\r\nmore\r\n`,
@@ -103,9 +106,14 @@ export async function createDesktopFixture(
       });
     }
 
+    const extraProjects = (options.extraProjects ?? []).map((label, index) => ({
+      id: `extra-${index}`, label, shortLabel: label.slice(0, 2), rootPath: path.join(root, `extra-${index}`),
+    }));
+    await Promise.all(extraProjects.map(project => mkdir(project.rootPath)));
     const workspaces = [
       { id: "A", label: "Fixture Alpha", shortLabel: "FA", rootPath: paths.workspaceA },
       { id: "B", label: "Fixture Beta", shortLabel: "FB", rootPath: paths.workspaceB },
+      ...extraProjects,
       ...(options.projectShell
         ? [
             { id: "C", label: "Fixture Gamma", shortLabel: "FG" },
@@ -187,6 +195,7 @@ export async function createDesktopFixture(
         const unsafe = number === options.unsafeRecoveryItem;
         return {
           clientId: `restored-${number}`,
+          eventLogKey: `fixture.${number}`,
           title: `Restored fixture ${number}`,
           source: "manual" as const,
           workspaceId,
@@ -226,7 +235,7 @@ export async function createDesktopFixture(
       stagedPlans,
       restoredTerminalSessions,
       privacySettings: {
-        terminalScrollbackRetention: "redactedTail",
+        terminalScrollbackRetention: options.terminalScrollbackRetention ?? "redactedTail",
       },
     };
 
@@ -253,7 +262,7 @@ export async function createDesktopFixture(
     }
 
     if (state.version !== DESKTOP_STATE_VERSION) throw new Error("Fixture state version drifted.");
-    const expectedWorkspaceCount = options.projectShell ? 7 : 2;
+    const expectedWorkspaceCount = (options.projectShell ? 7 : 2) + extraProjects.length;
     if (state.workspaces.length !== expectedWorkspaceCount) {
       throw new Error(`Fixture must contain ${expectedWorkspaceCount} workspaces.`);
     }

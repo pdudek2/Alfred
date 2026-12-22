@@ -41,6 +41,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
     if (!result?.ok) {
       if (dir === root) setError(result?.error ?? "This folder cannot be read.");
       delete listing.children[dir];
+      delete listing.truncated[dir];
       redraw();
       return;
     }
@@ -55,7 +56,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
 
   const refresh = useCallback((root: string) => {
     const listing = listingFor(root);
-    for (const dir of new Set([root, ...Object.keys(listing.children)])) void load(root, dir);
+    for (const dir of new Set([root, ...listing.expanded, ...Object.keys(listing.children)])) void load(root, dir);
     void getDesktopWorkspaceApi()?.fileMarks({ path: root }).catch(() => null).then((result) => {
       if (result?.ok) setMarks({ folder: root, marks: result.marks });
     });

@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { agentPages, closeTab, hidePanel, openTab, pagePanelView, showPanel, tabKey, type PagePanelState, type PanelTab } from "./page-panel-state";
+import { agentPages, closeTab, hidePanel, openTab, pagePanelView, panelKey, showPanel, tabKey, type PagePanelState, type PanelTab } from "./page-panel-state";
 
 const file = (path: string, additions = 1) => ({ path, additions, deletions: 0 });
 const page = (path: string): PanelTab => ({ view: "page", path, cwd: "/r" });
 const shown = (files: Parameters<typeof pagePanelView>[0], state: PagePanelState | undefined) => pagePanelView(files, "/r", state).active?.path ?? null;
 
 describe("page panel", () => {
+  it("isolates tabs by session and worktree even when the repo and relative file names match", () => {
+    const root = { workspaceId: "A", id: "agent-1", cwd: "/repo" };
+    const a = { ...root, workTree: { root: "/trees/a" } };
+    const b = { ...root, workTree: { root: "/trees/b" } };
+    const csv: PanelTab = { path: "data.csv", cwd: "/trees/a", view: "code", csv: { raw: false, selected: 1 } };
+    const panels = { [panelKey(a)]: openTab(undefined, [], csv) };
+    for (const other of [root, b, { ...a, id: "agent-2" }, { ...a, workspaceId: "B" }]) {
+      expect(panels[panelKey(other)]).toBeUndefined();
+    }
+    const reopened = openTab(panels[panelKey(a)], [], { view: "code", path: "data.csv", cwd: "/trees/a" });
+    expect(pagePanelView([], "/trees/a", reopened).active).toEqual(csv);
+  });
+
   it("opens with the agent's first page and follows the page edited last", () => {
     expect(shown([file("/r/app.ts")], undefined)).toBeNull();
     expect(shown(undefined, undefined)).toBeNull();
@@ -33,8 +46,7 @@ describe("page panel", () => {
     expect(pagePanelView(files, "/r", state).active).toEqual(code);
     expect(pagePanelView([file("/r/a.html", 2)], "/r", state).active).toEqual(code);
     expect(pagePanelView(files, "/r", state).tabs).toEqual([page("/r/a.html"), shot, code]);
-    // Opening one again moves it to the end, once; a relative and an absolute name are one tab.
-    expect(openTab(state, files, shot).opened).toEqual([code, shot]);
+    expect(openTab(state, files, shot).opened).toEqual([shot, code]);
     expect(openTab(state, files, { view: "code", path: "/r/src/app.ts", cwd: "/r" }).opened).toEqual([shot, { view: "code", path: "/r/src/app.ts", cwd: "/r" }]);
     // A page can be open as a page and as code.
     expect(tabKey(page("/r/a.html"))).not.toBe(tabKey({ view: "code", path: "/r/a.html", cwd: "/r" }));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import {
   TRANSCRIPT_TEXT_LIMIT,
   SESSIONS_PAGE_SIZE,
@@ -16,11 +16,11 @@ import {
   sessionsPrimaryAction,
   type SessionsPrimaryActionRequest,
 } from "../sessions-projection";
+import { dayLabel } from "../session-time";
 import type { SessionTile } from "../session-state";
-import { SESSION_STATE_LABELS, sessionState, type SessionDisplayStatus } from "../session-status";
 import { sessionRelaunchSafety } from "../relaunch-safety";
 import { appendTranscriptPage, type SessionsViewState } from "../sessions-view-state";
-import { historySummarySentence, type HistorySelection } from "../history-presentation";
+import { historyRow, type HistoryRow } from "../history-presentation";
 import { SessionsNavigator } from "./SessionsNavigator";
 import "./history.css";
 import {
@@ -30,9 +30,6 @@ import {
 } from "./SessionsReader";
 
 const SAVED_ACTION_RESULT_TITLES = new Set(["Discard blocked"]);
-
-// A transcript Alfred did not run has no process to report on; it reads as ended.
-const ENDED_STATUS: SessionDisplayStatus = { kind: "done", label: SESSION_STATE_LABELS.done };
 
 export type SessionsSurfaceProps = {
   armedRecoverySessionIds: ReadonlySet<string>;
@@ -47,9 +44,12 @@ export type SessionsSurfaceProps = {
   workspaces: SessionsProjectInput[];
   onBackToWork: () => void;
   onDiscardSavedSession?: (sessionId: string) => void;
-  onPrimaryAction: ((request: SessionsPrimaryActionRequest) => void) | undefined;
+  sidebarControls?: ReactNode;
+  dayHistory?: { day: string; note: string } | null;
+  onAllHistory?: () => void;
+  besideIds?: string[] | undefined;
+  onPrimaryAction: ((request: SessionsPrimaryActionRequest, beside?: boolean) => void) | undefined;
   onRefreshExternalSessions: () => void;
-  onSelectionChange?: (selection: HistorySelection | null) => void;
   onStateChange: Dispatch<SetStateAction<SessionsViewState>>;
 };
 
@@ -66,9 +66,12 @@ export function SessionsSurface({
   workspaces,
   onBackToWork,
   onDiscardSavedSession,
+  sidebarControls,
+  dayHistory,
+  onAllHistory,
+  besideIds,
   onPrimaryAction,
   onRefreshExternalSessions,
-  onSelectionChange,
   onStateChange,
 }: SessionsSurfaceProps) {
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -83,8 +86,7 @@ export function SessionsSurface({
     state.pageIndex,
   ].join("\u0000");
   const previousReconciliationKeyRef = useRef(reconciliationKey);
-  // A selection without pages was made from outside (the deck's Asleep line) and loads on mount.
-  const presetSelectionRef = useRef(state.readerPages.length === 0 ? state.selectedSessionKey : null);
+  const requestedSourceRef = useRef<string | null>(null);
   const [readerStatus, setReaderStatus] = useState<SessionsReaderStatus>(
     state.readerPages.length > 0 ? "ready" : state.selectedSessionKey ? "loading" : "idle",
   );
@@ -120,29 +122,21 @@ export function SessionsSurface({
     }),
     [externalSessions, ranSessions, workspaces],
   );
-  const statusByKey = useMemo(() => {
-    const statuses = new Map<string, SessionDisplayStatus>();
+  const rowsByKey = useMemo(() => {
+    const rows = new Map<string, HistoryRow>();
     for (const item of projection.items) {
       const target = projection.managedTargets.get(item.sessionKey);
       const session = target
         ? sessions.find((candidate) => candidate.id === target.sessionId && candidate.workspaceId === target.workspaceId)
         : undefined;
-      statuses.set(item.sessionKey, session ? sessionState(session, "ready", now) : ENDED_STATUS);
+      rows.set(item.sessionKey, historyRow(item, session, now));
     }
-    return statuses;
+    return rows;
   }, [now, projection.items, projection.managedTargets, sessions]);
   const [activeSessionKey, setActiveSessionKey] = useState<string | null>(
     state.selectedSessionKey ?? projection.items[0]?.sessionKey ?? null,
   );
-  const projectedSelected = projection.items.find((item) => item.sessionKey === state.selectedSessionKey) ?? null;
-  const [selectedSummary, setSelectedSummary] = useState<SessionSummary | null>(projectedSelected);
-  const selectionInProjection = Boolean(
-    state.selectedSessionKey
-    && projection.items.some((item) => item.sessionKey === state.selectedSessionKey),
-  );
-  const selected = selectionInProjection
-    ? projectedSelected ?? (selectedSummary?.sessionKey === state.selectedSessionKey ? selectedSummary : null)
-    : null;
+  const selected = projection.items.find((item) => item.sessionKey === state.selectedSessionKey) ?? null;
   const selectedManagedTarget = selected
     ? projection.managedTargets.get(selected.sessionKey)
       ?? managedTargetForSummary(selected, sessions)
@@ -204,12 +198,12 @@ export function SessionsSurface({
   const clearFilters = useCallback(() => {
     patchState({
       selectedProjectId: "all",
-      source: "all",
+      source: dayHistory ? "managed" : "all",
       query: "",
       pageIndex: 0,
       navigatorScrollTop: 0,
     });
-  }, [patchState]);
+  }, [dayHistory, patchState]);
   const hasActiveFilters = Boolean(
     state.query.trim()
     || state.selectedProjectId !== "all"
@@ -217,7 +211,13 @@ export function SessionsSurface({
   );
   let emptyState: SessionsReaderEmptyState | null = null;
   if (!loadingExternalSessions && projection.items.length === 0) {
-    if (hasActiveFilters) {
+    if (dayHistory && !state.query) {
+      emptyState = {
+        title: "These sessions are no longer available",
+        detail: "The activity is still counted in Analytics.",
+        primaryAction: { label: "View Analytics", onClick: onBackToWork },
+      };
+    } else if (hasActiveFilters) {
       emptyState = {
         title: "No sessions match these filters",
         detail: "Clear the project, source and search to see every session.",
@@ -226,15 +226,15 @@ export function SessionsSurface({
     } else if (externalSessionsError) {
       emptyState = {
         title: "Codex history couldn't be loaded",
-        detail: "Start a session in the deck, or try loading history again.",
-        primaryAction: { label: "Go to Deck", onClick: onBackToWork },
+        detail: "Start a session in your workspace, or try loading history again.",
+        primaryAction: { label: "Go to workspace", onClick: onBackToWork },
         secondaryAction: { label: "Try again", onClick: onRefreshExternalSessions },
       };
     } else {
       emptyState = {
         title: "No sessions yet",
-        detail: "Start a session in the deck. Live and ended sessions appear here.",
-        primaryAction: { label: "Go to Deck", onClick: onBackToWork },
+        detail: "Start a session in your workspace. Live and ended sessions appear here.",
+        primaryAction: { label: "Go to workspace", onClick: onBackToWork },
       };
     }
   }
@@ -253,14 +253,6 @@ export function SessionsSurface({
       setActiveSessionKey(projection.items[0]?.sessionKey ?? null);
     }
   }, [activeSessionKey, projection.items]);
-
-  useEffect(() => {
-    if (projectedSelected) {
-      setSelectedSummary(projectedSelected);
-    } else {
-      setSelectedSummary(null);
-    }
-  }, [projectedSelected, state.selectedSessionKey]);
 
   useEffect(() => {
     if (navigatorRef.current && navigatorRef.current.scrollTop !== state.navigatorScrollTop) {
@@ -284,6 +276,7 @@ export function SessionsSurface({
 
   useEffect(() => () => {
     requestSequenceRef.current += 1;
+    requestedSourceRef.current = null;
   }, []);
 
   const selectSession = useCallback(async (
@@ -292,7 +285,8 @@ export function SessionsSurface({
   ) => {
     const requestSequence = requestSequenceRef.current + 1;
     requestSequenceRef.current = requestSequence;
-    setSelectedSummary(summary);
+    const sourceKey = summary.contentSessionKey ?? summary.sessionKey;
+    requestedSourceRef.current = sourceKey;
     onStateChange((current) => ({
       ...current,
       selectedSessionKey: summary.sessionKey,
@@ -310,7 +304,7 @@ export function SessionsSurface({
           return;
         }
         const page = await sessionsApi.readTranscriptPage({
-          sessionKey: summary.contentSessionKey ?? summary.sessionKey,
+          sessionKey: sourceKey,
           ...(readerMode === "raw" ? { mode: "raw" as const } : {}),
         });
         if (requestSequenceRef.current !== requestSequence) return;
@@ -370,7 +364,7 @@ export function SessionsSurface({
       return;
     }
     requestSequenceRef.current += 1;
-    setSelectedSummary(null);
+    requestedSourceRef.current = null;
     setReaderStatus("idle");
     setReaderPageError(null);
     onStateChange((current) => {
@@ -387,18 +381,17 @@ export function SessionsSurface({
   }, [onStateChange, projection.items, reconciliationKey, selectSession, state.pageIndex, state.selectedSessionKey]);
 
   useEffect(() => {
-    const presetKey = presetSelectionRef.current;
-    presetSelectionRef.current = null;
-    const preset = presetKey ? projection.items.find((item) => item.sessionKey === presetKey) : undefined;
-    if (preset) void selectSession(preset);
-  }, [projection.items, selectSession]);
+    if (!selected) return;
+    const source = requestedSourceRef.current ?? state.readerPages[0]?.sessionKey;
+    if (!source || (selected.contentSessionKey && selected.contentSessionKey !== source)) {
+      void selectSession(selected, state.readerMode);
+    }
+  }, [selected, selectSession, state.readerMode, state.readerPages]);
 
-  const selectedStatus = selected ? statusByKey.get(selected.sessionKey) ?? ENDED_STATUS : null;
-  const selectedTitle = selected?.title ?? null;
-  useEffect(() => {
-    onSelectionChange?.(selectedTitle !== null && selectedStatus ? { title: selectedTitle, status: selectedStatus } : null);
-  }, [onSelectionChange, selectedStatus, selectedTitle]);
-  useEffect(() => () => onSelectionChange?.(null), [onSelectionChange]);
+  const branch = selectedManagedSession?.workTree?.branch ?? selected?.branch
+    ?? (selected?.source === "managed" && selected.contentSessionKey
+      ? externalSessions.find(item => item.contentSessionKey === selected.contentSessionKey)?.branch
+      : undefined);
 
   const loadMore = useCallback(async () => {
     if (!selected || !sessionsApi || (selected.source === "managed" && !selected.contentSessionKey)) return;
@@ -436,6 +429,15 @@ export function SessionsSurface({
       }}
     >
       <SessionsNavigator
+        sidebarControls={sidebarControls}
+        onBack={onBackToWork}
+        day={dayHistory && (
+          <div className="history-day">
+            <strong>{dayLabel(dayHistory.day)}</strong>
+            <span>{dayHistory.note}</span>
+            <button onClick={onAllHistory}>All History</button>
+          </div>
+        )}
         activeSessionKey={activeSessionKey}
         externalSessionsError={externalSessionsError}
         loadingExternalSessions={loadingExternalSessions}
@@ -445,7 +447,7 @@ export function SessionsSurface({
         searchRef={searchRef}
         showControls={loadingExternalSessions || projection.total > 0 || hasActiveFilters}
         state={state}
-        statusByKey={statusByKey}
+        rowsByKey={rowsByKey}
         now={now}
         workspaces={workspaces}
         onActiveSessionKeyChange={setActiveSessionKey}
@@ -454,7 +456,6 @@ export function SessionsSurface({
         onSelectProject={(selectedProjectId) => {
           patchState({
             selectedProjectId,
-            query: "",
             pageIndex: 0,
             navigatorScrollTop: 0,
           });
@@ -485,8 +486,8 @@ export function SessionsSurface({
             : null
         }
         readerRef={readerRef}
-        selected={selected}
-        summary={selected && selectedStatus ? historySummarySentence(selected, selectedStatus.kind, now) : null}
+        row={selected ? rowsByKey.get(selected.sessionKey) : undefined}
+        branch={branch}
         emptyState={emptyState}
         status={readerStatus}
         pageError={readerPageError}
@@ -496,6 +497,10 @@ export function SessionsSurface({
         onRetryTranscript={() => {
           if (selected) void selectSession(selected);
         }}
+        onBeside={primaryActionRequest && besideIds && selectedRecoverySafety?.safe !== false
+          && !besideIds.includes(primaryActionRequest.target?.sessionId ?? "")
+          && ["recover", "reveal", "resume-external"].includes(primaryActionRequest.action.kind)
+          ? () => onPrimaryAction?.(primaryActionRequest, true) : undefined}
         onPrimaryAction={() => {
           if (primaryActionRequest) onPrimaryAction?.(primaryActionRequest);
         }}

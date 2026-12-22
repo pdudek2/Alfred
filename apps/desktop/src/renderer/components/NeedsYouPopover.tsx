@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import type { AttentionProjection } from "../attention-projection";
 import { AlfredSignalGlyph } from "./AlfredSignalGlyph";
 import "./needs-you-popover.css";
@@ -49,17 +49,6 @@ export function NeedsYouPopover({
   // or clicking elsewhere hands focus to that target instead.
   const restoreFocusOnCloseRef = useRef(true);
 
-  // It hangs under its own button, as on the Needs board, not against the window's edge.
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
-  useLayoutEffect(() => {
-    const place = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (rect) setAnchor({ top: rect.bottom + 6, right: Math.max(12, window.innerWidth - rect.right) });
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [triggerRef]);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     const previous = previouslyFocusedRef.current;
@@ -115,7 +104,6 @@ export function NeedsYouPopover({
     <div
       ref={dialogRef}
       className="needs-you-popover"
-      style={anchor ? { top: anchor.top, right: anchor.right } : undefined}
       role="dialog"
       aria-label="Needs you"
       tabIndex={-1}

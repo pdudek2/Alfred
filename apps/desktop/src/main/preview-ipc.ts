@@ -1,19 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { BrowserWindow, webFrameMain, type WebContents, type WebFrameMain } from "electron";
+import { BrowserWindow, clipboard, webFrameMain, type WebContents, type WebFrameMain } from "electron";
+import type { PointTarget } from "./terminal-manager.js";
 import { isTrustedIpcRecipient, trustedIpc } from "./trusted-ipc.js";
 import {
   normalizeLocalPreviewUrl,
   PREVIEW_FRAME_PREFIX,
   previewChannels,
   type PreviewBox,
+  type PreviewCopyPointRequest,
   type PreviewEvent,
   type PreviewLog,
   type PreviewNavigateRequest,
+  type PreviewPasteOutcome,
+  type PreviewPastePointRequest,
   type PreviewPick,
   type PreviewPointRequest,
-  type PreviewSendPointRequest,
 } from "../shared/preview-ipc.js";
 
 const KEPT_CAPTURES = 50;
@@ -30,7 +33,8 @@ type CheckedPick = { selector: string; text: string; source?: string; rect: Prev
 
 type PreviewIpcOptions = {
   captureDir: string;
-  typeNote: (sender: WebContents, sessionId: string, message: string) => { submitted: boolean };
+  pointTargetFor: (sender: WebContents, sessionId: string) => PointTarget | undefined;
+  pasteNote: (sender: WebContents, sessionId: string, target: PointTarget | undefined, message: string) => PreviewPasteOutcome;
 };
 
 /**
@@ -103,7 +107,7 @@ export function pointLines(point: PointLines): string {
 }
 
 export function formatPointMessage(point: PointLines & { note: string }): string {
-  const note = point.note.trim();
+  const note = point.note.trim().split(/\r\n?|\n/).map((line) => line.replace(CONTROL_CHARACTERS, " ")).join("\n");
   return [...(note ? [note, ""] : []), pointLines(point)].join("\n");
 }
 
@@ -200,9 +204,15 @@ function sendPreviewEvent(contents: WebContents, event: PreviewEvent): void {
 }
 
 export function registerPreviewIpc(options: PreviewIpcOptions): void {
-  // One Point at a time per window, and the last pick, which only Send may use.
+  // A window can have an unfinished note in more than one project.
   const pointing = new Map<number, () => void>();
-  const picks = new Map<number, CheckedPick & { id: string; url: string; screenshot: string }>();
+  type StoredPick = CheckedPick & { id: string; url: string; screenshot: string; sessionId: string; target: PointTarget | undefined };
+  const picks = new WeakMap<WebContents, Map<string, StoredPick>>();
+  const pickMessage = (contents: WebContents, request: PreviewCopyPointRequest) => {
+    const pick = picks.get(contents)?.get(request?.pickId);
+    if (!pick || typeof request.note !== "string") throw new Error("Point at the element again.");
+    return { pick, message: formatPointMessage({ ...pick, note: request.note.slice(0, NOTE_MAX_CHARS) }) };
+  };
 
   trustedIpc.handle(previewChannels.navigate, async (event, request: PreviewNavigateRequest): Promise<void> => {
     const frame = previewFrame(event.sender, request?.name);
@@ -227,6 +237,7 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
       };
     });
     pointing.set(contents.id, stop);
+    const target = options.pointTargetFor(contents, request.sessionId);
     const raw: unknown = await Promise.race([frame.executeJavaScript(pickerScript(token)).catch(() => null), stopped]);
     if (pointing.get(contents.id) === stop) pointing.delete(contents.id);
 
@@ -241,8 +252,11 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
     const screenshot = path.join(options.captureDir, `${Date.now()}.png`);
     await writeFile(screenshot, image.toPNG());
     await pruneCaptures(options.captureDir).catch(() => undefined);
-    const kept = { ...pick, id: randomUUID(), url: frame.url.slice(0, PAGE_URL_MAX_CHARS), screenshot };
-    picks.set(contents.id, kept);
+    const kept = { ...pick, id: randomUUID(), url: frame.url.slice(0, PAGE_URL_MAX_CHARS), screenshot, sessionId: request.sessionId, target };
+    const notes = picks.get(contents) ?? new Map<string, StoredPick>();
+    if (notes.size >= KEPT_CAPTURES) notes.delete(notes.keys().next().value!);
+    notes.set(kept.id, kept);
+    picks.set(contents, notes);
     return {
       id: kept.id,
       selector: kept.selector,
@@ -258,15 +272,16 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
 
   trustedIpc.on(previewChannels.cancelPoint, (event) => pointing.get(event.sender.id)?.());
 
-  trustedIpc.handle(previewChannels.sendPoint, (event, request: PreviewSendPointRequest): { submitted: boolean } => {
-    const pick = picks.get(event.sender.id);
-    if (!pick || request?.pickId !== pick.id || typeof request.note !== "string" || typeof request.sessionId !== "string") {
-      throw new Error("Point at the element again.");
-    }
-    const result = options.typeNote(event.sender, request.sessionId, formatPointMessage({ ...pick, note: request.note.slice(0, NOTE_MAX_CHARS) }));
-    picks.delete(event.sender.id);
-    return result;
+  trustedIpc.handle(previewChannels.pastePoint, (event, request: PreviewPastePointRequest): PreviewPasteOutcome => {
+    const { pick, message } = pickMessage(event.sender, request);
+    if (pick.sessionId !== request.sessionId) return "ended";
+    const outcome = options.pasteNote(event.sender, pick.sessionId, pick.target, message);
+    if (outcome === "pasted") picks.get(event.sender)?.delete(pick.id);
+    return outcome;
   });
+
+  trustedIpc.handle(previewChannels.copyPoint, (event, request: PreviewCopyPointRequest): Promise<void> =>
+    clipboard.writeText(pickMessage(event.sender, request).message));
 }
 
 /** Tells the renderer where its Preview frame is, whether it can go back or forward, and what its page logs. */

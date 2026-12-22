@@ -1,0 +1,222 @@
+/* A CSV file as a table, on the terminal's surface like the code view. */
+.csv-view {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-terminal);
+}
+
+/* The switch stays in one place over the path line of either view; the line leaves it room. */
+.csv-view .code-view-path {
+  height: 40px;
+  padding-right: 138px;
+}
+
+.csv-view-modes {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 12px;
+  height: 28px;
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--text-primary) 4%, transparent);
+}
+
+.csv-view-modes button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+  cursor: pointer;
+}
+
+.csv-view-modes button:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.csv-view-modes button[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--text-primary) 10%, transparent);
+  color: var(--text-primary);
+}
+
+.csv-view-modes button:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.csv-view-modes button:focus-visible,
+.csv-view-foot button:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: -2px;
+}
+
+.csv-view-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  /* Only rows near the view exist; the browser must not move the view as they come and go. */
+  overflow-anchor: none;
+}
+
+/* Scrollbars as in the code view: thin thumbs, only under the pointer. */
+.csv-view-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+.csv-view-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+  background-color: transparent;
+}
+
+.csv-view-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.csv-view-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.csv-view-scroll table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--text-primary);
+  font: 400 13px/18px var(--sans);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.csv-view-scroll table:focus-visible {
+  outline: none;
+}
+
+/* CsvView.tsx places the rendered rows by these two heights. */
+.csv-view-scroll thead tr,
+.csv-view-scroll tbody tr {
+  height: 38px;
+}
+
+.csv-view-scroll th,
+.csv-view-scroll td {
+  overflow: hidden;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csv-view-scroll thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--surface-control);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.csv-view-scroll [data-numeric] {
+  text-align: right;
+}
+
+/* Row numbers stay at the left edge of a wide file. */
+.csv-view-scroll tr > th:first-child {
+  position: sticky;
+  left: 0;
+  padding-left: 16px;
+  padding-right: 8px;
+  background: var(--surface-terminal);
+  color: var(--text-faint);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.csv-view-scroll thead tr > th:first-child {
+  z-index: 2;
+  background: var(--surface-control);
+}
+
+.csv-view-scroll tbody tr[aria-selected] {
+  cursor: pointer;
+}
+
+.csv-view-scroll tbody tr[aria-selected]:hover > * {
+  background: var(--surface-control);
+}
+
+.csv-view-scroll tbody tr[aria-selected="true"] > * {
+  background: var(--surface-control-hover);
+}
+
+.csv-view-scroll tbody tr[aria-selected="true"] > th {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.csv-view-scroll table:focus-visible tr[data-active] > * {
+  box-shadow: inset 0 1px var(--focus-border), inset 0 -1px var(--focus-border);
+}
+
+.csv-view-foot {
+  flex: none;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 10px 0 16px;
+  border-top: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font: 400 12px/16px var(--sans);
+  white-space: nowrap;
+}
+
+.csv-view-foot[role="status"] {
+  white-space: normal;
+}
+
+.csv-view-size {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.csv-view-foot button {
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.csv-view-foot button:hover {
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+.csv-view-foot .csv-view-clear {
+  width: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}

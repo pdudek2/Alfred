@@ -1,3 +1,4 @@
+import { launchedAgent } from "../shared/agent-command";
 import type { SessionTile } from "./session-state";
 import { isAgentSession } from "./session-status";
 
@@ -20,14 +21,17 @@ export function isShellSession(session: Pick<SessionTile, "agentKind" | "command
   return !isAgentSession(session);
 }
 
-/** The deck and the rail tree hold a project's live agents; its shells sit in the drawer. */
+export function startsInDrawer(session: SessionTile): boolean {
+  return !launchedAgent(session);
+}
+
 export function deckAgentSessions(sessions: readonly SessionTile[], workspaceId: string): SessionTile[] {
-  return deckSessions(sessions, workspaceId).filter((session) => !isShellSession(session));
+  return deckSessions(sessions, workspaceId).filter((session) => !startsInDrawer(session));
 }
 
 /** The drawer's tabs: a project's running shells. An ended shell waits in History. */
 export function drawerSessions(sessions: readonly SessionTile[], workspaceId: string): SessionTile[] {
-  return deckSessions(sessions, workspaceId).filter((session) => isShellSession(session) && !isAsleepOrEnded(session));
+  return deckSessions(sessions, workspaceId).filter((session) => startsInDrawer(session) && !isAsleepOrEnded(session));
 }
 
 /** The deck focuses the selected session, else the project's first. It follows the selection only, never runtime events. */
@@ -40,6 +44,10 @@ export function isNavigableLiveSession(session: SessionTile): boolean {
     && session.runtimeStatus !== "restored"
     && session.runtimeStatus !== "exited"
     && session.runtimeStatus !== "error";
+}
+
+export function isSplitCandidate(session: SessionTile): boolean {
+  return session.stage === "live" && session.runtimeStatus === "live" && Boolean(session.runtimeId);
 }
 
 export function isFreeChatScope(session: Pick<SessionTile, "cwd">): boolean {

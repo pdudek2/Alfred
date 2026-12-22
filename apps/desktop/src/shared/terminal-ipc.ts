@@ -1,3 +1,4 @@
+import type { PreviewPasteOutcome } from "./preview-ipc.js";
 import type { CodingAgentKind } from "./agent-command.js";
 import type { AgentKind } from "./alfred-ipc.js";
 import type { SessionActivityEvent } from "./session-activity.js";
@@ -135,6 +136,13 @@ export type TerminalResizeRequest = {
   rows: number;
 };
 
+export type TerminalPasteRequest = {
+  id: TerminalSessionId;
+  folder: string;
+  agentKind: AgentKind | undefined;
+  text: string;
+};
+
 export type TerminalWriteRequest = {
   id: TerminalSessionId;
   data: string;
@@ -182,6 +190,8 @@ export type TerminalExitEvent = {
 };
 
 export type TerminalExitReason = "folder-access";
+
+export const MAX_AGENT_SIGNAL_DETAIL = 240;
 
 /** What an agent or shell reports about itself; see the session model contract §3. */
 export type TerminalAgentSignal = {
@@ -238,6 +248,7 @@ export type TerminalApi = {
   reconcile(request: TerminalReconcileRequest): Promise<TerminalReconcileResult>;
   prepareLaunch(request: TerminalCreateRequest): Promise<TerminalPrepareLaunchResult>;
   create(request: TerminalCreateRequest): Promise<TerminalCreateResult>;
+  pasteContext(request: TerminalPasteRequest): Promise<PreviewPasteOutcome>;
   write(request: TerminalWriteRequest): void;
   resize(request: TerminalResizeRequest): void;
   kill(request: TerminalKillRequest): void;
@@ -256,6 +267,7 @@ export const terminalChannels = {
   reconcile: "alfred:terminal:reconcile",
   prepareLaunch: "alfred:terminal:prepare-launch",
   create: "alfred:terminal:create",
+  pasteContext: "alfred:terminal:paste-context",
   write: "alfred:terminal:write",
   resize: "alfred:terminal:resize",
   kill: "alfred:terminal:kill",

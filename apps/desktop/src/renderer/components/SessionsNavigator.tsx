@@ -1,21 +1,20 @@
-import { ChevronDown, RefreshCcw, Search } from "lucide-react";
-import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
+import { ArrowLeft, ChevronDown, ListFilter, RefreshCcw, Search } from "lucide-react";
+import type { ChangeEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import {
   SESSIONS_PAGE_SIZE,
   type SessionSummary,
   type SessionsProjectInput,
 } from "../../shared/sessions-ipc";
-import { historyKindLabel } from "../history-presentation";
+import { timeOfDay, type HistoryRow } from "../history-presentation";
 import type { SessionsProjectionPage } from "../sessions-projection";
 import { isFreeChatPath } from "../session-scope";
-import type { SessionDisplayStatus } from "../session-status";
 import type { SessionsViewState } from "../sessions-view-state";
 import { historyDayGroup, sessionAgeShort, sessionDateTimeLabel, type HistoryDayGroup } from "../session-time";
 import { moveTabFocus } from "../tab-keys";
-
-const RESULTS_DOM_ID = "sessions-results";
+import { TileKindIcon } from "../tile-kind-icon";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
+const RESULTS_DOM_ID = "sessions-results";
 const SOURCE_TABS: ReadonlyArray<{ id: SessionsViewState["source"]; label: string }> = [
   { id: "all", label: "All" },
   { id: "managed", label: "From Alfred" },
@@ -33,8 +32,11 @@ type SessionsNavigatorProps = {
   projectCounts: Record<string, number>;
   searchRef: RefObject<HTMLInputElement | null>;
   showControls: boolean;
+  sidebarControls: ReactNode;
+  day: ReactNode;
+  onBack: () => void;
   state: SessionsViewState;
-  statusByKey: ReadonlyMap<string, SessionDisplayStatus>;
+  rowsByKey: ReadonlyMap<string, HistoryRow>;
   workspaces: SessionsProjectInput[];
   onActiveSessionKeyChange: (sessionKey: string | null) => void;
   onRefreshExternalSessions: () => void;
@@ -44,7 +46,6 @@ type SessionsNavigatorProps = {
   onStatePatch: (patch: Partial<SessionsViewState>) => void;
 };
 
-/** The History list from the v4 canvas: search, source tabs, then one line per session, grouped by day. */
 export function SessionsNavigator({
   activeSessionKey,
   externalSessionsError,
@@ -55,8 +56,11 @@ export function SessionsNavigator({
   projectCounts,
   searchRef,
   showControls,
+  sidebarControls,
+  day,
+  onBack,
   state,
-  statusByKey,
+  rowsByKey,
   workspaces,
   onActiveSessionKeyChange,
   onRefreshExternalSessions,
@@ -65,6 +69,8 @@ export function SessionsNavigator({
   onFocusTargetChange,
   onStatePatch,
 }: SessionsNavigatorProps) {
+  const filterCount = Number(state.selectedProjectId !== "all") + Number(state.source !== "all");
+  const filtersOpen = !day && (state.filtersOpen ?? filterCount > 0);
   const activeIndex = Math.max(0, projection.items.findIndex((item) => item.sessionKey === activeSessionKey));
   const selectedDomId = projection.items.length > 0 ? optionDomId(activeIndex) : undefined;
   const resultStatus = loadingExternalSessions && projection.items.length === 0
@@ -74,7 +80,7 @@ export function SessionsNavigator({
     : String(projection.total);
   const hasNextPage = (state.pageIndex + 1) * SESSIONS_PAGE_SIZE < projection.total;
   // A project is offered while it has sessions of its own; one rooted in the free chats folder only
-  // while it is the scope the deck opened.
+  // while it is the scope the workspace opened.
   const projectOptions = workspaces.filter((workspace) => (
     state.selectedProjectId === workspace.id
     || (!isFreeChatsWorkspace(workspace) && (projectCounts[workspace.id] ?? 0) > 0)
@@ -113,26 +119,48 @@ export function SessionsNavigator({
   };
 
   return (
-    <aside className="sessions-navigator" aria-label="History">
-      {showControls && (
-        <>
-          <div className="sessions-navigator__filters">
-            <label className="sessions-navigator__search">
-              <Search aria-hidden="true" size={13} />
-              <input
-                ref={searchRef}
-                type="search"
-                aria-label="Search sessions"
-                placeholder="Search sessions"
-                value={state.query}
-                onChange={(event: ChangeEvent<HTMLInputElement>) => onStatePatch({ query: event.target.value, pageIndex: 0 })}
-                onFocus={() => onFocusTargetChange("search")}
-              />
-            </label>
-            {/* The canvas reads "41 in Alfred": the count, then the project the list is scoped to. */}
-            <div className="sessions-navigator__scope" role="group" aria-label="Session scope controls">
-              <span aria-label="Session count" aria-live="polite" aria-atomic="true" role="status">{resultStatus}</span>
-              <span aria-hidden="true">in</span>
+    <>
+      <header className="history-header">
+        <div className="sessions-navigator__scope" role="group" aria-label="Session scope controls">
+          <div className="history-toolbar">
+            {sidebarControls && <div className="history-sidebar-controls">{sidebarControls}</div>}
+            <button type="button" className="history-back" onClick={onBack} aria-label={day ? "Back to Analytics" : "Close History"}
+              title={day ? "Back to Analytics" : "Back to workspace"}>
+              <ArrowLeft size={17} />{day && "Analytics"}
+            </button>
+            <h1>History</h1>
+            {showControls && (
+              <>
+                <span aria-label="Session count" aria-live="polite" aria-atomic="true" role="status">{resultStatus}</span>
+                <label className="sessions-navigator__search">
+                  <Search aria-hidden="true" size={15} />
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    aria-label="Search sessions"
+                    placeholder="Search titles and summaries"
+                    title="Search titles, projects, models and summaries"
+                    value={state.query}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) => onStatePatch({ query: event.target.value, pageIndex: 0 })}
+                    onFocus={() => onFocusTargetChange("search")}
+                  />
+                </label>
+                {!day && (
+                  <button type="button" className="history-filters" aria-expanded={filtersOpen}
+                    aria-label="Filters" onClick={() => onStatePatch({ filtersOpen: !filtersOpen })}>
+                    <ListFilter size={16} /> Filters{filterCount && !filtersOpen ? ` · ${filterCount}` : ""}
+                  </button>
+                )}
+                <button type="button" aria-label="Refresh external sessions" title="Refresh external sessions"
+                  disabled={loadingExternalSessions} onClick={onRefreshExternalSessions}>
+                  <RefreshCcw aria-hidden="true" size={13} />
+                </button>
+              </>
+            )}
+          </div>
+          {day}
+          {showControls && filtersOpen && (
+            <div className="sessions-navigator__filters">
               <label className="sessions-navigator__project">
                 <select
                   aria-label="Project scope"
@@ -147,101 +175,102 @@ export function SessionsNavigator({
                 </select>
                 <ChevronDown aria-hidden="true" size={11} />
               </label>
-              <button
-                type="button"
-                aria-label="Refresh external sessions"
-                title="Refresh Codex CLI sessions"
-                disabled={loadingExternalSessions}
-                onClick={onRefreshExternalSessions}
-              >
-                <RefreshCcw aria-hidden="true" size={12} />
-              </button>
-            </div>
-          </div>
-          <div className="sessions-navigator__tabs text-tabs" role="tablist" aria-label="Source" onKeyDown={moveTabFocus}>
-            {SOURCE_TABS.map((tab) => (
-              <button
-                type="button"
-                role="tab"
-                key={tab.id}
-                aria-selected={state.source === tab.id}
-                aria-controls={RESULTS_DOM_ID}
-                tabIndex={state.source === tab.id ? 0 : -1}
-                onClick={() => onStatePatch({ source: tab.id, pageIndex: 0 })}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {externalSessionsError && projection.items.length > 0 && (
-        <p className="sessions-navigator__notice"><span>External sessions may be incomplete.</span><span>{externalSessionsError}</span></p>
-      )}
-      <div
-        ref={navigatorRef}
-        id={RESULTS_DOM_ID}
-        className="sessions-results"
-        role="listbox"
-        aria-label="Session results"
-        aria-activedescendant={selectedDomId}
-        tabIndex={0}
-        onFocus={() => onFocusTargetChange("results")}
-        onKeyDown={handleListKeyDown}
-        onScroll={(event) => onStatePatch({ navigatorScrollTop: event.currentTarget.scrollTop })}
-      >
-        {dayGroups.map((group) => (
-          <div className="sessions-results__day" role="group" aria-label={group.label} key={group.label}>
-            <div className="sessions-results__day-label" aria-hidden="true">{group.label}</div>
-            {group.rows.map(({ session, index }) => {
-              const status = statusByKey.get(session.sessionKey);
-              return (
-                <button
-                  type="button"
-                  role="option"
-                  id={optionDomId(index)}
-                  aria-selected={state.selectedSessionKey === session.sessionKey}
-                  className={index === activeIndex ? "sessions-result active" : "sessions-result"}
-                  key={session.sessionKey}
-                  tabIndex={-1}
-                  onClick={() => {
-                    onActiveSessionKeyChange(session.sessionKey);
-                    onSelectSession(session);
-                  }}
-                >
-                  {status && <SessionStatusGlyph kind={status.kind} label={status.label} />}
-                  <span className="sessions-result__title">{session.title}</span>
-                  <span className="sessions-result__kind">{historyKindLabel(session)}</span>
-                  <time
-                    className="sessions-result__age"
-                    dateTime={new Date(session.updatedAt).toISOString()}
-                    title={sessionDateTimeLabel(session.updatedAt) ?? undefined}
+              <div className="sessions-navigator__tabs text-tabs" role="tablist" aria-label="Source" onKeyDown={moveTabFocus}>
+                {SOURCE_TABS.map((tab) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={tab.id}
+                    aria-selected={state.source === tab.id}
+                    aria-controls={RESULTS_DOM_ID}
+                    tabIndex={state.source === tab.id ? 0 : -1}
+                    onClick={() => onStatePatch({ source: tab.id, pageIndex: 0 })}
                   >
-                    {sessionAgeShort(session.updatedAt, now)}
-                  </time>
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-      {state.selectedProjectId === "all" && projection.technicalRunCount > 0 && (
-        <details className="sessions-navigator__maintenance">
-          <summary>
-            {projection.technicalRunCount} internal run{projection.technicalRunCount === 1 ? "" : "s"} hidden
-          </summary>
-          <p>These records could not be attached to a verified parent session.</p>
-        </details>
-      )}
-      {(state.pageIndex > 0 || hasNextPage) && (
-        <nav className="sessions-navigator__pagination" aria-label="Session result pages">
-          <button type="button" disabled={state.pageIndex === 0} onClick={() => onStatePatch({ pageIndex: Math.max(0, state.pageIndex - 1), navigatorScrollTop: 0 })}>Previous</button>
-          <span>Page {state.pageIndex + 1}</span>
-          <button type="button" disabled={!hasNextPage} onClick={() => onStatePatch({ pageIndex: state.pageIndex + 1, navigatorScrollTop: 0 })}>Next</button>
-        </nav>
-      )}
-    </aside>
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
+      <aside className="sessions-navigator" aria-label="History">
+        {externalSessionsError && projection.items.length > 0 && (
+          <p className="sessions-navigator__notice"><span>External sessions may be incomplete.</span><span>{externalSessionsError}</span></p>
+        )}
+        <div
+          ref={navigatorRef}
+          id={RESULTS_DOM_ID}
+          className="sessions-results"
+          role="listbox"
+          aria-label="Session results"
+          aria-activedescendant={selectedDomId}
+          tabIndex={0}
+          onFocus={() => onFocusTargetChange("results")}
+          onKeyDown={handleListKeyDown}
+          onScroll={(event) => onStatePatch({ navigatorScrollTop: event.currentTarget.scrollTop })}
+        >
+          {dayGroups.map((group) => (
+            <div className="sessions-results__day" role="group" aria-label={group.label} key={group.label}>
+              <div className="sessions-results__day-label" aria-hidden="true">{group.label}</div>
+              {group.rows.map(({ session, index }) => {
+                const { kind, status, stateLabel, program, project } = rowsByKey.get(session.sessionKey)!;
+                const signal = status.kind === "needs-you" || status.kind === "your-turn" || status.kind === "failed";
+                return (
+                  <button
+                    type="button"
+                    role="option"
+                    id={optionDomId(index)}
+                    aria-selected={state.selectedSessionKey === session.sessionKey}
+                    className={index === activeIndex ? "sessions-result active" : "sessions-result"}
+                    key={session.sessionKey}
+                    tabIndex={-1}
+                    onClick={() => {
+                      onActiveSessionKeyChange(session.sessionKey);
+                      onSelectSession(session);
+                    }}
+                  >
+                    <span className="sessions-result__program" role="img" aria-label={program} title={program}>
+                      <TileKindIcon kind={kind} size={kind === "codex" ? 16 : 14} />
+                    </span>
+                    <span className="sessions-result__title" title={session.title}>{session.title}</span>
+                    <time
+                      className="sessions-result__age"
+                      dateTime={new Date(session.updatedAt).toISOString()}
+                      title={sessionDateTimeLabel(session.updatedAt) ?? undefined}
+                    >
+                      {group.label === "Today" ? timeOfDay.format(session.updatedAt) : sessionAgeShort(session.updatedAt, now)}
+                    </time>
+                    <span className="sessions-result__meta">
+                      <span className="sessions-result__project" title={project}>{project}</span>
+                      <span aria-hidden="true">
+                        {signal ? <SessionStatusGlyph kind={status.kind} label={status.label} size={12} /> : "·"}
+                      </span>
+                      <span data-state={status.kind}>{stateLabel}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        {state.selectedProjectId === "all" && projection.technicalRunCount > 0 && (
+          <details className="sessions-navigator__maintenance">
+            <summary>
+              {projection.technicalRunCount} internal run{projection.technicalRunCount === 1 ? "" : "s"} hidden
+            </summary>
+            <p>These records could not be attached to a verified parent session.</p>
+          </details>
+        )}
+        {(state.pageIndex > 0 || hasNextPage) && (
+          <nav className="sessions-navigator__pagination" aria-label="Session result pages">
+            <button type="button" disabled={state.pageIndex === 0} onClick={() => onStatePatch({ pageIndex: Math.max(0, state.pageIndex - 1), navigatorScrollTop: 0 })}>Previous</button>
+            <span>Page {state.pageIndex + 1}</span>
+            <button type="button" disabled={!hasNextPage} onClick={() => onStatePatch({ pageIndex: state.pageIndex + 1, navigatorScrollTop: 0 })}>Next</button>
+          </nav>
+        )}
+      </aside>
+    </>
   );
 }
 

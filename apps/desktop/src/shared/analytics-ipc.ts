@@ -1,6 +1,9 @@
 export type AnalyticsPeriod = "7d" | "30d" | "all";
 
-export type AnalyticsRequest = { period: AnalyticsPeriod; timeZone: string };
+/** With a project, only the sessions known to be its own count. */
+export type AnalyticsRequest = { period: AnalyticsPeriod; timeZone: string; projectId?: string };
+
+export type AnalyticsDayRequest = { day: string; timeZone: string; projectId?: string };
 
 export type AnalyticsTokens = { input: number; cacheWrite: number; cacheRead: number; output: number };
 
@@ -19,6 +22,9 @@ export type AnalyticsDay = { day: string; costUsd: Record<string, number>; token
 
 export type AnalyticsSummary = {
   recording: boolean;
+  /** Sessions a project filter left out because the log does not say whose they are; 0 without a filter. */
+  unlinkedSessions: number;
+  unlinkedEvents: number;
   /** Local days in range, oldest first (YYYY-MM-DD). */
   days: AnalyticsDay[];
   sessions: number;
@@ -46,6 +52,24 @@ export type AnalyticsSummary = {
   };
 };
 
+/** A session you can open that did something on the day, with that day's share of its cost. */
+export type AnalyticsDaySession = {
+  clientId: string;
+  title: string;
+  projectId?: string;
+  costUsd: number;
+  models: AnalyticsModel[];
+};
+
+export type AnalyticsDaySessions = {
+  /** Every session counted that day; more than `sessions` holds when some can no longer be opened. */
+  counted: number;
+  unlinkedSessions: number;
+  unlinkedEvents: number;
+  /** Dearest first. */
+  sessions: AnalyticsDaySession[];
+};
+
 export const LIMITS_PROVIDERS = ["claude", "codex", "gemini"] as const;
 export type LimitsProvider = (typeof LIMITS_PROVIDERS)[number];
 export type PlanLimit = { label: string; usedPercent: number; resetsAt: number | null };
@@ -58,6 +82,7 @@ export const WAITING_BINS_SEC = [30, 60, 180, 600, 1800] as const;
 export const analyticsChannels = {
   planLimits: "alfred:analytics:plan-limits",
   summary: "alfred:analytics:summary",
+  daySessions: "alfred:analytics:day-sessions",
 } as const;
 
 export type AnalyticsChannels = typeof analyticsChannels;
@@ -66,4 +91,5 @@ export type AnalyticsApi = {
   /** What the provider's own CLI says of your plan; null when that CLI is not installed. */
   planLimits(provider: LimitsProvider): Promise<PlanLimits | null>;
   summary(request: AnalyticsRequest): Promise<AnalyticsSummary>;
+  daySessions(request: AnalyticsDayRequest): Promise<AnalyticsDaySessions>;
 };

@@ -22,6 +22,7 @@ const sessionB: SessionTile = {
 };
 
 const baseProps = {
+  onClose: () => {},
   contextOpen: true,
   focusRequestKey: 0,
   filterFocusKey: 0,

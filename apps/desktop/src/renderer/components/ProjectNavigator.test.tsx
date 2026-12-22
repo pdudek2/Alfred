@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PreferencesContext, usePreferenceStore } from "../preferences";
 import type { SessionTile } from "../session-state";
 import { ProjectNavigator, projectRailState, railOrder, type ProjectNavigatorProps } from "./ProjectNavigator";
 
@@ -45,6 +46,7 @@ function liveSession(
 ): SessionTile {
   return {
     id,
+    runtimeId: "pty-" + id,
     title,
     workspaceId,
     cwd,
@@ -80,7 +82,6 @@ function navigator(props: Partial<ProjectNavigatorProps> = {}) {
       asleepCount={0}
       attentionCountsByWorkspace={new Map()}
       now={Date.now()}
-      pinnedSessionId={null}
       sessions={sessions}
       workspaces={workspaces}
       workspaceActions={<button type="button">Project actions</button>}
@@ -135,6 +136,7 @@ describe("ProjectNavigator", () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.removeItem("alfred.ink.preferences.v1");
     vi.unstubAllGlobals();
   });
 
@@ -190,7 +192,7 @@ describe("ProjectNavigator", () => {
     expect(onNewWorker).toHaveBeenCalledWith("codex-live");
     expect(onOpenAsleep).toHaveBeenCalledOnce();
 
-    rerender(navigator({ pinnedSessionId: "claude-live" }));
+    rerender(navigator({ paneIds: ["codex-live", "claude-live"] }));
     expect(screen.queryByRole("button", { name: "Pin under the focus", description: /Claude · CSS/ })).toBeNull();
   });
 
@@ -236,12 +238,12 @@ describe("ProjectNavigator", () => {
       sessions: [...sessions, agent("client-working", "CLIENT", "working")],
     });
 
-    expect(railRow("Alfred").querySelector(".lucide-chevron-down")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Alfred" })).not.toBeNull();
     expect(railRow("Alfred").querySelector(".project-row-branch")).toHaveTextContent("main");
     expect(railGlyph("Alfred")).toBeNull();
     // The state still reaches a screen reader, and the tree below shows it per session.
     expect(railRow("Alfred")).toHaveAccessibleDescription("needs you");
-    expect(railRow("ClientApp").querySelector(".lucide-chevron-right")).not.toBeNull();
+    expect(railRow("ClientApp").querySelector(".lucide-folder")).not.toBeNull();
     expect(railRow("ClientApp").querySelector(".project-row-branch")).toBeNull();
     expect(railGlyph("ClientApp")).toHaveClass("status-needs-you");
   });
@@ -265,7 +267,7 @@ describe("ProjectNavigator", () => {
 
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const group = screen.getByRole("list", { name: "Sandboxes" });
-    expect(within(group).getAllByRole("button").map((row) => row.getAttribute("data-label")))
+    expect(within(group).getAllByRole("button", { name: / project$/ }).map((row) => row.getAttribute("data-label")))
       .toEqual(["Workspace 3", "Workspace 4", "Workspace 12"]);
     await user.click(railRow("Workspace 12"));
     expect(onSelectWorkspace).toHaveBeenCalledWith("W12");
@@ -395,16 +397,42 @@ describe("ProjectNavigator", () => {
     expect(railRow(workspaces[5]!.label)).toHaveAttribute("title", workspaces[5]!.label);
   });
 
-  it("switches between Deck and History and opens Settings from the rail", async () => {
+  it("shows both project trees and transfers focus without opening a different terminal", async () => {
+    const user = userEvent.setup();
+    const onSelectSessionInWorkspace = vi.fn();
+    renderNavigator({ sessions: [...sessions, agent("review", "IRON", "working"), shell("zsh", "IRON", true)],
+      paneIds: ["claude-live", "review"], onSelectSessionInWorkspace });
+    const tree = screen.getByRole("list", { name: "Sessions in IronLog" });
+    const row = within(tree).getByRole("button", { name: /review/ });
+    expect(row).not.toHaveAttribute("aria-current");
+    expect(tree).toHaveTextContent("zsh");
+    await user.click(row);
+    expect(onSelectSessionInWorkspace).toHaveBeenCalledWith("IRON", "review");
+  });
+
+  it("opens a view, replaces the shortcut and keeps Settings separate", async () => {
     const user = userEvent.setup();
     const onSelectSurface = vi.fn();
     const onOpenSettings = vi.fn();
-    renderNavigator({ onOpenSettings, onSelectSurface });
+    function WithPreferences() {
+      const { store } = usePreferenceStore();
+      return <PreferencesContext value={store}>{navigator({ onOpenSettings, onSelectSurface })}</PreferencesContext>;
+    }
+    const { unmount } = render(<WithPreferences />);
 
-    expect(screen.getByRole("button", { name: "Deck" })).toHaveAttribute("aria-current", "page");
+    const views = screen.getByRole("button", { name: "Views" });
+    expect(screen.queryByRole("button", { name: "Analytics" })).toBeNull();
     expect(screen.getByRole("button", { name: "History" })).not.toHaveAttribute("aria-current");
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(onSelectSurface).toHaveBeenCalledWith("sessions");
+    await user.click(views);
+    await user.click(screen.getByRole("menuitem", { name: "Pin Analytics" }));
+    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Analytics" }));
+    expect(onSelectSurface).toHaveBeenCalledWith("analytics");
+    unmount();
+    render(<WithPreferences />);
+    expect(screen.getByRole("button", { name: "Analytics" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });

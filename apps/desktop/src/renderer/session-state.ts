@@ -310,11 +310,14 @@ export function restartSession(sessions: SessionTile[], sessionId: string): Sess
 export function canRelaunchRestoredSession(
   session: Pick<
     SessionTile,
-    "agentKind" | "command" | "cwd" | "runtimeStatus" | "source"
+    "agentKind" | "command" | "cwd" | "runtimeStatus" | "source" | "resumeTarget"
   >,
 ): boolean {
   if (session.runtimeStatus !== "restored" || !session.cwd) return false;
-  if (isCodingAgentKind(session.agentKind)) return session.command === AGENT_COMMANDS[session.agentKind];
+  if (isCodingAgentKind(session.agentKind)) {
+    return session.command === AGENT_COMMANDS[session.agentKind]
+      || (session.command === undefined && session.resumeTarget?.agentKind === session.agentKind);
+  }
   if (session.source === "manual" && !session.agentKind) return true;
   return Boolean(session.command);
 }
@@ -473,6 +476,7 @@ function resumeModeForRestoredAgent(
   if (!canRelaunchRestoredSession({
     cwd: session.cwd ?? "",
     runtimeStatus: "restored",
+    ...(session.resumeTarget === undefined ? {} : { resumeTarget: session.resumeTarget }),
     source: session.source,
     ...(session.agentKind === undefined ? {} : { agentKind: session.agentKind }),
     ...(session.command === undefined ? {} : { command: session.command }),

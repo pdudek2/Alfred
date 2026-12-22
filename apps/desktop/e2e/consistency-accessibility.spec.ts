@@ -132,6 +132,7 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
 
   await selectSurface(page, "Settings");
   const privacy = page.getByRole("region", { name: "Settings" });
+  await privacy.getByRole("button", { name: "Privacy" }).click();
   await expect(privacy).toBeVisible();
   await expectSansFont(privacy);
   // Settings uses the New sheet's 30 px buttons.
@@ -159,34 +160,37 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
   });
 
   await setWindowSize(app, page, 1120, 720);
+  await sessions.getByRole("button", { name: "Filters" }).click();
   const sessionsScope = sessions.getByRole("group", { name: "Session scope controls" });
   const projectScope = sessionsScope.getByRole("combobox", { name: "Project scope" });
   await expect(projectScope).toBeVisible();
   await expect(sessionsScope.getByRole("status", { name: "Session count" })).toBeVisible();
-  const scopeGeometry = await sessionsScope.evaluate((node) => {
-    const row = node.closest<HTMLElement>(".sessions-navigator__filters");
+  const geometry = await sessionsScope.evaluate((node) => {
+    const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
     return {
-      row: row?.getBoundingClientRect(),
-      scope: node.getBoundingClientRect(),
-      search: row?.querySelector(".sessions-navigator__search")?.getBoundingClientRect(),
+      heading: rect("h1"),
+      search: rect("input"),
+      filters: rect(".history-filters"),
+      project: rect("select"),
+      sources: rect("[role='tablist']"),
     };
   });
-  // The scope ends the search row, beside the field on the same line; it never touches it and is never cut off.
-  expect(scopeGeometry.row && scopeGeometry.search).toBeTruthy();
-  expect(scopeGeometry.scope.right).toBeLessThanOrEqual(scopeGeometry.row!.right);
-  expect(scopeGeometry.scope.left).toBeGreaterThanOrEqual(scopeGeometry.search!.right + 8);
-  expect(Math.abs((scopeGeometry.scope.top + scopeGeometry.scope.bottom) - (scopeGeometry.search!.top + scopeGeometry.search!.bottom)))
-    .toBeLessThanOrEqual(2);
+  const centerY = (rect: DOMRect) => rect.y + rect.height / 2;
+  expect(Math.abs(centerY(geometry.heading) - centerY(geometry.search))).toBeLessThan(1);
+  expect(Math.abs(centerY(geometry.search) - centerY(geometry.filters))).toBeLessThan(1);
+  expect(geometry.filters.left).toBeGreaterThanOrEqual(geometry.search.right + 8);
+  expect(geometry.project.top).toBeGreaterThan(geometry.search.bottom);
+  expect(geometry.sources.left).toBeGreaterThan(geometry.project.right);
   expect(await projectScope.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await projectScope.focus();
   await expect(projectScope).toBeFocused();
   await expect(sessions.locator(".sessions-results")).toBeVisible();
   await expect(sessions.locator(".sessions-reader")).toBeVisible();
   expect(await collectControlOverflowEvidence(page, {
-    controlSelector: ".sessions-navigator__scope select, .sessions-navigator__scope > [role='status']",
+    controlSelector: ".sessions-navigator__scope select, .sessions-navigator__scope [role='status']",
     verticalScrollOwners: [],
   })).toEqual([]);
-  await sessions.locator(".sessions-navigator__filters").screenshot({
+  await sessions.locator(".history-header").screenshot({
     path: testInfo.outputPath("sessions-controls-1120x720.png"),
   });
   await page.screenshot({

@@ -7,15 +7,15 @@ test.use({ fixtureOptions: { restoredSessions: 6, unsafeRecoveryItem: 1 } });
 
 test("History recovery safety requires review, supports Escape disarm, and starts only on confirm", async ({
   harness,
-}) => {
+}, info) => {
   const { page, paths } = harness;
   await surfaceButton(page, "History").click();
   const history = page.getByRole("region", { name: "History" });
+  await history.getByRole("button", { name: "Filters" }).click();
   await history.getByRole("tab", { name: "From Alfred" }).click();
-  // Asleep sessions are told apart by their glyph; History has no Asleep filter of its own.
   await expect(
     history.getByRole("listbox", { name: "Session results" }).getByRole("option")
-      .filter({ has: page.getByLabel("status asleep") }),
+      .filter({ has: page.getByText("Asleep", { exact: true }) }),
   ).toHaveCount(6);
   await history.getByRole("option", { name: /Restored fixture 1\b/ }).click();
 
@@ -37,6 +37,9 @@ test("History recovery safety requires review, supports Escape disarm, and start
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("history-confirm.png") });
   const armedSnapshot = await listMainProcessTerminals(page);
   expect(armedSnapshot.sessions.some((session) => session.clientId === "restored-1")).toBe(false);
   expect(armedSnapshot.restoredSessions?.find((session) => session.clientId === "restored-1")?.buffer)

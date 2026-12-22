@@ -27,6 +27,7 @@ test("Sessions exposes all 120 external summaries through bounded UI pages and l
   await selectSurface(page, "History");
   const sessions = page.getByRole("region", { name: "History" });
   const results = sessions.getByRole("listbox", { name: "Session results" });
+  await sessions.getByRole("button", { name: "Filters" }).click();
   await sessions.getByRole("tab", { name: "Codex CLI" }).click();
 
   await expect(sessions.getByRole("status")).toHaveText("120");

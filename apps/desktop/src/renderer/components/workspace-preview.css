@@ -283,6 +283,7 @@
 }
 
 .workspace-preview-note-to strong {
+  overflow-wrap: anywhere;
   color: #E8A48A;
   font-weight: 400;
 }
@@ -347,7 +348,12 @@
   font-weight: 500;
 }
 
-.workspace-preview-note-actions .primary:hover {
+.workspace-preview-note-actions .primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.workspace-preview-note-actions .primary:hover:not(:disabled) {
   background: #FFFFFF;
   color: #0B0B0C;
 }

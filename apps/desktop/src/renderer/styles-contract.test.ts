@@ -50,7 +50,7 @@ function isLiveShellSelector(selector: string): boolean {
   return [
     ".agent-space-shell", ".desktop-frame", ".mission-bar", ".desktop-alert-stack",
     ".workspace-title", ".workspace-popover", ".workspace-rename-form", ".workspace-mission-form",
-    ".workspace-layout", ".project-navigator", ".project-", ".free-chat-",
+    ".workspace-layout", ".navigator-", ".project-navigator", ".project-", ".free-chat-",
     ".alfred-mark", ".workbench-", ".work-surface-", ".chrome-menu", ".prepare-work-popover",
     ".desktop-save-", ".shell-action-", ".recovery-",
     ".terminal-", ".tile-", ".tool-dot", ".session-status-", ".session-rename-form", ".session-strip", ".session-meta",
@@ -273,7 +273,8 @@ describe("renderer CSS contracts", () => {
       "--surface-canvas": "#060607",
       "--surface-panel": "#0E0E10",
       "--surface-raised": "#151518",
-      "--surface-chrome": "#0C0C0E",
+      "--surface-chrome": "#131315",
+      "--surface-active-pane": "#2A2A2E",
       "--surface-control": "#151518",
       "--surface-control-hover": "#1C1C20",
       "--text-primary": "#F0F0F2",
@@ -305,7 +306,8 @@ describe("renderer CSS contracts", () => {
       ".project-navigator-header",
       ".project-row-button",
       ".project-session",
-      ".project-navigator-surfaces button",
+      ".navigator-footer > button",
+      ".navigator-actions button",
       ".workbench-breadcrumb-parent",
       ".workbench-session-title",
       ".workbench-actions button",
@@ -319,7 +321,7 @@ describe("renderer CSS contracts", () => {
       expect(bodies.some(({ body }) => body.includes("var(--sans)")), selector).toBe(true);
     }
 
-    expect(topLevelExactRuleBodies(".workbench-actions kbd").at(-1)).toContain("var(--sans)");
+    expect(topLevelExactRuleBodies(".navigator-actions kbd").at(-1)).toContain("var(--sans)");
   });
 
   it("keeps all product typography on the shared sans token", () => {
@@ -339,7 +341,7 @@ describe("renderer CSS contracts", () => {
     for (const selector of [
       ".xterm-host",
       ".plan-line__sub code",
-      ".workbench-actions kbd",
+      ".navigator-actions kbd",
       ".sessions-run-details dd.technical",
     ]) {
       const bodies = allRulesIn(productStyles).filter(({ selectors }) => selectors.includes(selector));
@@ -388,8 +390,8 @@ describe("renderer CSS contracts", () => {
       ),
     )).toBe(true);
     expect(literalColorUses.map(({ selectors }) => selectors)).toEqual([
-      ['html[data-alfred-window-material="native"] .mission-bar'],
-      ['html[data-alfred-window-material="native"] .project-navigator'],
+      ['html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .mission-bar'],
+      ['html[data-alfred-window-material="native"] .desktop-frame:not([data-solid]) .project-navigator'],
     ]);
   });
 
@@ -410,7 +412,6 @@ describe("renderer CSS contracts", () => {
     expect(gradients.map(({ selectors }) => selectors)).toEqual([]);
     expect(materialShadows.map(({ selectors }) => selectors)).toEqual(expect.arrayContaining([
       [".chrome-menu-popover"],
-      ['html[data-alfred-window-material="native"] .mission-bar'],
       [".terminal-tile:focus-visible"],
       [".session-meta-menu .chrome-menu-popover"],
       [".session-rename-form input"],
@@ -422,13 +423,14 @@ describe("renderer CSS contracts", () => {
       [".workspace-rename-form input", ".workspace-mission-form textarea"],
       [".workspace-rename-form input:focus-visible", ".workspace-mission-form textarea:focus-visible"],
     ]));
-    expect(materialShadows).toHaveLength(10);
+    expect(materialShadows).toHaveLength(9);
     expect(oversizedRadii).toEqual([]);
     expect(signalUses.every(({ selectors }) =>
       selectors.every((selector) =>
         selector.includes("attention")
         || selector.includes("waiting")
-        || selector.includes("needs-you"),
+        || selector.includes("needs-you")
+        || selector === ".navigator-count",
       ),
     )).toBe(true);
   });
@@ -446,7 +448,7 @@ describe("renderer CSS contracts", () => {
     const workspaceButton = singleTopLevelRuleBodyIn(styles, ".project-row-button");
 
     expect(workspaceButton.match(/font:/g)).toHaveLength(1);
-    expect(workspaceButton).toContain("font: 400 13px/18px var(--sans)");
+    expect(workspaceButton).toContain("font: 500 13.5px/18px var(--sans)");
   });
 
   it("drops proven orphan compatibility families", () => {
@@ -612,7 +614,7 @@ describe("renderer CSS contracts", () => {
     expect(tokenDefinitionCount("--text-muted")).toBe(1);
     expect(tokenDefinitionCount("--text-faint")).toBe(1);
 
-    expect(rootToken("--surface-chrome")).toBe("#0C0C0E");
+    expect(rootToken("--surface-chrome")).toBe("#131315");
     expect(rootToken("--surface-control")).toBe("#151518");
     expect(rootToken("--surface-control-hover")).toBe("#1C1C20");
     expect(styles).not.toMatch(/--flat-/);
@@ -700,15 +702,11 @@ describe("renderer CSS contracts", () => {
 
   it("draws History after the canvas from one stylesheet of its own", () => {
     expect(styles).not.toMatch(/\.sessions-/);
-    // 380px of list on the canvas, plus the column's 16px padding and hairline.
-    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-navigator")).toContain("width: 397px");
+    expect(singleTopLevelRuleBodyIn(historyStyles, ".history-header")).toContain("grid-column: 1 / -1");
     const row = singleTopLevelRuleBodyIn(historyStyles, ".sessions-result");
-    expect(row).toContain("height: 34px");
-    expect(row).toContain("border-radius: 9px");
-    // 760px of text on the canvas, plus the article's 36px and 8px side padding.
-    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-transcript")).toContain("max-width: 804px");
-    // The old back button, heading and time filter have no styles left to come back to.
-    expect(historyStyles).not.toMatch(/sessions-navigator__heading/);
+    expect(row).toContain("grid-template-columns: 16px minmax(0, 1fr) auto");
+    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-result__meta")).toContain("grid-column: 2 / -1");
+    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-reader__scroll")).toContain("overflow-y: auto");
     // The window cannot be narrower than 1120px, so History carries no phone layout.
     expect(historyStyles).not.toContain("max-width: 720px");
   });
@@ -812,17 +810,17 @@ describe("renderer CSS contracts", () => {
     expect(commandPalette).toContain("background-image: none");
   });
 
-  it("keeps Settings as one flat list on the canvas", () => {
+  it("keeps Settings tabs aligned with flat rows on the canvas", () => {
     const page = singleTopLevelRuleBodyIn(settingsStyles, ".settings-page");
     const rows = singleTopLevelRuleBodyIn(settingsStyles, ".settings-row");
 
     // Rows divided by hairlines on the canvas, no panel and no nested cards.
     expect(page).toContain("overflow-y: auto");
     expect(page).not.toContain("background");
-    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-section")).toContain("max-width: 640px");
+    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-page > *")).toContain("max-width: 760px");
     expect(rows).toContain("border-bottom: 1px solid var(--border)");
     expect(rows).not.toContain("background");
-    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-segmented")).not.toContain("background");
+    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-segmented")).toContain("background: var(--surface-control)");
     const controls = singleTopLevelRuleBodyIn(settingsStyles, ".settings-button");
     expect(controls).toContain("height: 30px");
     expect(controls).toContain("font: 400 13px/18px var(--sans)");
@@ -932,19 +930,19 @@ describe("renderer CSS contracts", () => {
     expect(navSectionHeader).toContain("font: 500 12px/16px var(--sans)");
     expect(navSectionHeader).not.toContain("text-transform");
     expect(navRow).toContain("background: transparent");
+    expect(singleTopLevelRuleBodyIn(styles, ".desktop-frame[data-compact]")).toContain("--project-height: 28px");
     expectCanonicalBase(".project-row-button", [
-      "height: 30px",
-      "border-radius: 8px",
+      "height: var(--project-height, 34px)",
+      "border-radius: 6px",
       "gap: 8px",
     ]);
     expectCanonicalBase(".project-session", [
       "border-radius: 8px",
       "padding: 6px 10px",
     ]);
-    expect(projectRow).toContain("grid-template-columns: minmax(0, 1fr) auto");
-    expect(navRow).toContain("color: var(--text-secondary)");
-    expect(navRow).toContain("font: 400 13px/18px var(--sans)");
-    expect(calmRow).toContain("color: var(--text-muted)");
+    expect(projectRow).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(navRow).toContain("color: var(--text-primary)");
+    expect(calmRow).toContain("color: var(--text-secondary)");
     expect(navRowTitle).toContain("text-overflow: ellipsis");
     expect(navRowTitle).toContain("white-space: nowrap");
     expect(activeWorkspace).toContain("color: var(--text-primary)");

@@ -7,9 +7,8 @@ type DesktopTerminalWindow = Window & {
   alfredDesktop?: { terminal: { list(): Promise<TerminalListResult> } };
 };
 
-test("pins an agent under a Claude focus 3:2, types into it, and unpins it without remounting", async ({ harness }) => {
+test("pins below the focus, rotates the pair and unpins without removing or remounting either terminal", async ({ harness }) => {
   const { page } = harness;
-  // Only agents pin; the first one waits while the second takes the focus.
   const pinTile = await startAgent(page, "claude-1");
   const focusTile = await startAgent(page, "claude-2");
   await expect(focusTile).not.toHaveAttribute("aria-hidden", "true");
@@ -28,7 +27,7 @@ test("pins an agent under a Claude focus 3:2, types into it, and unpins it witho
   await expect(pinTile).not.toHaveAttribute("aria-hidden", "true");
   await expect(pinTile).toHaveAttribute("aria-label", /^Pinned: /);
   await expect(pinEntry.getByRole("button", { name: "Pin under the focus" })).toHaveCount(0);
-  await expect(pinTile.getByRole("button", { name: /^Unpin / })).toBeFocused();
+  await expect(pinTile.locator(".pane-pin")).toHaveAttribute("aria-pressed", "true");
   const [focusBox, pinBox] = [await focusTile.boundingBox(), await pinTile.boundingBox()];
   expect(focusBox && pinBox && focusBox.y + focusBox.height < pinBox.y).toBe(true);
   expect(focusBox!.height / pinBox!.height).toBeGreaterThan(1.4);
@@ -36,7 +35,6 @@ test("pins an agent under a Claude focus 3:2, types into it, and unpins it witho
   await expectSameNode(focusHost, focusTile.getByTestId("xterm-host"));
   await expectSameNode(pinHost, pinTile.getByTestId("xterm-host"));
 
-  // Typing in the pinned agent reaches its PTY and leaves the focus where it was.
   await pinTile.getByTestId("xterm-host").click();
   await page.keyboard.type("echo pinned-input");
   await page.keyboard.press("Enter");
@@ -44,20 +42,22 @@ test("pins an agent under a Claude focus 3:2, types into it, and unpins it witho
   await expect(breadcrumb).toContainText("Claude");
 
   // Beside the focus, half and half (v5 Split), and back under it, without remounting either terminal.
-  await pinTile.getByRole("button", { name: /beside the focus$/ }).click();
-  await expect(page.getByTestId("terminal-grid")).toHaveClass(/pin-beside/);
+  await expect(pinRow).toHaveAttribute("aria-current", "true");
+  await page.getByRole("button", { name: "Arrange side by side" }).click();
+  await expect(page.getByTestId("terminal-grid")).not.toHaveAttribute("data-stacked");
   const [leftBox, rightBox] = [await focusTile.boundingBox(), await pinTile.boundingBox()];
   expect(leftBox!.x + leftBox!.width).toBeLessThan(rightBox!.x);
   expect(Math.abs(leftBox!.width - rightBox!.width)).toBeLessThan(4);
   await expectSameNode(focusHost, focusTile.getByTestId("xterm-host"));
   await expectSameNode(pinHost, pinTile.getByTestId("xterm-host"));
-  await pinTile.getByRole("button", { name: /under the focus$/ }).click();
-  await expect(page.getByTestId("terminal-grid")).not.toHaveClass(/pin-beside/);
-
+  await page.getByRole("button", { name: "Stack vertically" }).click();
+  await expect(page.getByTestId("terminal-grid")).toHaveAttribute("data-stacked", "true");
   await pinTile.getByRole("button", { name: /^Unpin / }).click();
+  await expect(pinTile).toBeVisible();
+  await expect(pinTile.locator(".pane-pin")).toHaveAttribute("aria-pressed", "false");
+  await pinTile.locator(".pane-remove").click();
   await expect(pinTile).toHaveAttribute("aria-hidden", "true");
-  await expect(pinEntry.getByRole("button", { name: "Pin under the focus" })).toHaveCount(1);
-  await expect(focusTile).toBeFocused();
+  await expect(focusTile.locator(".xterm-helper-textarea")).toBeFocused();
   await expectSameNode(focusHost, focusTile.getByTestId("xterm-host"));
   await expectSameNode(pinHost, pinTile.getByTestId("xterm-host"));
 });

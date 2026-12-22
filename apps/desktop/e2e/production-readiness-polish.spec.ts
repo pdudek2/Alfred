@@ -32,7 +32,6 @@ test("keeps the production Work story trustworthy across every utility surface",
   const screenBefore = await requiredHandle(screen, "launched fixture xterm");
   await expectFixedCellFont(page.locator(".xterm-rows").first());
 
-  // Every added shell opens on its own drawer tab and stays off the deck and the rail's tree.
   const tree = sessionTree(page);
   const shellTabs = page.getByRole("tablist", { name: "Shells" }).getByRole("tab");
   const initialShells = await shellTabs.count();
@@ -41,13 +40,13 @@ test("keeps the production Work story trustworthy across every utility surface",
     await expect(shellTabs).toHaveCount(initialShells + added);
     await expect(shellTabs.last()).toHaveAttribute("aria-selected", "true");
     await expect(page.locator('[data-testid="terminal-tile"]:not([aria-hidden="true"])')).toHaveCount(0);
-    await expect(tree.locator(".session-tree-row")).toHaveCount(0);
+    await expect(tree.locator(".session-tree-row")).toHaveCount(initialShells + added);
   }
 
   await createRuntimeBlockers(page, paths.root);
   // The deck always shows one terminal; each agent lands in focus and joins the rail's tree.
   await expect(page.locator('[data-testid="terminal-tile"]:not([aria-hidden="true"])')).toHaveCount(1);
-  await expect(tree.locator(".session-tree-row")).toHaveCount(2);
+  await expect(tree.locator(".session-tree-row")).toHaveCount(initialShells + 4 + 2);
   await expectSans(page.getByTestId("workbench-header").locator(".session-meta-kind"));
   const identityText = await page.locator(".project-session-title, .workbench-session-title").allTextContents();
   expect(identityText.join("\n")).not.toContain("\u001b");
