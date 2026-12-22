@@ -819,6 +819,7 @@ function ManualTerminalTile({
   const restartable = isRestartable(displayStatus, runtimeStatus);
   const discardableSession = displayStatus.kind === "asleep" || restartable;
   const relaunchCapable = canRelaunchRestoredSession({
+    ...(resumeTarget === undefined ? {} : { resumeTarget }),
     cwd,
     source,
     ...(agentKind === undefined ? {} : { agentKind }),
@@ -1003,7 +1004,9 @@ function ManualTerminalTile({
         }
       : null;
   // With nothing to press, the strip still says in words why the session cannot run.
-  const stripNote = !resumeAction && displayStatus.kind === "unavailable" ? "This session is unavailable." : null;
+  const stripNote = resumeAction ? null
+    : tileStatus === "restored" ? "This session is asleep."
+    : displayStatus.kind === "unavailable" ? "This session is unavailable." : null;
   const actionItems: ChromeMenuItem[] = [
     ...(externalTerminalCwd
       ? [{

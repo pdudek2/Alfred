@@ -3546,7 +3546,7 @@ function resumeAfterUpdateRestart(sessions: SessionTile[], ids: string[]): Sessi
   return ids.reduce((current, id) => {
     const session = current.find((item) => item.id === id);
     // Without its conversation's id it would take the project's latest, which may be another session's.
-    if (!session?.resumeTarget || !canRelaunchRestoredSession(session) || !sessionRelaunchSafety(session).safe) return current;
+    if (!session?.resumeTarget || !session.command || !canRelaunchRestoredSession(session) || !sessionRelaunchSafety(session).safe) return current;
     return appendSessionActivity(relaunchRestoredSession(current, id), id, {
       kind: "lifecycle",
       title: "Resuming session",
