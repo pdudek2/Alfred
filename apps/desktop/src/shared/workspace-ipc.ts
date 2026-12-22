@@ -79,7 +79,9 @@ export type FileOperation =
 export type FileOperationResult = { ok: true; path: string } | { ok: false; error: string };
 export type WorkspaceFileMenuChoice = FileOperation["action"] | "beside" | "close" | "open" | "paste" | "copy" | "copy-relative" | "reveal" | null;
 
-/** Every file under a folder for the files filter, relative to it, sorted; git's ignored files are left out. */
+export type WorkspaceListingRequest = WorkspaceImageRequest & { showTechnical?: boolean };
+
+/** Every listed file relative to the folder, sorted. */
 export type WorkspaceFileListResult = { ok: true; files: string[]; truncated: boolean } | { ok: false; error: string };
 
 export type WorkspaceFileBaseRequest = { path: string; cwd?: string; since: number };
@@ -145,10 +147,10 @@ export type WorkspaceApi = {
   openAgentPage(request: WorkspaceImageRequest): Promise<WorkspaceOpenAgentPageResult>;
   readFile(request: WorkspaceImageRequest): Promise<WorkspaceReadFileResult>;
   readTextFile(request: WorkspaceImageRequest): Promise<WorkspaceReadTextFileResult>;
-  listDir(request: WorkspaceImageRequest): Promise<WorkspaceListDirResult>;
+  listDir(request: WorkspaceListingRequest): Promise<WorkspaceListDirResult>;
   watchFiles(request: WorkspaceImageRequest, onChange: () => void): () => void;
   fileMarks(request: WorkspaceImageRequest): Promise<WorkspaceFileMarksResult>;
-  listFiles(request: WorkspaceImageRequest): Promise<WorkspaceFileListResult>;
+  listFiles(request: WorkspaceListingRequest): Promise<WorkspaceFileListResult>;
   fileBase(request: WorkspaceFileBaseRequest): Promise<WorkspaceFileBaseResult>;
   importFiles(folder: string, files?: File[]): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }>;
   manageFile(request: FileOperation): Promise<FileOperationResult>;

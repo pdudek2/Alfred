@@ -241,7 +241,7 @@ describe("workspace-path", () => {
     const root = path.join(temporaryDirectory, "project");
     const outside = path.join(temporaryDirectory, "outside");
     await fs.mkdir(path.join(root, "src"), { recursive: true });
-    await fs.mkdir(path.join(root, ".git"));
+    for (const name of [".git", ".turbo", ".pnpm-store", "node_modules"]) await fs.mkdir(path.join(root, name));
     await fs.mkdir(outside);
     await fs.writeFile(path.join(root, "README.md"), "");
     await fs.writeFile(path.join(root, "app.ts"), "");
@@ -260,6 +260,8 @@ describe("workspace-path", () => {
         { name: "README.md", kind: "file" },
       ],
     });
+    const all = await list({ path: root, showTechnical: true });
+    expect(all.ok && all.entries.map(entry => entry.name)).toEqual(expect.arrayContaining([".git", ".turbo", ".pnpm-store", "node_modules"]));
     await expect(list({ path: "src", cwd: root })).resolves.toEqual({ ok: true, truncated: false, entries: [] });
     await expect(list({ path: root }, 2)).resolves.toMatchObject({ ok: true, truncated: true, entries: [{ name: "src" }, { name: ".env" }] });
     await expect(list({ path: "linked", cwd: root })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
@@ -298,7 +300,7 @@ describe("workspace-path", () => {
     await expect(workspaceFileMarks({ path: root }, { allowedRoots: [] })).resolves.toEqual({ ok: false, error: "Folder is outside registered projects." });
   });
 
-  it("lists every file under a folder for the filter, without git's ignored files or a nested repository's config", async () => {
+  it("filters only known technical folders, including in repositories with ignored working files", async () => {
     const root = path.join(temporaryDirectory, "repo");
     await fs.mkdir(path.join(root, "src", "deep"), { recursive: true });
     const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
@@ -311,16 +313,23 @@ describe("workspace-path", () => {
     await fs.mkdir(path.join(root, "dist"));
     await fs.writeFile(path.join(root, "dist", "out.js"), "");
 
+    await fs.writeFile(path.join(root, ".gitignore"), "dist/\ndocs/\noutput/\n.env\n");
+    await fs.writeFile(path.join(root, ".env"), "");
+    for (const dir of ["docs", "output", "src/node_modules", ".turbo", ".pnpm-store"]) {
+      await fs.mkdir(path.join(root, dir));
+      await fs.writeFile(path.join(root, dir, "notes.txt"), "");
+    }
+    const all = await workspaceFileList({ path: root, showTechnical: true }, { allowedRoots: [root] });
+    expect(all.ok && all.files).toEqual(expect.arrayContaining([".git/config", ".turbo/notes.txt", ".pnpm-store/notes.txt", "src/node_modules/notes.txt"]));
     await expect(workspaceFileList({ path: root }, { allowedRoots: [root] })).resolves.toEqual({
-      ok: true, files: [".gitignore", "src/deep/new.ts", "src/kept.ts"], truncated: false,
+      ok: true, files: [".env", ".gitignore", "dist/out.js", "docs/notes.txt", "output/notes.txt", "src/deep/new.ts", "src/kept.ts"], truncated: false,
     });
     await expect(workspaceFileList({ path: "src", cwd: root }, { allowedRoots: [root] })).resolves.toEqual({
       ok: true, files: ["deep/new.ts", "kept.ts"], truncated: false,
     });
     await expect(workspaceFileList({ path: root }, { allowedRoots: [root], maxFiles: 2 })).resolves.toEqual({
-      ok: true, files: [".gitignore", "src/deep/new.ts"], truncated: true,
+      ok: true, files: [".env", ".gitignore"], truncated: true,
     });
-    // Without a repository at the registered root the folder is walked, past .git and node_modules.
     const plain = path.join(temporaryDirectory, "plain");
     await fs.mkdir(path.join(plain, "node_modules", "x"), { recursive: true });
     await fs.mkdir(path.join(plain, "a"));

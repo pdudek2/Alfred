@@ -15,6 +15,14 @@ test("manages files in the focused session without leaving its terminal", async 
   await setWindowSize(app, page, 1440, 900);
   const docs = path.join(paths.workspaceA, "docs");
   await mkdir(docs, { recursive: true });
+  for (const dir of ["src", "tests", "output", "node_modules/demo", ".turbo"]) {
+    await mkdir(path.join(paths.workspaceA, dir), { recursive: true });
+  }
+  await writeFile(path.join(paths.workspaceA, "node_modules/demo/technical.ts"), "");
+  await writeFile(path.join(paths.workspaceA, "output/chart.html"), "");
+  await writeFile(path.join(paths.workspaceA, "src/weekly.ts"), "");
+  await writeFile(path.join(paths.workspaceA, "tests/weekly.test.ts"), "");
+  await writeFile(path.join(paths.workspaceA, ".env"), "");
   await writeFile(path.join(docs, "plan.md"), "# Weekly volume\n\nCompare totals across weeks.\n");
   await openNewSession(page);
   const sheet = page.getByRole("form", { name: "New session", exact: true });
@@ -31,6 +39,14 @@ test("manages files in the focused session without leaving its terminal", async 
     await expect(filter).toBeFocused();
   };
   await open();
+  await expect(row(".env")).toBeVisible();
+  await expect(row("node_modules")).toHaveCount(0);
+  await shot("files-large");
+  await setWindowSize(app, page, 1120, 720);
+  if (!await filter.isVisible()) await open();
+  await expect(tools.getByRole("button", { name: "Import local files…" })).toBeInViewport();
+  await shot("files-small");
+  await setWindowSize(app, page, 1440, 900);
   await pick("New Folder");
   await tools.locator(".files-list").click({ button: "right", position: { x: 30, y: 440 } });
   const newFolder = tools.getByRole("textbox", { name: "New folder" });
@@ -98,6 +114,13 @@ test("manages files in the focused session without leaving its terminal", async 
   expect(await readFile(path.join(paths.workspaceA, "reports", "weekly.csv"), "utf8")).toBe(weekly);
   expect(await readFile(local, "utf8")).toBe(weekly);
   await open();
+  await expect(row("weekly.csv").first()).toBeVisible();
+  await shot("plus-large");
+  await setWindowSize(app, page, 1120, 720);
+  if (!await filter.isVisible()) await open();
+  await expect(tools.getByRole("button", { name: "Import local files…" })).toBeInViewport();
+  await shot("plus-small");
+  await setWindowSize(app, page, 1440, 900);
   await tools.getByRole("button", { name: /Open beside/ }).click();
   await filter.fill("plan.md");
   await expect(tools.getByRole("option", { name: /plan.md/ })).toBeVisible();
@@ -144,6 +167,23 @@ test("manages files in the focused session without leaving its terminal", async 
   await tab("plan.md").click({ button: "right" });
   await expect(strip.getByRole("tab")).toHaveCount(1);
   await expect(grid).toBeVisible();
+  await open();
+  await filter.fill("technical");
+  await expect(tools.getByText("No file matches")).toBeVisible();
+  const technical = tools.getByRole("switch", { name: "Technical folders" });
+  await technical.press("Space");
+  await expect(tools.getByRole("option", { name: /technical.ts/ })).toBeVisible();
+  await filter.press("Escape");
+  await expect(row("node_modules")).toBeVisible();
+  await expect(row(".turbo")).toBeVisible();
+  await shot("technical-small");
+  await setWindowSize(app, page, 1440, 900);
+  await shot("technical-large");
+  await technical.click();
+  await expect(row("node_modules")).toHaveCount(0);
+  await expect(row("docs")).toBeVisible();
+  await expect(row("output")).toBeVisible();
+  await expect(row(".env")).toBeVisible();
   harness.assertNoRuntimeErrors();
   await harness.closeActiveTerminals();
 });

@@ -57,6 +57,7 @@ export function ContextColumn({
   const shortcut = (key: string) => (shortcutModifier === "Cmd" ? "⌘" : "Ctrl ") + key.toUpperCase();
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
+  const [showTechnical, setShowTechnical] = useState(false);
   const [collapseRequest, setCollapseRequest] = useState(0);
   const filterRef = useRef<HTMLInputElement | null>(null);
   const handledFilterKeyRef = useRef(filterFocusKey);
@@ -151,6 +152,8 @@ export function ContextColumn({
                 activePath={session.activePath}
                 beside={session.beside}
                 collapseRequest={collapseRequest}
+                showTechnical={showTechnical}
+                onToggleTechnical={() => setShowTechnical(value => !value)}
                 onPathChange={session.onPathChange}
                 onRefresh={() => setFilesRevision(value => value + 1)}
               />

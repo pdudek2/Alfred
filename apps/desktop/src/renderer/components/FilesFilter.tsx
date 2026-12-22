@@ -18,15 +18,17 @@ export type FilesFilterProps = {
   onPastePath: (path: string) => void;
   activePath: string | null;
   collapseRequest: number;
+  showTechnical: boolean;
+  onToggleTechnical: () => void;
   onRefresh: () => void;
   onPathChange: (path: string, next: string | null) => void;
 };
 
 /** The Files tab's filter: typing lists the folder's files that match, best first; Enter opens the one picked. */
-export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, beside, onPastePath, activePath, collapseRequest, onPathChange, onRefresh }: FilesFilterProps) {
+export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, beside, onPastePath, activePath, collapseRequest, showTechnical, onToggleTechnical, onPathChange, onRefresh }: FilesFilterProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
-  const [list, setList] = useState<{ folder: string; key: string; files: string[]; truncated: boolean } | null>(null);
+  const [list, setList] = useState<{ showTechnical: boolean; folder: string; key: string; files: string[]; truncated: boolean } | null>(null);
   const listId = useId();
   const [edit, setEdit] = useState<Extract<FileOperation, { name: string }> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,21 +89,22 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
     }
   };
   const typed = query.trim() !== "";
-  const current = list?.folder === folder && list.key === refreshKey;
+  const available = list?.folder === folder && list.showTechnical === showTechnical;
+  const current = available && list.key === refreshKey;
 
   useEffect(() => {
     if (!typed || current) return;
     let live = true;
-    void getDesktopWorkspaceApi()?.listFiles({ path: folder }).catch(() => null).then((result) => {
-      if (live) setList({ folder, key: refreshKey, files: result?.ok ? result.files : [], truncated: result?.ok ? result.truncated : false });
+    void getDesktopWorkspaceApi()?.listFiles({ path: folder, showTechnical }).catch(() => null).then((result) => {
+      if (live) setList({ folder, showTechnical, key: refreshKey, files: result?.ok ? result.files : [], truncated: result?.ok ? result.truncated : false });
     });
     return () => {
       live = false;
     };
-  }, [current, folder, refreshKey, typed]);
+  }, [current, folder, refreshKey, showTechnical, typed]);
 
   const absolute = (file: string) => folder.replace(/\/+$/, "") + "/" + file;
-  const matches = typed && list?.folder === folder
+  const matches = typed && available
     ? filterFiles(list.files, query).filter(file => !beside?.picking || absolute(file) !== activePath)
     : [];
   const shown = Math.min(picked, Math.max(0, matches.length - 1));
@@ -178,22 +181,28 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
         event.preventDefault();
         void menu(folder, "root");
       }}>
-        {beside && activePath && !edit && (
-          <button type="button" className="files-beside" aria-pressed={beside.picking}
-            title="Shift-click a file to open it beside this tab"
-            onContextMenu={event => event.stopPropagation()}
-            onClick={() => {
-              beside.toggle();
-              inputRef.current?.focus();
-              inputRef.current?.select();
-            }}>
-            <Columns2 size={14} aria-hidden="true" />
-            <span>{beside.picking ? "Beside " + fileName(activePath) : "Open beside…"}</span>
-            {beside.picking ? <X size={13} aria-hidden="true" /> : <kbd>⇧ click</kbd>}
+        <div className="file-options">
+          {beside && activePath && !edit && (
+            <button type="button" className="files-beside" aria-pressed={beside.picking}
+              title="Shift-click a file to open it beside this tab"
+              onContextMenu={event => event.stopPropagation()}
+              onClick={() => {
+                beside.toggle();
+                inputRef.current?.focus();
+                inputRef.current?.select();
+              }}>
+              <Columns2 size={14} aria-hidden="true" />
+              <span>{beside.picking ? "Beside " + fileName(activePath) : "Open beside…"}</span>
+              {beside.picking && <X size={13} aria-hidden="true" />}
+            </button>
+          )}
+          <button type="button" className="files-technical" role="switch" aria-checked={showTechnical}
+            title="Show node_modules, .turbo, .pnpm-store and .git" onClick={onToggleTechnical}>
+            Technical folders<span aria-hidden="true" />
           </button>
-        )}
+        </div>
         <div hidden={typed || undefined}>
-          <FileTree folder={folder} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} onImport={importFiles} />
+          <FileTree folder={folder} showTechnical={showTechnical} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} onImport={importFiles} />
         </div>
         {typed && (
           <div id={listId} className="files-filter-results" role="listbox" aria-label="Matching files">
@@ -221,8 +230,8 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
                 </div>
               );
             })}
-            {list?.folder === folder && matches.length === 0 && <p className="tools-empty" role="status">No file matches</p>}
-            {list?.folder === folder && list.truncated && <p className="tools-empty">Searched the first 20,000 files</p>}
+            {available && matches.length === 0 && <p className="tools-empty" role="status">No file matches</p>}
+            {available && list.truncated && <p className="tools-empty">Searched the first 20,000 files</p>}
           </div>
         )}
       </div>

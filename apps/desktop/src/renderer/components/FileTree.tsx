@@ -15,20 +15,26 @@ export type FileTreeProps = {
   /** Changes when the agent edits files, so the tree and its marks are read again. */
   refreshKey: string;
   collapseRequest: number;
+  showTechnical: boolean;
   onOpen: (path: string, beside?: boolean) => void;
   onImport: (folder: string, files: File[]) => void;
   onMenu: (path: string, kind: "file" | "dir") => void;
 };
 
 /** The session's folder as a tree, read a folder at a time as it opens, with git's marks. */
-export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOpen, onMenu, onImport }: FileTreeProps) {
+export function FileTree({ folder, activePath, refreshKey, collapseRequest, showTechnical, onOpen, onMenu, onImport }: FileTreeProps) {
   // Each folder keeps what was open in it, so switching sessions and back finds the tree as it was.
   const listings = useRef(new Map<string, Listing>());
   const listingFor = useCallback((root: string) => {
-    let listing = listings.current.get(root);
-    if (!listing) listings.current.set(root, listing = { children: {}, truncated: {}, expanded: new Set() });
+    const key = String(showTechnical) + root;
+    let listing = listings.current.get(key);
+    if (!listing) {
+      const expanded = listings.current.get(String(!showTechnical) + root)?.expanded ?? new Set<string>();
+      listing = { children: {}, truncated: {}, expanded };
+      listings.current.set(key, listing);
+    }
     return listing;
-  }, []);
+  }, [showTechnical]);
   const [, setVersion] = useState(0);
   const redraw = useCallback(() => setVersion((version) => version + 1), []);
   const [marks, setMarks] = useState<{ folder: string; marks: Record<string, WorkspaceFileMark> }>({ folder: "", marks: {} });
@@ -38,7 +44,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
   const treeRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async (root: string, dir: string): Promise<void> => {
-    const result = await getDesktopWorkspaceApi()?.listDir({ path: dir }).catch(() => null);
+    const result = await getDesktopWorkspaceApi()?.listDir({ path: dir, showTechnical }).catch(() => null);
     const listing = listingFor(root);
     if (!result?.ok) {
       if (dir === root) setError(result?.error ?? "This folder cannot be read.");
@@ -54,7 +60,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
     redraw();
     // A folder holding one folder shows as one row, so that folder is read too.
     if (result.entries.length === 1 && result.entries[0]!.kind === "dir") await load(root, childPath(dir, result.entries[0]!.name));
-  }, [listingFor, redraw]);
+  }, [listingFor, redraw, showTechnical]);
 
   const refresh = useCallback((root: string) => {
     const listing = listingFor(root);

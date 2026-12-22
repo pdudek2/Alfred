@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { watch } from "node:fs";
+import { watch, type Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -164,6 +164,14 @@ export async function watchWorkspaceFiles(
   notify();
 }
 
+const technicalFolders = new Set([".git", ".turbo", ".pnpm-store", "node_modules"]);
+
+function visibleEntry(entry: Dirent, request: unknown) {
+  if ((request as { showTechnical?: unknown } | null)?.showTechnical === true) return true;
+  // A worktree has a .git file rather than a directory.
+  return entry.name !== ".git" && !(entry.isDirectory() && technicalFolders.has(entry.name));
+}
+
 /** One folder of the file tree. A symlink is a leaf, so the tree never walks out of the project through it. */
 export async function listWorkspaceDir(
   request: unknown,
@@ -174,7 +182,7 @@ export async function listWorkspaceDir(
   try {
     const dirents = await fs.readdir(allowed.folder, { withFileTypes: true });
     const entries: WorkspaceDirEntry[] = dirents
-      .filter((dirent) => dirent.name !== ".git")
+      .filter(dirent => visibleEntry(dirent, request))
       .map((dirent) => ({ name: dirent.name, kind: dirent.isDirectory() ? "dir" as const : "file" as const }))
       .sort(compareDirEntries);
     return { ok: true, entries: entries.slice(0, maxEntries), truncated: entries.length > maxEntries };
@@ -253,43 +261,30 @@ export async function workspaceFileMarks(request: unknown, { allowedRoots }: { a
   }
 }
 
-/**
- * Every file under a folder, for the files filter: git's tracked and untracked files without the ignored ones when the
- * registered root is a repository (same rules as the marks), else a walk that skips .git and node_modules.
- */
+/** The picker and the tree use the same directory entries, regardless of Git ignore rules. */
 export async function workspaceFileList(
   request: unknown,
   { allowedRoots, maxFiles = FILE_LIST_MAX }: { allowedRoots: string[]; maxFiles?: number },
 ): Promise<WorkspaceFileListResult> {
   const allowed = await allowedFolder(request, allowedRoots);
   if (!allowed.ok) return allowed;
-  const repo = await rootGit(allowed.folder, allowedRoots);
-  let files: string[] | null = null;
-  if (repo) {
-    try {
-      const scope = path.relative(repo.root, allowed.folder) || ".";
-      const { stdout } = await repo.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", scope]);
-      files = stdout.split("\0").filter(Boolean).map((file) => path.relative(allowed.folder, path.join(repo.root, file)).split(path.sep).join("/"));
-    } catch {
-      files = null;
-    }
-  }
-  files ??= await walkFiles(allowed.folder, maxFiles + 1);
+  const files = await walkFiles(allowed.folder, maxFiles + 1, request);
   files.sort();
   return { ok: true, files: files.slice(0, maxFiles), truncated: files.length > maxFiles };
 }
 
 /** Files under a folder, breadth first, up to `limit`; a symlink is never followed. */
-async function walkFiles(folder: string, limit: number): Promise<string[]> {
+async function walkFiles(folder: string, limit: number, request: unknown): Promise<string[]> {
   const files: string[] = [];
   const queue = [""];
-  while (queue.length > 0 && files.length < limit) {
-    const dir = queue.shift()!;
+  for (const dir of queue) {
+    if (files.length >= limit) break;
     const dirents = await fs.readdir(path.join(folder, dir), { withFileTypes: true }).catch(() => []);
     for (const dirent of dirents) {
+      if (!visibleEntry(dirent, request)) continue;
       const relative = dir ? `${dir}/${dirent.name}` : dirent.name;
       if (dirent.isDirectory()) {
-        if (dirent.name !== ".git" && dirent.name !== "node_modules") queue.push(relative);
+        queue.push(relative);
       } else if (files.push(relative) >= limit) break;
     }
   }
