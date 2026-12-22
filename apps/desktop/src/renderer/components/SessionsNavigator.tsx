@@ -32,6 +32,7 @@ type SessionsNavigatorProps = {
   projectCounts: Record<string, number>;
   searchRef: RefObject<HTMLInputElement | null>;
   showControls: boolean;
+  sidebarControls: ReactNode;
   day: ReactNode;
   onBack: () => void;
   state: SessionsViewState;
@@ -55,6 +56,7 @@ export function SessionsNavigator({
   projectCounts,
   searchRef,
   showControls,
+  sidebarControls,
   day,
   onBack,
   state,
@@ -121,7 +123,8 @@ export function SessionsNavigator({
       <header className="history-header">
         <div className="sessions-navigator__scope" role="group" aria-label="Session scope controls">
           <div className="history-toolbar">
-            <button type="button" onClick={onBack} aria-label={day ? "Back to Analytics" : "Close History"}
+            {sidebarControls && <div className="history-sidebar-controls">{sidebarControls}</div>}
+            <button type="button" className="history-back" onClick={onBack} aria-label={day ? "Back to Analytics" : "Close History"}
               title={day ? "Back to Analytics" : "Back to workspace"}>
               <ArrowLeft size={17} />{day && "Analytics"}
             </button>

@@ -10,9 +10,18 @@
   overflow: hidden;
   display: grid;
   grid-template: auto minmax(0, 1fr) / clamp(235px, 31%, 351px) minmax(0, 1fr);
-  padding-inline: max(clamp(20px, 3vw, 52px), (100% - 1120px) / 2);
+  --history-inset: max(clamp(20px, 3vw, 52px), (var(--history-width, 100%) - 1120px) / 2);
+  padding-inline: var(--history-inset);
   color: var(--text-secondary);
   font-family: var(--sans);
+}
+
+.mac-frame[data-sidebar-hidden] .sessions-surface {
+  --history-width: 100vw;
+}
+
+.mac-frame[data-sidebar-hidden] .history-toolbar {
+  padding-left: max(0px, 98px - var(--history-inset));
 }
 
 .history-header {
@@ -30,6 +39,7 @@
 }
 
 .history-toolbar,
+.history-sidebar-controls,
 .history-day,
 .sessions-navigator__filters {
   display: flex;
@@ -48,7 +58,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.history-header :where(.history-toolbar, .history-day) button {
+.history-header :where(.history-toolbar, .history-day) > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -64,8 +74,9 @@
   font: inherit;
 }
 
-.history-toolbar > button:first-child { margin-left: -6px; }
-.history-header:has(.history-day) .history-toolbar > button:first-child { margin-right: 12px; }
+.history-back:first-child { margin-left: -6px; }
+.history-sidebar-controls { margin-right: 8px; }
+.history-header:has(.history-day) .history-back { margin-right: 12px; }
 
 .history-toolbar .history-filters,
 .history-day button {
@@ -74,7 +85,7 @@
   padding-inline: 12px;
 }
 
-.history-header :where(.history-toolbar, .history-day) button:hover,
+.history-header :where(.history-toolbar, .history-day) > button:hover,
 .history-toolbar .history-filters[aria-expanded="true"] {
   background: var(--surface-control-hover);
   color: var(--text-primary);

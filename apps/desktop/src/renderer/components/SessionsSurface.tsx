@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import {
   TRANSCRIPT_TEXT_LIMIT,
   SESSIONS_PAGE_SIZE,
@@ -44,6 +44,7 @@ export type SessionsSurfaceProps = {
   workspaces: SessionsProjectInput[];
   onBackToWork: () => void;
   onDiscardSavedSession?: (sessionId: string) => void;
+  sidebarControls?: ReactNode;
   dayHistory?: { day: string; note: string } | null;
   onAllHistory?: () => void;
   besideIds?: string[] | undefined;
@@ -65,6 +66,7 @@ export function SessionsSurface({
   workspaces,
   onBackToWork,
   onDiscardSavedSession,
+  sidebarControls,
   dayHistory,
   onAllHistory,
   besideIds,
@@ -427,6 +429,7 @@ export function SessionsSurface({
       }}
     >
       <SessionsNavigator
+        sidebarControls={sidebarControls}
         onBack={onBackToWork}
         day={dayHistory && (
           <div className="history-day">

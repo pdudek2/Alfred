@@ -678,7 +678,7 @@ button {
 
 .show-sidebar,
 .visit-back,
-:is(.workbench-header, .analytics-header) .needs-you-trigger,
+header .needs-you-trigger,
 .project-navigator-titlebar button,
 .navigator-actions button,
 .navigator-footer > button,
@@ -720,10 +720,10 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-:is(.workbench-header, .analytics-header) .needs-you-trigger { flex: none; }
+header .needs-you-trigger { flex: none; }
 
 .show-sidebar:hover,
-:is(.workbench-header, .analytics-header) .needs-you-trigger:is(:hover, [aria-expanded="true"]),
+header .needs-you-trigger:is(:hover, [aria-expanded="true"]),
 :is(.project-navigator-titlebar, .navigator-actions, .navigator-footer) button:is(:hover, [aria-current="page"], [aria-expanded="true"]) {
   background: var(--border-strong);
   color: var(--text-primary);
@@ -731,7 +731,7 @@ button {
 
 :is(.project-navigator-titlebar, .navigator-actions, .navigator-footer) button:focus-visible,
 .show-sidebar:focus-visible,
-:is(.workbench-header, .analytics-header) .needs-you-trigger:focus-visible,
+header .needs-you-trigger:focus-visible,
 .project-disclosure:focus-visible,
 .project-pin:focus-visible {
   outline: 2px solid var(--focus-border);

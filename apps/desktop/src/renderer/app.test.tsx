@@ -1662,6 +1662,11 @@ describe("App integration", () => {
     expect(project).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("region", { name: "History" })).toBeVisible();
 
+    await user.click(within(rail).getByRole("button", { name: "Hide sidebar" }));
+    const historyHeader = screen.getByRole("heading", { name: "History" }).closest("header")!;
+    await user.click(within(historyHeader).getByRole("button", { name: "Show sidebar" }));
+    expect(within(rail).getByRole("button", { name: "History" })).toHaveAttribute("aria-current", "page");
+
     // Picking a project in the rail leaves History for that project's deck.
     await user.click(project);
     expect(screen.getByTestId("workbench-shell")).toHaveClass("surface-work");

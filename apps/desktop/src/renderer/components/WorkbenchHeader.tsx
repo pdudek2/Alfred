@@ -11,8 +11,6 @@ import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
 export type PrimarySurface = "work" | "sessions" | "analytics" | "settings";
 
-const SURFACE_TITLES = { sessions: "History", settings: "Settings" };
-
 export type WorkbenchHeaderProps = {
   activeSurface: PrimarySurface;
   now: number;
@@ -72,8 +70,7 @@ export function WorkbenchHeader({
   onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
   const { prefs } = usePreferences();
-  if (activeSurface === "analytics") return null;
-  if (activeSurface === "sessions" && !onShowSidebar && !onReturn && !onBackToTerminal) return null;
+  if (activeSurface === "analytics" || activeSurface === "sessions") return null;
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
   const kind = session && sessionTileKind(session);
@@ -95,7 +92,7 @@ export function WorkbenchHeader({
         </button>
       )}
       {needsYouButton}
-      <nav className={activeSurface === "sessions" || multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+      <nav className={multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
         {session && kind && state ? (
           <>
             <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
@@ -111,7 +108,7 @@ export function WorkbenchHeader({
           </>
         ) : (
           <span className="workbench-breadcrumb-current" title={onDeck ? projectDetail : undefined}>
-            <span className="workbench-surface-title">{onDeck ? projectLabel : SURFACE_TITLES[activeSurface]}</span>
+            <span className="workbench-surface-title">{onDeck ? projectLabel : "Settings"}</span>
           </span>
         )}
       </nav>

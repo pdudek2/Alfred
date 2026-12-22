@@ -72,12 +72,11 @@ describe("WorkbenchHeader", () => {
     expect(screen.getByRole("button", { name: "Show open files, a.css" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("leaves History its own heading and keeps the hidden sidebar reachable", () => {
+  it("leaves History its own header even when the sidebar is hidden", () => {
     const { rerender } = renderHeader({ activeSurface: "sessions", selectedSession: liveA });
     expect(screen.queryByTestId("workbench-header")).toBeNull();
     rerender(<WorkbenchHeader {...baseProps} now={Date.now()} activeSurface="sessions" selectedSession={liveA} onShowSidebar={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Show sidebar" })).toBeVisible();
-    expect(screen.queryByText(liveA.title)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("workbench-header")).toBeNull();
   });
 
   it("toggles Preview from one pressed button, with no Terminal tab", async () => {

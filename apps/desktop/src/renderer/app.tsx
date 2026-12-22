@@ -2779,6 +2779,7 @@ export function App() {
   );
 
   const headerNeedsYou = sidebarHidden && needsYouCount > 0 && needsYouButton;
+  const sidebarControls = sidebarHidden && <><ShowSidebarButton onClick={showSidebar} />{headerNeedsYou}</>;
 
   return (
     <PreferencesContext value={store}>
@@ -3149,6 +3150,7 @@ export function App() {
             {activeSurface === "sessions" && (
               <div className="surface-panel active">
                 <SessionsSurface
+                  sidebarControls={sidebarControls}
                   armedRecoverySessionIds={armedRecoverySessionIds}
                   externalSessions={externalSessions}
                   externalSessionsError={externalSessionsError}
@@ -3175,7 +3177,7 @@ export function App() {
             {activeSurface === "analytics" && (
               <div className="surface-panel active">
                 <AnalyticsPage api={getDesktopAnalyticsApi()} onLeave={handleExitToDeck} projects={workspaces}
-                  sidebarControls={sidebarHidden && <><ShowSidebarButton onClick={showSidebar} />{headerNeedsYou}</>}
+                  sidebarControls={sidebarControls}
                   view={analyticsView} setView={setAnalyticsView}
                   onHistory={selection => {
                     setDayHistory(selection);
