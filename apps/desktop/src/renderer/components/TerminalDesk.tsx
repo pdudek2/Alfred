@@ -61,9 +61,6 @@ import { AGENT_LABELS, isCodingAgentKind, isDeepSeekLaunch, launchedAgent } from
 import { ATTACHABLE_IMAGE_PATH } from "../../shared/workspace-ipc";
 import type { PanelFile } from "../page-panel-state";
 
-/** Text the page panel pastes into one session's terminal; a new key pastes again. */
-export type TerminalPasteRequest = { sessionId: string; text: string; key: number };
-
 const MIN_TERMINAL_FIT_HEIGHT = 48;
 const MIN_TERMINAL_FIT_WIDTH = 80;
 const MAX_CAPTURED_AGENT_INPUT = 512;
@@ -141,7 +138,6 @@ type TerminalDeskProps = {
   sessionsLoaded: boolean;
   surfaceActive: boolean;
   terminalFocusRequestKey: number;
-  terminalPasteRequest: TerminalPasteRequest | null;
   onOpenFile: (sessionId: string, file: PanelFile) => void;
   workspaceGitBranch?: string | undefined;
   workspaceLabel: string;
@@ -190,7 +186,6 @@ export function TerminalDesk({
   sessionsLoaded,
   surfaceActive,
   terminalFocusRequestKey,
-  terminalPasteRequest,
   onOpenFile,
   workspaceGitBranch,
   workspaceLabel,
@@ -387,7 +382,6 @@ export function TerminalDesk({
                 selected={inspectedSession?.id === session.id}
                 surfaceActive={surfaceActive}
                 terminalFocusRequestKey={terminalFocusRequestKey}
-                pasteRequest={terminalPasteRequest?.sessionId === session.id ? terminalPasteRequest : null}
                 onOpenFile={(file) => onOpenFile(session.id, file)}
                 onClose={() => onCloseSession(session.id)}
                 onContinueRestoredSession={() => onContinueRestoredSession(session.id)}
@@ -667,7 +661,6 @@ function ManualTerminalTile({
   selected,
   surfaceActive,
   terminalFocusRequestKey,
-  pasteRequest,
   onOpenFile,
   runtimeId,
   runtimeStatus,
@@ -731,7 +724,6 @@ function ManualTerminalTile({
   selected: boolean;
   surfaceActive: boolean;
   terminalFocusRequestKey: number;
-  pasteRequest: TerminalPasteRequest | null;
   onOpenFile: (file: PanelFile) => void;
   runtimeId?: TerminalSessionId | undefined;
   runtimeStatus?: SessionTile["runtimeStatus"] | undefined;
@@ -1512,15 +1504,6 @@ function ManualTerminalTile({
     handledDrawerFocusKeyRef.current = drawerFocusRequestKey;
     terminalRef.current?.focus();
   }, [drawerFocusRequestKey, status]);
-
-  // The page panel's "Paste path": typed at the prompt as a file drop types it, without Enter.
-  const pasteKey = pasteRequest?.key;
-  useEffect(() => {
-    if (!pasteRequest || status !== "ready") return;
-    terminalRef.current?.paste(pasteRequest.text);
-    terminalRef.current?.focus();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- each request pastes once
-  }, [pasteKey]);
 
   return (
     <article

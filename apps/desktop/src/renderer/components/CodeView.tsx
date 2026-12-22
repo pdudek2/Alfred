@@ -13,13 +13,14 @@ type Base = { key: string; text: string | null };
  * view then reads it again and keeps its scroll position. Lines changed since `since` (the session's start) are marked
  * against the commit checked out then. The editor loads on first use, in its own chunk.
  */
-export function CodeView({ file, folder, since, change, onPastePath }: {
+export function CodeView({ file, folder, since, change, onPastePath, onPasteText }: {
   file: PanelFile;
   folder: string;
   since: number | undefined;
   /** The agent's counts for this file; an edit changes them, so the view reads the file again. */
   change: { additions: number; deletions: number } | undefined;
   onPastePath: (path: string) => void;
+  onPasteText: (text: string) => void;
 }) {
   const version = change ? `${change.additions}\n${change.deletions}` : "";
   const key = `${file.cwd}\n${file.path}`;
@@ -28,6 +29,7 @@ export function CodeView({ file, folder, since, change, onPastePath }: {
   const editorRef = useRef<{ key: string; editor: CodeEditor } | null>(null);
   const [base, setBase] = useState<Base | null>(null);
   const [step, setStep] = useState<{ key: string; index: number } | null>(null);
+  const [selection, setSelection] = useState("");
   const [editorKey, setEditorKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,7 +72,7 @@ export function CodeView({ file, folder, since, change, onPastePath }: {
     void import("./code-editor").then(({ createCodeEditor }) => {
       if (!current) return;
       editorRef.current?.editor.destroy();
-      editorRef.current = { key, editor: createCodeEditor(host, file.path, text) };
+      editorRef.current = { key, editor: createCodeEditor(host, file.path, text, setSelection) };
       setEditorKey(key);
     });
     return () => {
@@ -130,9 +132,15 @@ export function CodeView({ file, folder, since, change, onPastePath }: {
               {change.deletions > 0 && <span className="details-deletions">−{change.deletions}</span>}
             </span>
           )}
-          <button type="button" className="code-view-action" title="Paste the file's path into the terminal" onClick={() => onPastePath(file.path)}>
-            Paste path
-          </button>
+          {selection && !error ? (
+            <button type="button" className="code-view-action" title="Paste the selected text into the terminal" onClick={() => onPasteText(selection)}>
+              Paste selection
+            </button>
+          ) : (
+            <button type="button" className="code-view-action" title="Paste the file's path into the terminal" onClick={() => onPastePath(file.path)}>
+              Paste path
+            </button>
+          )}
         </span>
       </div>
       {error && <p className="page-panel-missing" role="status"><strong>{fileName(file.path)}</strong> {error}</p>}

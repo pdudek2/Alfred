@@ -64,14 +64,10 @@ export function parseCsv(source: string, path: string): CsvResult {
   return { ok: true, header, rows, widths, numeric: numeric.map((found, column) => found && !text_[column]) };
 }
 
-/**
- * One row as text for the prompt: `data/weekly.csv:row5,week:48,kg:0`. The panel's paste escapes shell characters and
- * refuses control characters, so the joints are characters it leaves alone and a line break in a value becomes a space.
- */
 export function csvRowText(path: string, table: CsvTable, index: number): string {
   const pairs = table.header.map((name, column) =>
     `${pasteable(name) || `column${column + 1}`}:${pasteable(table.rows[index]?.[column] ?? "")}`);
-  return [`${path}:row${index + 1}`, ...pairs].join(",");
+  return [`${pasteable(path)}:row${index + 1}`, ...pairs].join(",");
 }
 
 function pasteable(value: string): string {

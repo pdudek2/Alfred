@@ -676,7 +676,6 @@ function renderTerminalDeskForSessions(sessions: SessionTile[]) {
       sessionsLoaded
       surfaceActive
       terminalFocusRequestKey={0}
-      terminalPasteRequest={null}
       onOpenFile={() => {}}
       workspaceLabel="Alfred"
       workspaceRootPath="/Users/sample/Desktop/Alfred"
@@ -2031,6 +2030,31 @@ describe("App integration", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Project actions" })).not.toBeInTheDocument();
     expect(screen.getByTestId("context-column")).toHaveClass("open");
+  });
+
+  it("restores each worktree’s own tabs and CSV selection when an agent changes worktrees", async () => {
+    const user = userEvent.setup();
+    const bridge = installDesktopBridge(undefined, null, [liveSnapshot("codex-1", { workTree: { root: "/trees/first" } })]);
+    const api = window.alfredDesktop!.workspace!;
+    vi.mocked(api.listFiles).mockResolvedValue({ ok: true, files: ["report.csv"], truncated: false });
+    vi.mocked(api.readTextFile).mockImplementation(async ({ cwd }) => ({ ok: true, text: `root\n${cwd}\n`, modifiedAt: 0 }));
+    render(<App />);
+    await screen.findByRole("article", { name: "Codex · codex-1" });
+    const move = (root: string) => bridge.emitData({ id: "runtime-codex-1", data: "", activities: [], workTree: { root } });
+    const openReport = async () => {
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+      const filter = await screen.findByRole("combobox", { name: "Filter files" });
+      await user.type(filter, "report");
+      await user.click(await screen.findByRole("option", { name: /report.csv/ }));
+      return screen.findByRole("grid", { name: "report.csv" });
+    };
+    await user.click(within(await openReport()).getByText("/trees/first"));
+    await move("/trees/second");
+    expect(screen.queryByRole("tab", { name: /report.csv/ })).toBeNull();
+    expect(await openReport()).toHaveTextContent("/trees/second");
+    expect(screen.queryByRole("button", { name: /Paste row/ })).toBeNull();
+    await move("/trees/first");
+    expect(await screen.findByRole("row", { selected: true })).toHaveTextContent("/trees/first");
   });
 
   it("returns focus to the previous element after opening Details with Command I", async () => {

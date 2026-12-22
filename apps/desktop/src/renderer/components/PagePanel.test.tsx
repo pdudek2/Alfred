@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -15,20 +16,27 @@ const csv: PanelTab = { view: "code", path: "/p/data/weekly.csv", cwd: "/p" };
 const code: PanelTab = { view: "code", path: "/p/src/weekly.ts", cwd: "/p" };
 const files: Record<string, string> = {};
 const onPastePath = vi.fn();
+const onPasteText = vi.fn();
 
 function panel(props: Partial<PagePanelProps> = {}) {
+  return <Panel {...props} />;
+}
+
+function Panel(props: Partial<PagePanelProps>) {
+  const [table, setTable] = useState(csv);
   return (
     <PagePanel
       agentLabel="Claude Code"
       folder="/p"
       now={0}
       tabs={[csv, code]}
-      active={csv}
+      active={props.active ?? table}
       changedFiles={undefined}
-      onSelect={() => {}}
+      onSelect={setTable}
       onCloseTab={() => {}}
       onFocusTerminal={() => {}}
       onPastePath={onPastePath}
+      onPasteText={onPasteText}
       {...props}
     />
   );
@@ -36,6 +44,7 @@ function panel(props: Partial<PagePanelProps> = {}) {
 
 beforeEach(() => {
   onPastePath.mockReset();
+  onPasteText.mockReset();
   files[csv.path] = "week,sessions,note\n47,3,\"Bench, squat\"\n48,0,\n";
   files[code.path] = "export {};";
   vi.stubGlobal("alfredDesktop", {
@@ -55,7 +64,10 @@ it("shows a CSV tab as a table and pastes the clicked row or the path", async ()
   expect(within(grid).getByRole("row", { selected: true })).toHaveAttribute("aria-rowindex", "3");
   await user.click(screen.getByRole("button", { name: "Paste row 2" }));
   await user.click(screen.getByRole("button", { name: "Paste path" }));
-  expect(onPastePath.mock.calls).toEqual([["data/weekly.csv:row2,week:48,sessions:0,note:"], ["/p/data/weekly.csv"]]);
+  await user.click(within(grid).getByText("47"));
+  await user.click(screen.getByRole("button", { name: "Paste row 1" }));
+  expect(onPasteText.mock.calls).toEqual([["data/weekly.csv:row2,week:48,sessions:0,note:"], ['data/weekly.csv:row1,week:47,sessions:3,note:"Bench, squat"']]);
+  expect(onPastePath.mock.calls).toEqual([["/p/data/weekly.csv"]]);
 
   await user.click(screen.getByRole("button", { name: "Clear row selection" }));
   expect(screen.queryByRole("button", { name: /Paste row/ })).toBeNull();
@@ -87,7 +99,7 @@ it("reads the file again after the agent's edit, and keeps the row and the Raw c
   rerender(panel({ changedFiles }));
   expect(await screen.findByText("fixed")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Paste row 2" }));
-  expect(onPastePath).toHaveBeenLastCalledWith("data/weekly.csv:row2,week:48,sessions:4,note:fixed");
+  expect(onPasteText).toHaveBeenLastCalledWith("data/weekly.csv:row2,week:48,sessions:4,note:fixed");
 
   rerender(panel({ changedFiles, active: code }));
   expect(await screen.findByText("export {};")).toBeVisible();

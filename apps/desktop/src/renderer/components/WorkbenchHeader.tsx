@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, LayoutGrid, FolderOpen, PanelLeftOpen } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, PanelLeft, LayoutGrid, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 import type { ReactNode, Ref } from "react";
@@ -26,6 +26,8 @@ export type WorkbenchHeaderProps = {
   projectDetail: string;
   projectLabel: string;
   selectedSession: SessionTile | null;
+  onCompare?: (() => void) | undefined;
+  onBackToTerminal?: (() => void) | undefined;
   onReturn?: (() => void) | undefined;
   needsYouButton?: ReactNode;
   sessionMetaRef?: Ref<HTMLDivElement>;
@@ -53,6 +55,8 @@ export function WorkbenchHeader({
   selectedSession,
   needsYouButton,
   onReturn,
+  onCompare,
+  onBackToTerminal,
   sessionMetaRef,
   onTogglePreview,
   onToggleFiles,
@@ -67,14 +71,19 @@ export function WorkbenchHeader({
   const state = session ? sessionState(session, "ready", now) : null;
 
   return (
-    <header className={`workbench-header${multiple && onDeck ? " has-pair" : ""}`} data-testid="workbench-header">
+    <header className={`workbench-header${multiple && onDeck && !onBackToTerminal ? " has-pair" : ""}`} data-testid="workbench-header">
       {onShowSidebar && (
         <button type="button" className="show-sidebar" aria-label="Show sidebar" title="Show sidebar"
           onMouseDown={event => event.preventDefault()} onClick={onShowSidebar}>
           <PanelLeftOpen size={16} />
         </button>
       )}
-      {onReturn && (
+      {onBackToTerminal ? (
+        <button type="button" className="visit-back" onClick={onBackToTerminal}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to terminal
+        </button>
+      ) : onReturn && (
         <button type="button" className="visit-back" onClick={onReturn}>
           <ArrowLeft size={15} aria-hidden="true" />
           Back to workspace
@@ -82,7 +91,7 @@ export function WorkbenchHeader({
         </button>
       )}
       {needsYouButton}
-      <nav className={multiple && onDeck ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+      <nav className={multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
         {session && kind && state ? (
           <>
             <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
@@ -112,7 +121,7 @@ export function WorkbenchHeader({
         )}
       </nav>
       {onDeck && <div className="workbench-session-meta" ref={sessionMetaRef} />}
-      <div className="workbench-actions">
+      {!onBackToTerminal && <div className="workbench-actions">
         {onDeck && (previewAvailable || openFiles) && (
           <>
             {openFiles && (() => {
@@ -144,6 +153,12 @@ export function WorkbenchHeader({
                 <span>Preview</span>
               </button>
             )}
+            {onCompare && (
+              <button type="button" className="workbench-preview-toggle" onClick={onCompare}
+                title="Compare with Preview" aria-label="Compare with Preview">
+                <PanelLeft aria-hidden="true" size={14} /> Compare
+              </button>
+            )}
             <span className="workbench-divider" aria-hidden="true" />
           </>
         )}
@@ -169,7 +184,7 @@ export function WorkbenchHeader({
             {multiple ? <LayoutGrid size={14} /> : <Columns2 size={14} />}<span>{multiple ? "Layout" : "Split"}</span>
           </button>
         )}
-      </div>
+      </div>}
     </header>
   );
 }

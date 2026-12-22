@@ -241,6 +241,11 @@ button {
   cursor: pointer;
 }
 
+.shell-action-alert .copy-context {
+  width: auto;
+  padding-inline: 10px;
+}
+
 .shell-action-alert button:hover,
 .shell-action-alert button:focus-visible {
   color: var(--text-primary);
@@ -593,6 +598,29 @@ button {
   }
   .pane-columns:not(.comparing) > .context-column { padding: 8px 12px 0; }
   .pane-columns:not(.comparing) > .page-column > [role="separator"] { display: none; }
+}
+
+.workspace-layout.surface-work.comparing > .page-column {
+  grid-column: auto;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  z-index: 6;
+  background: var(--surface-canvas);
+}
+
+.workspace-layout.surface-work.comparing > .context-column.open {
+  grid-column: auto;
+  position: absolute;
+  inset: 0 0 0 auto;
+  padding: 8px 12px;
+  width: min(400px, 50%);
+  z-index: 7;
+  background: var(--surface-canvas);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
 }
 
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */

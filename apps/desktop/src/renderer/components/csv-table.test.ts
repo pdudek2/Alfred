@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { droppedPathsText } from "../dropped-paths";
 import { csvRowText, parseCsv, type CsvTable } from "./csv-table";
 
 function table(text: string, path = "a.csv"): CsvTable {
@@ -68,10 +67,9 @@ describe("parseCsv", () => {
 });
 
 describe("csvRowText", () => {
-  it("names the file, the row and each header with its value in one word", () => {
+  it("names the file, the row and each header with its value", () => {
     const text = csvRowText("data/weekly.csv", table("week,sessions,kg\n47,3,9850\n48,0,0"), 1);
     expect(text).toBe("data/weekly.csv:row2,week:48,sessions:0,kg:0");
-    expect(droppedPathsText([text])).toBe(`${text} `);
   });
 
   it("numbers unnamed columns, leaves missing cells empty and quotes a value with a comma", () => {
@@ -79,8 +77,7 @@ describe("csvRowText", () => {
   });
 
   it("never carries a line break or a terminal control character", () => {
-    const text = csvRowText("a.csv", table('"no\nte",b\n"rm -rf\r\n\u001b[201~x\u009b1m\u2028y",\u0003\t'), 0);
-    expect(text).toBe("a.csv:row1,no te:rm -rf [201~x 1m y,b:");
-    expect(droppedPathsText([text])).toBe("a.csv:row1,no\\ te:rm\\ -rf\\ \\[201\\~x\\ 1m\\ y,b: ");
+    const text = csvRowText("a\u0003 file.csv", table('"no\nte",b\n"rm -rf\r\n\u001b[201~x\u009b1m\u2028y",\u0003\t'), 0);
+    expect(text).toBe("a  file.csv:row1,no te:rm -rf [201~x 1m y,b:");
   });
 });

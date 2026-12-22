@@ -2,13 +2,11 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Focus
 import { flushSync } from "react-dom";
 import { ChevronRight, X } from "lucide-react";
 import { getDesktopWorkspaceApi } from "../desktop-api";
-import { fileName, filePathOf, type PanelFile } from "../page-panel-state";
+import { fileName, filePathOf, type CsvViewState, type PanelFile } from "../page-panel-state";
 import { CodeView } from "./CodeView";
 import { csvRowText, parseCsv, type CsvTable } from "./csv-table";
 import "./csv-view.css";
 
-/** What the panel keeps for a table while another tab shows. */
-export type CsvViewState = { raw: boolean; selected: number | null };
 export const CSV_VIEW_START: CsvViewState = { raw: false, selected: null };
 
 // The heights csv-view.css gives a row and the sticky header; the rendered window is placed by them.
@@ -27,15 +25,15 @@ type CsvViewProps = {
   change: { additions: number; deletions: number } | undefined;
   state: CsvViewState;
   onStateChange: (state: CsvViewState) => void;
-  /** Types text at the terminal's prompt as a dropped path, without Enter. */
   onPastePath: (path: string) => void;
+  onPasteText: (text: string) => void;
 };
 
 /**
  * A CSV or TSV file as a read-only table, or as the code view shows it. One row can be selected and pasted at the
  * prompt. The agent's edit changes `change`, and the table then reads the file again. Mount one per file.
  */
-export function CsvView({ file, folder, since, change, state, onStateChange, onPastePath }: CsvViewProps) {
+export function CsvView({ file, folder, since, change, state, onStateChange, onPastePath, onPasteText }: CsvViewProps) {
   const [loaded, setLoaded] = useState<{ text: string } | { error: string } | null>(null);
   const version = change ? `${change.additions}\n${change.deletions}` : "";
   useEffect(() => {
@@ -67,7 +65,7 @@ export function CsvView({ file, folder, since, change, state, onStateChange, onP
         <button type="button" aria-pressed={!raw} disabled={broken !== null} onClick={() => onStateChange({ ...state, raw: false })}>Table</button>
         <button type="button" aria-pressed={raw} onClick={() => onStateChange({ ...state, raw: true })}>Raw</button>
       </div>
-      {raw ? <CodeView file={file} folder={folder} since={since} change={change} onPastePath={onPastePath} /> : (
+      {raw ? <CodeView file={file} folder={folder} since={since} change={change} onPastePath={onPastePath} onPasteText={onPasteText} /> : (
         <>
           <div className="code-view-path" title={absolute}>
             <span className="code-view-folders">
@@ -93,7 +91,7 @@ export function CsvView({ file, folder, since, change, state, onStateChange, onP
           <button type="button" title="Paste the file's path into the terminal" onClick={() => onPastePath(file.path)}>Paste path</button>
           {selected !== null && (
             <>
-              <button type="button" title="Paste the row into the terminal" onClick={() => onPastePath(csvRowText(relative, table, selected))}>
+              <button type="button" title="Paste the row into the terminal" onClick={() => onPasteText(csvRowText(relative, table, selected))}>
                 Paste row {selected + 1}
               </button>
               <button type="button" className="csv-view-clear" aria-label="Clear row selection" title="Clear row selection" onClick={(event) => {
