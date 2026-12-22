@@ -26,6 +26,10 @@ test("Analytics reads the agent event log: cost per model, your replies and what
     line(7, "hook_execution_start", { hook_event: "Stop" }),
     line(8, "user_prompt", {}, "unknown"),
     line(9, "user_prompt", {}, "fixture.2"),
+    ...[1, 2, 3, 4, 5, 9, 10, 12, 14, 17, 18, 19, 20, 25, 27].flatMap(offset => [
+      request(-1440 * offset, { cost_usd: offset % 3 * 0.25, cache_read_tokens: 3000 * (offset % 7 + 1) }),
+      request(-1440 * offset + 1, { model: "claude-fable-5-2", cost_usd: 0.25, cache_read_tokens: 5000 * (offset % 4 + 1) }),
+    ]),
   ];
   // Day files are named by UTC date.
   const byDay = new Map<string, string[]>();
@@ -59,19 +63,21 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(limits.getByRole("region", { name: "Codex plan" })).toContainText("Codex did not report its limits.");
   harness.expectMainError("Codex ended without its limits.");
   const spend = analytics.getByRole("region", { name: "Spend" });
-  await expect(spend.getByText("$1.75", { exact: true })).toBeVisible();
+  await expect(spend.getByText("$4.50", { exact: true })).toBeVisible();
   await expect(spend.getByText("Opus 5.5")).toBeVisible();
   await expect(spend.getByText("Fable 5.2")).toBeVisible();
   await page.screenshot({path: info.outputPath("overview.png")});
+  await spend.getByRole("button", {name:/1\.75/}).click();
+  await expect(spend).toContainText("2 conversations available");
+  await expect(spend).toContainText("1 unlinked event");
   await analytics.getByRole("button", {name:"Workflow"}).click();
   await expect(analytics.getByRole("region", { name: "Waiting on you" }).getByText("2 min 0 s").first()).toBeVisible();
   await expect(analytics.getByRole("list", { name: "Programs in shell calls" }).getByText("git", { exact: true })).toBeVisible();
 
   await page.screenshot({path: info.outputPath("workflow.png")});
   await analytics.getByRole("button", {name:"Usage"}).click();
-  await page.screenshot({ path: info.outputPath("analytics-limits.png") });
   await analytics.getByRole("group", { name: "Measure" }).getByRole("button", { name: "Tokens" }).click();
-  await expect(spend.getByText("87.0K", { exact: true })).toBeVisible();
+  await expect(spend.getByRole("button", {name:/87.0K/})).toBeVisible();
 
   await analytics.getByRole("button", { name: "30 days" }).click();
   const project = analytics.getByRole("combobox", {name:"Analytics project"});
