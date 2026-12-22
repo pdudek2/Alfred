@@ -336,6 +336,7 @@
 }
 
 .analytics-metrics.three {
+  column-gap: 12px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -458,21 +459,35 @@
   border-radius: 1px;
 }
 
-.analytics-cards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
+.analytics-workflow {
+  container: workflow / inline-size;
+  gap: 20px;
 }
 
-.analytics-card {
-  min-width: 0;
-  padding: 18px;
-  border-radius: 12px;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-strong);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.analytics-workflow > section + section {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.analytics-turns {
+  display: grid;
+  gap: 12px 40px;
+}
+
+.analytics-turns dd.analytics-meta {
+  text-wrap: balance;
+}
+
+@container workflow (min-width: 700px) {
+  .analytics-turns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .analytics-turns > :is(.analytics-bars, .analytics-share) {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+  }
 }
 
 .analytics-bars,
@@ -514,11 +529,7 @@
 .analytics-bar {
   height: 8px;
   border-radius: 2px;
-}
-
-/* The amber is the colour of you: these bars and the heat map measure you, not the agents. */
-.analytics-bar.you {
-  background: var(--signal);
+  background: var(--text-secondary);
 }
 
 .analytics-bar.shell {
@@ -542,7 +553,7 @@
 .analytics-heat-cell {
   height: 14px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--text-secondary);
 }
 
 .analytics-heat-hour {
@@ -552,8 +563,7 @@
 }
 
 @media (max-width: 900px) {
-  .analytics-shares,
-  .analytics-cards {
+  .analytics-shares {
     grid-template-columns: minmax(0, 1fr);
   }
 

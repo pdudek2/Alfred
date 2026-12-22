@@ -140,7 +140,7 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
       {!stale && result?.error && <p className="analytics-note" role="alert">{result.error}</p>}
       {empty && summary.recording && <p className="analytics-note">No agent sessions were recorded in this period.</p>}
       {summary && !empty && (
-        <div className="analytics-body">
+        <div className={tab === "Workflow" ? "analytics-body analytics-workflow" : "analytics-body"}>
           {tab !== "Workflow" && <>
           <section className="analytics-spend" aria-label="Spend">
             <div className="analytics-section-head">
@@ -199,13 +199,11 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
           </>}
           </>}
           {tab === "Workflow" && <>
-          <div className="analytics-cards">
-            <WaitingCard summary={summary} />
-            <WorkingCard summary={summary} />
-            <HeatCard summary={summary} />
-            <ShellCard summary={summary} />
-          </div>
-          <section className="analytics-card" aria-label="Model behaviour">
+          <WaitingSection summary={summary} />
+          <WorkingSection summary={summary} />
+          <ActivitySection summary={summary} />
+          <ShellSection summary={summary} />
+          <section className="analytics-section" aria-label="Model behaviour">
             <h2>Model behaviour</h2>
             <dl className="analytics-metrics five">
               {summary.models.flatMap((model) => summary.behaviour.outputTokensPerSec.filter((speed) => speed.model === model.model)).slice(0, 2).map((speed) => (
@@ -496,11 +494,11 @@ function DayTable({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function WaitingCard({ summary }: { summary: AnalyticsSummary }) {
+function WaitingSection({ summary }: { summary: AnalyticsSummary }) {
   const { waiting } = summary;
   const peak = Math.max(1, ...waiting.bins);
   return (
-    <section className="analytics-card" aria-label="Waiting on you">
+    <section className="analytics-turns" aria-label="Waiting on you">
       <div className="analytics-section-head"><h2>Waiting on you</h2><span className="analytics-faint">{count(waiting.answered + waiting.away, "turn end")}</span></div>
       <dl className="analytics-metrics three">
         <Metric label="Typical reply" value={duration(waiting.medianSec)} note="median" />
@@ -511,7 +509,7 @@ function WaitingCard({ summary }: { summary: AnalyticsSummary }) {
         {waiting.bins.map((value, index) => (
           <li key={WAITING_LABELS[index]}>
             <span className="analytics-faint">{WAITING_LABELS[index]}</span>
-            <span className="analytics-bar you" aria-hidden="true" style={{ width: `${(value / peak) * 100}%`, opacity: 0.35 + 0.65 * (value / peak) }} />
+            <span className="analytics-bar" aria-hidden="true" style={{ width: `${(value / peak) * 100}%`, opacity: 0.35 + 0.65 * (value / peak) }} />
             <span>{value}</span>
           </li>
         ))}
@@ -523,7 +521,7 @@ function WaitingCard({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function WorkingCard({ summary }: { summary: AnalyticsSummary }) {
+function WorkingSection({ summary }: { summary: AnalyticsSummary }) {
   const { working } = summary;
   const minutes = working.minutesAtOnce.reduce((total, value) => total + value, 0);
   const levels = [
@@ -532,7 +530,7 @@ function WorkingCard({ summary }: { summary: AnalyticsSummary }) {
     { label: "3 or more", value: working.minutesAtOnce[2], alpha: 1 },
   ].filter((level) => level.value > 0);
   return (
-    <section className="analytics-card" aria-label="Agents working">
+    <section className="analytics-turns" aria-label="Agents working">
       <div className="analytics-section-head"><h2>Agents working</h2><span className="analytics-faint">{count(working.turns, "turn")}</span></div>
       <dl className="analytics-metrics three">
         <Metric label="Agent time" value={duration(working.agentSec)} note="some session working" />
@@ -561,7 +559,7 @@ function WorkingCard({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function HeatCard({ summary }: { summary: AnalyticsSummary }) {
+function ActivitySection({ summary }: { summary: AnalyticsSummary }) {
   const { byWeekdayHour, total } = summary.messages;
   const peak = Math.max(1, ...byWeekdayHour.flat());
   const busiestDay = byWeekdayHour.map((hours, index) => ({ index, total: hours.reduce((sum, value) => sum + value, 0) }))
@@ -571,13 +569,13 @@ function HeatCard({ summary }: { summary: AnalyticsSummary }) {
     ? "No messages from you in this period."
     : `Busiest on ${WEEKDAYS[busiestDay.index]}, ${count(busiestDay.total, "message")}; busiest hour ${WEEKDAYS[busiest.day]} ${String(busiest.hour).padStart(2, "0")}:00.`;
   return (
-    <section className="analytics-card" aria-label="When you work">
+    <section className="analytics-section" aria-label="When you work">
       <div className="analytics-section-head"><h2>When you work</h2><span className="analytics-faint">{count(total, "message")}</span></div>
       <div className="analytics-heat" role="img" aria-label={`Your messages by weekday and hour. ${sentence}`}>
         {byWeekdayHour.map((hours, day) => [
           <span key={`d${day}`} className="analytics-faint">{WEEKDAYS[day]}</span>,
           ...hours.map((value, hour) => (
-            <span key={`${day}-${hour}`} className="analytics-heat-cell" style={value > 0 ? { background: "var(--signal)", opacity: 0.22 + 0.78 * (value / peak) } : undefined} />
+            <span key={`${day}-${hour}`} className="analytics-heat-cell" style={{ opacity: value > 0 ? 0.22 + 0.78 * (value / peak) : 0.06 }} />
           )),
         ])}
         <span />
@@ -588,11 +586,11 @@ function HeatCard({ summary }: { summary: AnalyticsSummary }) {
   );
 }
 
-function ShellCard({ summary }: { summary: AnalyticsSummary }) {
+function ShellSection({ summary }: { summary: AnalyticsSummary }) {
   const { shell } = summary;
   const peak = Math.max(1, ...shell.programs.map((program) => program.count));
   return (
-    <section className="analytics-card" aria-label="What agents run">
+    <section className="analytics-section" aria-label="What agents run">
       <div className="analytics-section-head">
         <h2>What agents run</h2>
         <span className="analytics-faint">{count(shell.calls, "shell call")} · {shell.failed} failed</span>
