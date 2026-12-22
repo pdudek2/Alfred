@@ -227,7 +227,7 @@ function Appearance() {
       <Toggle label="Preview sessions on hover" checked={prefs.preview} onChange={preview => update({ preview })} />
     </Row>
     <h2>Workspace</h2>
-    <Row title="Restore layout on launch" note="Reopen your panes and Preview when available. Sessions stay asleep.">
+    <Row title="Restore layout on launch" note="Reopen panes, Tools and available previews. Sessions stay asleep.">
       <Toggle label="Restore layout on launch" checked={prefs.restore} onChange={restore => update({ restore })} />
     </Row>
   </section>;

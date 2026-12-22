@@ -611,6 +611,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  localStorage.removeItem("alfred.ink.preferences.v1");
   terminalConstructorOptions.length = 0;
   terminalDisposeCalls.length = 0;
   terminalFocusSessionIds.length = 0;

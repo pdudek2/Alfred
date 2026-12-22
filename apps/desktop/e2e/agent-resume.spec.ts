@@ -41,6 +41,7 @@ for (const retention of ["redactedTail", "off"] as const) test.describe(retentio
       const other = await startAgent(page, "codex-1");
       await treeRow(page, clientId).dragTo(other, { targetPosition: { x: 24, y: 58 } });
       await expect(page.locator("article[data-pane]:visible")).toHaveCount(2);
+      await page.getByRole("tab", {name:"Details"}).click();
     }
 
     // Asleep after a restart, the session offers its own conversation rather than the project's latest.
@@ -54,6 +55,7 @@ for (const retention of ["redactedTail", "off"] as const) test.describe(retentio
       await expect(known).toContainText("This session is asleep");
       expect((await listMainProcessTerminals(page)).sessions).toHaveLength(0);
       expect(await readFile(stateFile, "utf8")).not.toContain("fixture ready");
+      await expect(page.getByRole("tab", {name:"Details"})).toHaveAttribute("aria-selected","true");
       await page.screenshot({ path: info.outputPath("asleep.png") });
       await known.getByRole("button", { name: "Resume Claude" }).click();
     } else {

@@ -11,7 +11,7 @@ import {
   getDesktopWorkspaceApi,
 } from "./desktop-api";
 import { CommandPalette } from "./components/CommandPalette";
-import { ContextColumn, type ToolsTab } from "./components/ContextColumn";
+import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
 import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, panelKey, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
@@ -31,7 +31,6 @@ import { WorkspacePreviewPanel, type PreviewPointNote } from "./components/Works
 import { PreferencesContext, usePreferenceStore, actions, shortcutLabel } from "./preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import {
-  initialDetailsColumnState,
   isDetailsOpen,
   NARROW_WINDOW_QUERY,
   THREE_COLUMN_QUERY,
@@ -207,7 +206,7 @@ export function App() {
   // Until the saved sessions are in, a new session could take one of their ids, and loading them would replace it.
   const workspacesReady = workspaceHydrationStatus.status === "ready";
   const [sidebarHidden, setSidebarHidden] = useState(false);
-  const store = usePreferenceStore();
+  const { store, toolsTabs, setToolsTabs, detailsColumn, setDetailsColumn } = usePreferenceStore();
   const { prefs, update } = store;
   const { keys } = prefs;
   const restoreAtLaunch = useRef(prefs.restore);
@@ -239,10 +238,6 @@ export function App() {
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [previewBehindByWorkspace, setPreviewBehindByWorkspace] = useState<Record<string, boolean>>({});
   const [toolsOverByWorkspace, setToolsOverByWorkspace] = useState<Record<string, boolean>>({});
-  const [toolsTabs, setToolsTabs] = useState<Record<string, ToolsTab>>({});
-  const [detailsColumn, setDetailsColumn] = useState(
-    () => initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
-  );
   const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
   const [pointNotes, setPointNotes] = useState<Record<string, PreviewPointNote>>({});

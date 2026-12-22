@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useState, useEffect, useMemo } from "react";
+import { initialDetailsColumnState, NARROW_WINDOW_QUERY } from "./details-column";
+import type { ToolsTab } from "./components/ContextColumn";
 import { ghosttyVesperTerminalProfile as profile } from "./terminal-visual-profile";
 
 export const shortcuts = {
@@ -23,6 +25,8 @@ export type Preferences = {
   pin: "sessions" | "analytics";
   projects: string[];
   keys: typeof defaultKeys;
+  toolsTabs: Record<string, ToolsTab>;
+  wide: Record<string, boolean>;
   last: Program;
   program: keyof typeof programs;
   size: number;
@@ -33,6 +37,7 @@ export type Preferences = {
 
 export const defaults: Preferences = {
   solid: false, compact: false, preview: true, restore: true, pin: "sessions", projects: [],
+  toolsTabs: {}, wide: {},
   keys: defaultKeys, program: "last", last: "codex", size: profile.fontSize, face: "Geist Mono",
   line: "Default", cursor: "bar",
 };
@@ -59,6 +64,12 @@ export function parsePreferences(value: unknown): Preferences {
   for (const key of ["solid", "compact", "preview", "restore"] as const) {
     if (typeof raw[key] === "boolean") prefs[key] = raw[key];
   }
+  if (raw.toolsTabs && typeof raw.toolsTabs === "object") {
+    prefs.toolsTabs = Object.fromEntries(Object.entries(raw.toolsTabs).filter(([, value]) => ["files","details","changes"].includes(value)));
+  }
+  if (raw.wide && typeof raw.wide === "object") {
+    prefs.wide = Object.fromEntries(Object.entries(raw.wide).filter(([, value]) => typeof value === "boolean"));
+  }
   if (raw.pin === "analytics") prefs.pin = raw.pin;
   if (Array.isArray(raw.projects)) prefs.projects = raw.projects.filter(id => typeof id === "string");
   if (typeof raw.size === "number" && Number.isInteger(raw.size) && raw.size >= 11 && raw.size <= 20) prefs.size = raw.size;
@@ -79,21 +90,29 @@ type Store = { prefs: Preferences; update: (patch: Partial<Preferences>) => void
 export const PreferencesContext = createContext<Store>({ prefs: defaults, update: () => undefined, error: false });
 export const usePreferences = () => useContext(PreferencesContext);
 
-export function usePreferenceStore(): Store {
+export function usePreferenceStore() {
   const [prefs, setPrefs] = useState(() => {
     try { return parsePreferences(JSON.parse(localStorage.getItem(storageKey) ?? "null")); }
     catch { return defaults; }
   });
+  const [toolsTabs, setToolsTabs] = useState(() => prefs.restore ? prefs.toolsTabs : defaults.toolsTabs);
+  const [detailsColumn, setDetailsColumn] = useState(() => ({
+    ...initialDetailsColumnState(window.matchMedia(NARROW_WINDOW_QUERY).matches),
+    wide: prefs.restore ? prefs.wide : defaults.wide,
+  }));
   const [error, setError] = useState(false);
   const update = useCallback((patch: Partial<Preferences>) => {
-    const next = { ...prefs, ...patch };
+    setPrefs(current => ({ ...current, ...patch }));
+  }, []);
+  const wide = detailsColumn.wide;
+  useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify({ ...prefs, toolsTabs, wide }));
       setError(false);
     } catch {
       setError(true);
     }
-    setPrefs(next);
-  }, [prefs]);
-  return { prefs, update, error };
+  }, [prefs, toolsTabs, wide]);
+  const store = useMemo(() => ({ prefs, update, error }), [prefs, update, error]);
+  return { store, toolsTabs, setToolsTabs, detailsColumn, setDetailsColumn };
 }
