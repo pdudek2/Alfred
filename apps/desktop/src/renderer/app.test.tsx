@@ -1953,7 +1953,7 @@ describe("App integration", () => {
     expect(terminalDisposeCalls).toHaveLength(disposeCountBeforeSurfaceSwitch);
   });
 
-  it("opens Details again after reload and never saves or reads the retired drawer field", async () => {
+  it("remembers closed Tools on reload without saving or reading the retired drawer field", async () => {
     const user = userEvent.setup();
     const legacyLayouts = {
       viewStateByWorkspace: { A: { previewDockOpen: false, contextDrawerOpen: false } },
@@ -1973,6 +1973,8 @@ describe("App integration", () => {
     unmount();
     render(<App />);
     await screen.findByRole("article", { name: "Codex · codex-1" });
+    expect(screen.getByTestId("context-column")).toHaveClass("closed");
+    await selectSurface(user, "Details");
     expect(screen.getByTestId("context-column")).toHaveClass("open");
   });
 

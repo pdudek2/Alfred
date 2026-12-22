@@ -856,7 +856,7 @@ export function App() {
       activeWorkspaceId: nextActiveWorkspaceId,
       closedWorkspaces: nextClosedWorkspaces,
     });
-  }, [activeSessions.length, activeWorkspace, canCloseActiveWorkspace, closedWorkspaces, workspaces]);
+  }, [activeSessions.length, activeWorkspace, canCloseActiveWorkspace, closedWorkspaces, setDetailsColumn, workspaces]);
 
   const persistActiveWorkspaceViewState = useCallback((patch: WorkspaceViewState = {}) => {
     void getDesktopLayoutApi()?.setWorkspaceViewState({
@@ -888,7 +888,7 @@ export function App() {
     if (focusDetails) contextFocusRequestKeyRef.current += 1;
     else setTerminalFocusRequestKey((key) => key + 1);
     if (!threeColumns || focusDetails) setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeWorkspace.id, threeColumns]);
+  }, [activeWorkspace.id, setDetailsColumn, threeColumns]);
 
   // A page, an image or PDF a terminal links to, or code from Details opens as a tab beside the terminal.
   const handleOpenTab = useCallback((sessionId: string, tab: PanelTab) => {
@@ -1009,7 +1009,7 @@ export function App() {
       else setTerminalFocusRequestKey((key) => key + 1);
     }
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, nextOpen));
-  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, focusCurrentView, toolsBeside, toolsOver]);
+  }, [activeContextDrawerOpen, activeWorkspace.id, columnOpen, coverWithTools, focusCurrentView, setDetailsColumn, toolsBeside, toolsOver]);
 
   // ⌘P: Tools on Files with its filter taking the keyboard, over the panel or Preview when they share the place.
   // Pressed again from the filter, it hands the place and the keyboard back.
@@ -1025,7 +1025,7 @@ export function App() {
     setNeedsYouOpen(false);
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
     setFilterFocusKey((key) => key + 1);
-  }, [activeInspectedSession, activeWorkspace.id, coverWithTools, focusCurrentView]);
+  }, [activeInspectedSession, activeWorkspace.id, coverWithTools, focusCurrentView, setDetailsColumn, setToolsTabs]);
 
   const handleOpenContextFromCommandPalette = useCallback(() => {
     setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "details" }));
@@ -1035,7 +1035,7 @@ export function App() {
     setNeedsYouOpen(false);
     contextFocusRequestKeyRef.current += 1;
     setDetailsColumn((current) => withDetailsOpen(current, activeWorkspace.id, true));
-  }, [activeWorkspace.id, coverWithTools]);
+  }, [activeWorkspace.id, coverWithTools, setDetailsColumn, setToolsTabs]);
 
   useEffect(() => {
     const wide = window.matchMedia(THREE_COLUMN_QUERY);
@@ -1055,7 +1055,7 @@ export function App() {
     };
     narrowWindow.addEventListener("change", handleChange);
     return () => narrowWindow.removeEventListener("change", handleChange);
-  }, []);
+  }, [setDetailsColumn]);
 
   const handleBeginRenameActiveWorkspace = useCallback(() => {
     setNeedsYouOpen(false);
@@ -2190,7 +2190,7 @@ export function App() {
       handleFocusSessionInWorkspace(workspaceId, sessionId);
     }
     setDetailsColumn((current) => withDetailsOpen(current, workspaceId, true));
-  }, [closePreviewIn, handleFocusSessionInWorkspace]);
+  }, [closePreviewIn, handleFocusSessionInWorkspace, setDetailsColumn, setToolsTabs]);
 
   function handleRunNeedsYouAction(item: AttentionProjection) {
     setNeedsYouOpen(false);

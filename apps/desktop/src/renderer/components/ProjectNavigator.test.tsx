@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PreferencesContext, usePreferenceStore } from "../preferences";
 import type { SessionTile } from "../session-state";
 import { ProjectNavigator, projectRailState, railOrder, type ProjectNavigatorProps } from "./ProjectNavigator";
 
@@ -135,6 +136,7 @@ describe("ProjectNavigator", () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.removeItem("alfred.ink.preferences.v1");
     vi.unstubAllGlobals();
   });
 
@@ -412,7 +414,11 @@ describe("ProjectNavigator", () => {
     const user = userEvent.setup();
     const onSelectSurface = vi.fn();
     const onOpenSettings = vi.fn();
-    renderNavigator({ onOpenSettings, onSelectSurface });
+    function WithPreferences() {
+      const { store } = usePreferenceStore();
+      return <PreferencesContext value={store}>{navigator({ onOpenSettings, onSelectSurface })}</PreferencesContext>;
+    }
+    const { unmount } = render(<WithPreferences />);
 
     const views = screen.getByRole("button", { name: "Views" });
     expect(screen.queryByRole("button", { name: "Analytics" })).toBeNull();
@@ -424,6 +430,9 @@ describe("ProjectNavigator", () => {
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Analytics" }));
     expect(onSelectSurface).toHaveBeenCalledWith("analytics");
+    unmount();
+    render(<WithPreferences />);
+    expect(screen.getByRole("button", { name: "Analytics" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });

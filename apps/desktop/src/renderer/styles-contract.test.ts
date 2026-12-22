@@ -814,17 +814,17 @@ describe("renderer CSS contracts", () => {
     expect(commandPalette).toContain("background-image: none");
   });
 
-  it("keeps Settings as one flat list on the canvas", () => {
+  it("keeps Settings tabs aligned with flat rows on the canvas", () => {
     const page = singleTopLevelRuleBodyIn(settingsStyles, ".settings-page");
     const rows = singleTopLevelRuleBodyIn(settingsStyles, ".settings-row");
 
     // Rows divided by hairlines on the canvas, no panel and no nested cards.
     expect(page).toContain("overflow-y: auto");
     expect(page).not.toContain("background");
-    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-section")).toContain("max-width: 640px");
+    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-page > *")).toContain("max-width: 760px");
     expect(rows).toContain("border-bottom: 1px solid var(--border)");
     expect(rows).not.toContain("background");
-    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-segmented")).not.toContain("background");
+    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-segmented")).toContain("background: var(--surface-control)");
     const controls = singleTopLevelRuleBodyIn(settingsStyles, ".settings-button");
     expect(controls).toContain("height: 30px");
     expect(controls).toContain("font: 400 13px/18px var(--sans)");
@@ -934,8 +934,9 @@ describe("renderer CSS contracts", () => {
     expect(navSectionHeader).toContain("font: 500 12px/16px var(--sans)");
     expect(navSectionHeader).not.toContain("text-transform");
     expect(navRow).toContain("background: transparent");
+    expect(singleTopLevelRuleBodyIn(styles, ".desktop-frame[data-compact]")).toContain("--project-height: 28px");
     expectCanonicalBase(".project-row-button", [
-      "height: 34px",
+      "height: var(--project-height, 34px)",
       "border-radius: 6px",
       "gap: 8px",
     ]);
