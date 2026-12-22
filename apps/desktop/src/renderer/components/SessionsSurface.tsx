@@ -47,7 +47,8 @@ export type SessionsSurfaceProps = {
   workspaces: SessionsProjectInput[];
   onBackToWork: () => void;
   onDiscardSavedSession?: (sessionId: string) => void;
-  onPrimaryAction: ((request: SessionsPrimaryActionRequest) => void) | undefined;
+  besideIds?: string[] | undefined;
+  onPrimaryAction: ((request: SessionsPrimaryActionRequest, beside?: boolean) => void) | undefined;
   onRefreshExternalSessions: () => void;
   onSelectionChange?: (selection: HistorySelection | null) => void;
   onStateChange: Dispatch<SetStateAction<SessionsViewState>>;
@@ -66,6 +67,7 @@ export function SessionsSurface({
   workspaces,
   onBackToWork,
   onDiscardSavedSession,
+  besideIds,
   onPrimaryAction,
   onRefreshExternalSessions,
   onSelectionChange,
@@ -454,7 +456,6 @@ export function SessionsSurface({
         onSelectProject={(selectedProjectId) => {
           patchState({
             selectedProjectId,
-            query: "",
             pageIndex: 0,
             navigatorScrollTop: 0,
           });
@@ -496,6 +497,10 @@ export function SessionsSurface({
         onRetryTranscript={() => {
           if (selected) void selectSession(selected);
         }}
+        onBeside={primaryActionRequest && besideIds && selectedRecoverySafety?.safe !== false
+          && !besideIds.includes(primaryActionRequest.target?.sessionId ?? "")
+          && ["recover", "reveal", "resume-external"].includes(primaryActionRequest.action.kind)
+          ? () => onPrimaryAction?.(primaryActionRequest, true) : undefined}
         onPrimaryAction={() => {
           if (primaryActionRequest) onPrimaryAction?.(primaryActionRequest);
         }}

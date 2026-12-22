@@ -171,7 +171,6 @@ describe("SessionsSurface", () => {
     expect(within(navigator).queryByRole("button", { name: "Back to Work" })).not.toBeInTheDocument();
     expect(within(navigator).queryByText("History", { selector: "strong" })).not.toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Session count" })).toHaveTextContent("2");
-    expect(screen.getByRole("searchbox", { name: "Search sessions" })).toHaveAttribute("placeholder", "Search sessions");
 
     const results = screen.getByRole("listbox", { name: "Session results" });
     const thisWeek = within(within(results).getByRole("group", { name: "This week" })).getByRole("option");
@@ -219,6 +218,7 @@ describe("SessionsSurface", () => {
     });
 
     expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const projectScope = screen.getByRole("combobox", { name: "Project scope" });
     expect(within(projectScope).getByRole("option", { name: "all projects" })).toBeInTheDocument();
     expect(within(projectScope).getByRole("option", { name: "ClientApp" })).toBeInTheDocument();
@@ -252,6 +252,7 @@ describe("SessionsSurface", () => {
       ],
     });
 
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const tabs = screen.getByRole("tablist", { name: "Source" });
     expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["All", "From Alfred", "Codex CLI", "Claude Code"]);
     expect(within(tabs).getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
@@ -307,6 +308,7 @@ describe("SessionsSurface", () => {
 
     await user.click(screen.getByRole("option", { name: /Alfred architecture/ }));
     expect(await screen.findByRole("article", { name: /Alfred architecture/ })).toHaveTextContent("Alfred evidence");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const projectScope = screen.getByRole("combobox", { name: "Project scope" });
 
     await user.selectOptions(projectScope, "A");
@@ -352,11 +354,13 @@ describe("SessionsSurface", () => {
     expect(screen.queryByText(/Observatory/)).not.toBeInTheDocument();
   });
 
-  it("keeps scope and count together in the navigator toolbar without changing result or reader hierarchy", () => {
+  it("keeps scope and count together in the navigator toolbar without changing result or reader hierarchy", async () => {
     renderSurface({ sessions: [managedSession(0)] });
 
     const navigator = screen.getByRole("complementary", { name: "History" });
     const scopeControls = within(navigator).getByRole("group", { name: "Session scope controls" });
+    expect(within(scopeControls).queryByRole("combobox")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Filters" }));
     expect(within(scopeControls).getByRole("combobox", { name: "Project scope" })).toBeVisible();
     expect(within(scopeControls).getByRole("status", { name: "Session count" })).toHaveTextContent("1");
     expect(screen.getByRole("listbox", { name: "Session results" }).parentElement).toBe(navigator);
@@ -843,6 +847,7 @@ describe("SessionsSurface", () => {
   it("moves along the source tabs with the arrow keys and selects one with Enter", async () => {
     const user = userEvent.setup();
     const view = renderSurface({ sessions: [managedSession(0)] });
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     const tabs = within(screen.getByRole("tablist", { name: "Source" })).getAllByRole("tab");
     const [all, fromAlfred, , claudeCode] = tabs;
     // The row is one Tab stop: the selected tab.
@@ -879,8 +884,10 @@ describe("SessionsSurface", () => {
     const listbox = screen.getByRole("listbox", { name: "Session results" });
     const options = within(listbox).getAllByRole("option");
 
-    // From the search field: the selected source tab, the project scope, refresh, then the list.
-    for (let step = 0; step < 4; step += 1) await user.tab();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Filters" })).toHaveFocus();
+    await user.tab();
+    await user.tab();
     expect(listbox).toHaveFocus();
     fireEvent.keyDown(listbox, { key: "End" });
     expect(listbox).toHaveAttribute("aria-activedescendant", options[2]?.id);

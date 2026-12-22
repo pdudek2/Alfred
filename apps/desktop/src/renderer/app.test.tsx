@@ -4143,6 +4143,7 @@ describe("App integration", () => {
     const sessions = await screen.findByRole("region", { name: "History" });
     const search = within(sessions).getByRole("searchbox", { name: "Search sessions" });
     expect(search).toHaveFocus();
+    await user.click(within(sessions).getByRole("button", { name: "Filters" }));
     await user.click(within(sessions).getByRole("tab", { name: "Codex CLI" }));
     await waitFor(() => expect(listExternalSessions).toHaveBeenCalledTimes(2));
     expect(listExternalSessions).toHaveBeenNthCalledWith(1, {

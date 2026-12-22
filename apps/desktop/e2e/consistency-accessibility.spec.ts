@@ -159,6 +159,7 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
   });
 
   await setWindowSize(app, page, 1120, 720);
+  await sessions.getByRole("button", { name: "Filters" }).click();
   const sessionsScope = sessions.getByRole("group", { name: "Session scope controls" });
   const projectScope = sessionsScope.getByRole("combobox", { name: "Project scope" });
   await expect(projectScope).toBeVisible();

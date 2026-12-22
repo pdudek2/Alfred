@@ -51,6 +51,7 @@ type SessionsReaderProps = {
   onLoadMore: () => void;
   onRetryTranscript: () => void;
   onPrimaryAction: () => void;
+  onBeside?: (() => void) | undefined;
   onReaderModeChange: (mode: "conversation" | "raw") => void;
   onScrollTopChange: (scrollTop: number) => void;
   onFocus: () => void;
@@ -73,6 +74,7 @@ export function SessionsReader({
   onLoadMore,
   onRetryTranscript,
   onPrimaryAction,
+  onBeside,
   onReaderModeChange,
   onScrollTopChange,
   onFocus,
@@ -170,6 +172,7 @@ export function SessionsReader({
                       {primaryAction.label}
                     </button>
                   )}
+                  {onBeside && <button type="button" onClick={onBeside}>Open beside</button>}
                   {savedActions && (
                     <div
                       className="sessions-reader__saved-actions"

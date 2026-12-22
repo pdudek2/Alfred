@@ -3,7 +3,7 @@ import type { ExternalSessionSource, TranscriptPage } from "../shared/sessions-i
 export type SessionsViewState = {
   query: string;
   selectedProjectId: string;
-  /** The canvas tabs: All, From Alfred, then one per tool whose transcripts History reads. */
+  filtersOpen?: boolean;
   source: "all" | "managed" | ExternalSessionSource;
   pageIndex: number;
   selectedSessionKey: string | null;

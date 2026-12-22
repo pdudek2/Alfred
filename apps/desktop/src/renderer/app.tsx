@@ -295,7 +295,7 @@ export function App() {
   const seenSessionIdsRef = useRef(new Set<string>());
   const startingSessionIdsRef = useRef(new Map<string, { attempt: TerminalStartAttempt; cancelled: boolean }>());
   const resumingExternalSessionKeysRef = useRef<Set<string>>(new Set());
-  const externalResumeReservationsRef = useRef<Map<string, { tileId: string; workspaceId: string }>>(new Map());
+  const externalResumeReservationsRef = useRef<Map<string, { beside: boolean }>>(new Map());
   const terminalSessionsRef = useRef<SessionTile[]>([]);
   const pendingPlansRef = useRef<Record<string, SquadPlan>>({});
   const announcedSessionStatusesRef = useRef<Map<string, string>>(new Map());
@@ -1285,6 +1285,7 @@ export function App() {
       ...current,
       query: "",
       selectedProjectId: activeWorkspace.id,
+      filtersOpen: true,
       source: "managed",
       pageIndex: 0,
       selectedSessionKey,
@@ -1348,21 +1349,25 @@ export function App() {
     void refreshLiveSessions();
   }, [layout, refreshLiveSessions, selectedSessionIdsByWorkspace, showSession]);
 
-  const handleFocusSessionInWorkspace = useCallback((workspaceId: string, sessionId: string) => {
+  const handleFocusSessionInWorkspace = useCallback((workspaceId: string, sessionId: string, beside = false) => {
     const target = terminalSessionsRef.current.find(s => s.id === sessionId && s.workspaceId === workspaceId);
     if (!target) return;
-    if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
+    const next = beside && splitAnchor && addPane(visibleLayout ?? singlePane(splitAnchor.id), sessionId);
+    if (next) {
+      setLayoutDrawer(false);
+      applyLayout(next);
+    } else if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
     else if (!layout && startsInDrawer(target)) revealShell(workspaceId, sessionId);
     else showSession(target);
     void refreshLiveSessions();
-  }, [applyLayout, layout, refreshLiveSessions, revealShell, showSession]);
+  }, [applyLayout, layout, refreshLiveSessions, revealShell, showSession, splitAnchor, visibleLayout]);
 
   useEffect(() => {
-    for (const [conversationId] of externalResumeReservationsRef.current) {
+    for (const [conversationId, reservation] of externalResumeReservationsRef.current) {
       const actual = terminalSessions.find((session) => session.resumeTarget?.sessionId === conversationId);
       if (!actual) continue;
       externalResumeReservationsRef.current.delete(conversationId);
-      handleFocusSessionInWorkspace(actual.workspaceId, actual.id);
+      handleFocusSessionInWorkspace(actual.workspaceId, actual.id, reservation.beside);
     }
   }, [handleFocusSessionInWorkspace, terminalSessions]);
 
@@ -1846,7 +1851,7 @@ export function App() {
     sessionIds.forEach(handleApproveTile);
   }, [handleApproveTile]);
 
-  const handleRecoverSession = useCallback((workspaceId: string, sessionId: string) => {
+  const handleRecoverSession = useCallback((workspaceId: string, sessionId: string, beside = false) => {
     const session = terminalSessions.find((item) => item.id === sessionId);
     if (!session) return;
     // A session of a closed project resumes in its project: the one added again for that folder, or the closed one
@@ -1876,7 +1881,7 @@ export function App() {
     } else {
       return;
     }
-    if (shouldFocusAfterRecovery) handleFocusSessionInWorkspace(targetWorkspaceId, sessionId);
+    if (shouldFocusAfterRecovery) handleFocusSessionInWorkspace(targetWorkspaceId, sessionId, beside);
   }, [
     armedRecoverySessionIds,
     closedWorkspaces,
@@ -2229,7 +2234,7 @@ export function App() {
     setNeedsYouOpen(false);
   }, []);
 
-  const handleResumeExternalSession = useCallback(async (summary: SessionSummary) => {
+  const handleResumeExternalSession = useCallback(async (summary: SessionSummary, beside: boolean) => {
     const sessionKey = summary.sessionKey;
     if (resumingExternalSessionKeysRef.current.has(sessionKey)) return;
     resumingExternalSessionKeysRef.current.add(sessionKey);
@@ -2251,9 +2256,9 @@ export function App() {
         // An asleep or ended session that holds the conversation resumes it in place, as its own Resume would.
         const { runtimeStatus } = alreadyManaged;
         if (runtimeStatus === "restored" || runtimeStatus === "exited" || runtimeStatus === "error") {
-          handleRecoverSession(alreadyManaged.workspaceId, alreadyManaged.id);
+          handleRecoverSession(alreadyManaged.workspaceId, alreadyManaged.id, beside);
         } else {
-          handleFocusSessionInWorkspace(alreadyManaged.workspaceId, alreadyManaged.id);
+          handleFocusSessionInWorkspace(alreadyManaged.workspaceId, alreadyManaged.id, beside);
         }
         return;
       }
@@ -2285,10 +2290,7 @@ export function App() {
         ],
         lastActivityAt: now,
       };
-      externalResumeReservationsRef.current.set(resolved.sessionId, {
-        tileId: tile.id,
-        workspaceId: targetWorkspace.id,
-      });
+      externalResumeReservationsRef.current.set(resolved.sessionId, { beside });
       setTerminalSessions((sessions) => {
         if (sessions.some((session) => (
           session.resumeTarget?.agentKind === agentKind
@@ -2310,16 +2312,16 @@ export function App() {
     setActiveWorkspaceId(snapshot.activeWorkspaceId);
   }, []);
 
-  const handleSessionsPrimaryAction = useCallback((request: SessionsPrimaryActionRequest) => {
+  const handleSessionsPrimaryAction = useCallback((request: SessionsPrimaryActionRequest, beside = false) => {
     switch (request.action.kind) {
       case "reveal":
-        if (request.target) handleFocusSessionInWorkspace(request.target.workspaceId, request.target.sessionId);
+        if (request.target) handleFocusSessionInWorkspace(request.target.workspaceId, request.target.sessionId, beside);
         return;
       case "recover":
-        if (request.target) handleRecoverSession(request.target.workspaceId, request.target.sessionId);
+        if (request.target) handleRecoverSession(request.target.workspaceId, request.target.sessionId, beside);
         return;
       case "resume-external":
-        void handleResumeExternalSession(request.summary);
+        void handleResumeExternalSession(request.summary, beside);
         return;
       case "add-project":
         void handleAddExternalProject();
@@ -3149,6 +3151,8 @@ export function App() {
                   workspaces={workspaces}
                   onBackToWork={handleExitToDeck}
                   onDiscardSavedSession={handleCloseSession}
+                  besideIds={!visit && splitAnchor && (visibleLayout?.ids.length ?? 1) < MAX_PANES
+                    ? visibleLayout?.ids ?? [splitAnchor.id] : undefined}
                   onPrimaryAction={handleSessionsPrimaryAction}
                   onSelectionChange={handleHistorySelectionChange}
                   onRefreshExternalSessions={() => void handleRefreshExternalSessions()}

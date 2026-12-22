@@ -11,6 +11,7 @@ test("History recovery safety requires review, supports Escape disarm, and start
   const { page, paths } = harness;
   await surfaceButton(page, "History").click();
   const history = page.getByRole("region", { name: "History" });
+  await history.getByRole("button", { name: "Filters" }).click();
   await history.getByRole("tab", { name: "From Alfred" }).click();
   // Asleep sessions are told apart by their glyph; History has no Asleep filter of its own.
   await expect(

@@ -43,12 +43,13 @@ test("Sessions gates search, privacy, resources, geometry, lifecycle, and xterm 
   await expect(sessions.getByRole("complementary", { name: "History" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Projects and Free Chats" })).toBeVisible();
   await expect(sessions.getByRole("navigation", { name: "Projects" })).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Search sessions" })).toBeFocused();
+  await sessions.getByRole("button", { name: "Filters" }).click();
   const projectScope = sessions.getByRole("combobox", { name: "Project scope" });
   await expect(projectScope).toHaveValue("all");
   await expect(projectScope.getByRole("option", { name: "Fixture Alpha" })).toBeAttached();
   const search = page.getByRole("searchbox", { name: "Search sessions" });
   const results = sessions.getByRole("listbox", { name: "Session results" });
-  await expect(search).toBeFocused();
 
   await sessions.getByRole("tab", { name: "Codex CLI" }).click();
   await expect(results.getByRole("option")).toHaveCount(12);

@@ -1,4 +1,4 @@
-import { ChevronDown, RefreshCcw, Search } from "lucide-react";
+import { ChevronDown, ListFilter, RefreshCcw, Search } from "lucide-react";
 import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
 import {
   SESSIONS_PAGE_SIZE,
@@ -44,7 +44,6 @@ type SessionsNavigatorProps = {
   onStatePatch: (patch: Partial<SessionsViewState>) => void;
 };
 
-/** The History list from the v4 canvas: search, source tabs, then one line per session, grouped by day. */
 export function SessionsNavigator({
   activeSessionKey,
   externalSessionsError,
@@ -65,6 +64,8 @@ export function SessionsNavigator({
   onFocusTargetChange,
   onStatePatch,
 }: SessionsNavigatorProps) {
+  const filterCount = Number(state.selectedProjectId !== "all") + Number(state.source !== "all");
+  const filtersOpen = state.filtersOpen ?? filterCount > 0;
   const activeIndex = Math.max(0, projection.items.findIndex((item) => item.sessionKey === activeSessionKey));
   const selectedDomId = projection.items.length > 0 ? optionDomId(activeIndex) : undefined;
   const resultStatus = loadingExternalSessions && projection.items.length === 0
@@ -123,16 +124,20 @@ export function SessionsNavigator({
                 ref={searchRef}
                 type="search"
                 aria-label="Search sessions"
-                placeholder="Search sessions"
+                placeholder={filtersOpen ? "Search" : "Search titles and summaries"}
+                title="Search titles, projects, models and summaries"
                 value={state.query}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => onStatePatch({ query: event.target.value, pageIndex: 0 })}
                 onFocus={() => onFocusTargetChange("search")}
               />
             </label>
-            {/* The canvas reads "41 in Alfred": the count, then the project the list is scoped to. */}
             <div className="sessions-navigator__scope" role="group" aria-label="Session scope controls">
               <span aria-label="Session count" aria-live="polite" aria-atomic="true" role="status">{resultStatus}</span>
-              <span aria-hidden="true">in</span>
+              <button type="button" className="history-filters" aria-expanded={filtersOpen}
+                aria-label="Filters" onClick={() => onStatePatch({ filtersOpen: !filtersOpen })}>
+                <ListFilter size={14} /> Filters{filterCount && !filtersOpen ? ` · ${filterCount}` : ""}
+              </button>
+              {filtersOpen && (
               <label className="sessions-navigator__project">
                 <select
                   aria-label="Project scope"
@@ -147,10 +152,11 @@ export function SessionsNavigator({
                 </select>
                 <ChevronDown aria-hidden="true" size={11} />
               </label>
+              )}
               <button
                 type="button"
                 aria-label="Refresh external sessions"
-                title="Refresh Codex CLI sessions"
+                title="Refresh external sessions"
                 disabled={loadingExternalSessions}
                 onClick={onRefreshExternalSessions}
               >
@@ -158,7 +164,7 @@ export function SessionsNavigator({
               </button>
             </div>
           </div>
-          <div className="sessions-navigator__tabs text-tabs" role="tablist" aria-label="Source" onKeyDown={moveTabFocus}>
+          {filtersOpen && <div className="sessions-navigator__tabs text-tabs" role="tablist" aria-label="Source" onKeyDown={moveTabFocus}>
             {SOURCE_TABS.map((tab) => (
               <button
                 type="button"
@@ -172,7 +178,7 @@ export function SessionsNavigator({
                 {tab.label}
               </button>
             ))}
-          </div>
+          </div>}
         </>
       )}
 

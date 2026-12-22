@@ -8,22 +8,28 @@ import { openNewTerminalSheet, surfaceButton } from "./support/work-layout";
 
 test.use({ fixtureOptions: { claudeSessionFixture: true } });
 
-test("lists Claude Code conversations in History and resumes one in the deck", async ({ harness }) => {
+test("lists Claude Code conversations in History and resumes one beside the terminal", async ({ harness }, info) => {
   const { app, page, paths } = harness;
   await setWindowSize(app, page, 1440, 900);
 
   await surfaceButton(page, "History").click();
   const history = page.getByRole("region", { name: "History" });
+  await history.getByRole("button", { name: "Filters" }).click();
   await history.getByRole("tab", { name: "Claude Code" }).click();
   const row = history.getByRole("listbox", { name: "Session results" }).getByRole("option", { name: /Launch check explained/ });
   await expect(row).toContainText("Claude Code");
   await row.click();
   await expect(history).toContainText("It runs before every start.");
 
-  await history.getByRole("button", { name: "Resume", exact: true }).click();
+  await page.screenshot({path: info.outputPath("history.png")});
+  await history.getByRole("button", { name: "Open beside" }).click();
   const resumed = await launchedAgent(paths.root, "claude", (args) => args.includes("--resume"));
   expect(resumed.args.slice(-2)).toEqual(["--resume", CLAUDE_FIXTURE_CONVERSATION]);
-  await expect(page.locator('[data-testid="terminal-tile"]:visible')).toContainText("claude fixture ready");
+  await expect(page.locator("article[data-pane]:visible")).toHaveCount(2);
+  await expect(page.locator('article[data-session-id^="external-claude-"]')).toContainText("claude fixture ready");
+  await surfaceButton(page, "History").click();
+  await expect(history.getByRole("tab", { name: "Claude Code" })).toHaveAttribute("aria-selected", "true");
+  await expect(history).toContainText("It runs before every start.");
 });
 
 test("wakes the asleep Alfred session that holds a conversation resumed from History", async ({ harness }) => {
@@ -50,6 +56,7 @@ test("wakes the asleep Alfred session that holds a conversation resumed from His
 
   await surfaceButton(page, "History").click();
   const history = page.getByRole("region", { name: "History" });
+  await history.getByRole("button", { name: "Filters" }).click();
   await history.getByRole("tab", { name: "Claude Code" }).click();
   await history.getByRole("listbox", { name: "Session results" }).getByRole("option", { name: /Launch check explained/ }).click();
   await history.getByRole("button", { name: "Resume", exact: true }).click();
