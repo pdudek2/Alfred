@@ -5,22 +5,16 @@ import {
   type SessionSummary,
   type SessionsProjectInput,
 } from "../../shared/sessions-ipc";
-import { historyKindLabel } from "../history-presentation";
+import { timeOfDay, type HistoryRow } from "../history-presentation";
 import type { SessionsProjectionPage } from "../sessions-projection";
 import { isFreeChatPath } from "../session-scope";
-import type { SessionDisplayStatus } from "../session-status";
 import type { SessionsViewState } from "../sessions-view-state";
 import { historyDayGroup, sessionAgeShort, sessionDateTimeLabel, type HistoryDayGroup } from "../session-time";
 import { moveTabFocus } from "../tab-keys";
-import { tileKindMeta, type TileKind } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 
 const RESULTS_DOM_ID = "sessions-results";
-const timeOfDay = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-export type HistoryRow = { kind: TileKind; status: SessionDisplayStatus };
-
 const SOURCE_TABS: ReadonlyArray<{ id: SessionsViewState["source"]; label: string }> = [
   { id: "all", label: "All" },
   { id: "managed", label: "From Alfred" },
@@ -127,7 +121,7 @@ export function SessionsNavigator({
       <header className="history-header">
         <div className="sessions-navigator__scope" role="group" aria-label="Session scope controls">
           <div className="history-toolbar">
-            <button type="button" onClick={onBack} aria-label={day ? "Back to Analytics" : "Back to workspace"}
+            <button type="button" onClick={onBack} aria-label={day ? "Back to Analytics" : "Close History"}
               title={day ? "Back to Analytics" : "Back to workspace"}>
               <ArrowLeft size={17} />{day && "Analytics"}
             </button>
@@ -217,9 +211,7 @@ export function SessionsNavigator({
             <div className="sessions-results__day" role="group" aria-label={group.label} key={group.label}>
               <div className="sessions-results__day-label" aria-hidden="true">{group.label}</div>
               {group.rows.map(({ session, index }) => {
-                const { kind, status } = rowsByKey.get(session.sessionKey)!;
-                const program = session.source === "managed" ? tileKindMeta(kind).label : historyKindLabel(session);
-                const project = session.project.id ? session.project.label : session.locationLabel;
+                const { kind, status, stateLabel, program, project } = rowsByKey.get(session.sessionKey)!;
                 const signal = status.kind === "needs-you" || status.kind === "your-turn" || status.kind === "failed";
                 return (
                   <button
@@ -251,7 +243,7 @@ export function SessionsNavigator({
                       <span aria-hidden="true">
                         {signal ? <SessionStatusGlyph kind={status.kind} label={status.label} size={12} /> : "·"}
                       </span>
-                      <span data-state={status.kind}>{status.label.charAt(0).toUpperCase() + status.label.slice(1)}</span>
+                      <span data-state={status.kind}>{stateLabel}</span>
                     </span>
                   </button>
                 );

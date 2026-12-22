@@ -3,7 +3,6 @@ import {
   historyDayGroup,
   sessionAgeLabel,
   sessionAgeShort,
-  sessionAgeWords,
   sessionDateTimeLabel,
   sessionStripLabel,
 } from "./session-time";
@@ -34,7 +33,7 @@ describe("session time", () => {
     expect(sessionStripLabel("Started", now - 15 * 24 * 60 * 60_000, now)).toBe("Started 2w ago");
   });
 
-  it("gives History rows one unit and sentences the same age in words", () => {
+  it("gives History rows one unit", () => {
     const now = new Date("2026-05-09T12:00:00Z").getTime();
     const minute = 60_000;
     const day = 24 * 60 * minute;
@@ -47,13 +46,6 @@ describe("session time", () => {
     expect(sessionAgeShort(now - 13 * day, now)).toBe("13d");
     expect(sessionAgeShort(now - 21 * day, now)).toBe("3w");
     expect(sessionAgeShort(now - 800 * day, now)).toBe("2y");
-
-    expect(sessionAgeWords(undefined, now)).toBeNull();
-    expect(sessionAgeWords(now - 20_000, now)).toBeNull();
-    expect(sessionAgeWords(now - 1 * minute, now)).toBe("1 minute");
-    expect(sessionAgeWords(now - 136 * minute, now)).toBe("2 hours");
-    expect(sessionAgeWords(now - 9 * day, now)).toBe("9 days");
-    expect(sessionAgeWords(now - 21 * day, now)).toBe("3 weeks");
   });
 
   it("groups History by local day: today, the last seven days, earlier", () => {

@@ -42,17 +42,6 @@ export function sessionAgeShort(at: number | undefined, now = Date.now()): strin
   return `${Math.floor(days / 365)}y`;
 }
 
-const AGE_UNIT_WORDS = { m: "minute", h: "hour", d: "day", w: "week", y: "year" } as const;
-
-/** The same age in words, for a sentence: "9 days", "3 weeks". Null under a minute. */
-export function sessionAgeWords(at: number | undefined, now = Date.now()): string | null {
-  const short = sessionAgeShort(at, now);
-  if (short === null || short === "now") return null;
-  const count = Number(short.slice(0, -1));
-  const unit = AGE_UNIT_WORDS[short.slice(-1) as keyof typeof AGE_UNIT_WORDS];
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
-}
-
 const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 

@@ -18,12 +18,10 @@ import {
 } from "../sessions-projection";
 import { dayLabel } from "../session-time";
 import type { SessionTile } from "../session-state";
-import { SESSION_STATE_LABELS, sessionState, type SessionDisplayStatus } from "../session-status";
 import { sessionRelaunchSafety } from "../relaunch-safety";
 import { appendTranscriptPage, type SessionsViewState } from "../sessions-view-state";
-import { historySummarySentence } from "../history-presentation";
-import { sessionTileKind } from "../tile-kind";
-import { SessionsNavigator, type HistoryRow } from "./SessionsNavigator";
+import { historyRow, type HistoryRow } from "../history-presentation";
+import { SessionsNavigator } from "./SessionsNavigator";
 import "./history.css";
 import {
   SessionsReader,
@@ -32,9 +30,6 @@ import {
 } from "./SessionsReader";
 
 const SAVED_ACTION_RESULT_TITLES = new Set(["Discard blocked"]);
-
-// A transcript Alfred did not run has no process to report on; it reads as ended.
-const ENDED_STATUS: SessionDisplayStatus = { kind: "done", label: SESSION_STATE_LABELS.done };
 
 export type SessionsSurfaceProps = {
   armedRecoverySessionIds: ReadonlySet<string>;
@@ -133,10 +128,7 @@ export function SessionsSurface({
       const session = target
         ? sessions.find((candidate) => candidate.id === target.sessionId && candidate.workspaceId === target.workspaceId)
         : undefined;
-      rows.set(item.sessionKey, {
-        kind: session ? sessionTileKind(session) : item.kind,
-        status: session ? sessionState(session, "ready", now) : ENDED_STATUS,
-      });
+      rows.set(item.sessionKey, historyRow(item, session, now));
     }
     return rows;
   }, [now, projection.items, projection.managedTargets, sessions]);
@@ -230,7 +222,7 @@ export function SessionsSurface({
       emptyState = {
         title: "These sessions are no longer available",
         detail: "The activity is still counted in Analytics.",
-        primaryAction: { label: "Back to Analytics", onClick: onBackToWork },
+        primaryAction: { label: "View Analytics", onClick: onBackToWork },
       };
     } else if (hasActiveFilters) {
       emptyState = {
@@ -242,14 +234,14 @@ export function SessionsSurface({
       emptyState = {
         title: "Codex history couldn't be loaded",
         detail: "Start a session in your workspace, or try loading history again.",
-        primaryAction: { label: "Back to workspace", onClick: onBackToWork },
+        primaryAction: { label: "Go to workspace", onClick: onBackToWork },
         secondaryAction: { label: "Try again", onClick: onRefreshExternalSessions },
       };
     } else {
       emptyState = {
         title: "No sessions yet",
         detail: "Start a session in your workspace. Live and ended sessions appear here.",
-        primaryAction: { label: "Back to workspace", onClick: onBackToWork },
+        primaryAction: { label: "Go to workspace", onClick: onBackToWork },
       };
     }
   }
@@ -408,7 +400,10 @@ export function SessionsSurface({
     if (preset) void selectSession(preset);
   }, [projection.items, selectSession]);
 
-  const selectedStatus = selected ? rowsByKey.get(selected.sessionKey)?.status ?? ENDED_STATUS : null;
+  const branch = selectedManagedSession?.workTree?.branch ?? selected?.branch
+    ?? (selected?.source === "managed" && selected.contentSessionKey
+      ? externalSessions.find(item => item.contentSessionKey === selected.contentSessionKey)?.branch
+      : undefined);
 
   const loadMore = useCallback(async () => {
     if (!selected || !sessionsApi || (selected.source === "managed" && !selected.contentSessionKey)) return;
@@ -502,8 +497,8 @@ export function SessionsSurface({
             : null
         }
         readerRef={readerRef}
-        selected={selected}
-        summary={selected && selectedStatus ? historySummarySentence(selected, selectedStatus.kind, now) : null}
+        row={selected ? rowsByKey.get(selected.sessionKey) : undefined}
+        branch={branch}
         emptyState={emptyState}
         status={readerStatus}
         pageError={readerPageError}

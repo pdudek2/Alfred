@@ -3568,7 +3568,7 @@ describe("App integration", () => {
     const xtermHost = await screen.findByTestId("xterm-host");
     await selectSurface(user, "History");
     await user.click(await screen.findByRole("option", { name: /Reveal target/i }));
-    await user.click(screen.getByRole("button", { name: "Reveal in Deck" }));
+    await user.click(screen.getByRole("button", { name: "Open session" }));
 
     expect(screen.getByRole("article", { name: /Reveal target/i })).toBeInTheDocument();
     expect(screen.getByTestId("xterm-host")).toBe(xtermHost);

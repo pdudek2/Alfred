@@ -61,8 +61,10 @@ describe("CSS layout evidence support", () => {
       <span class="project-row-label">Fixture project</span>
       <span class="project-session-title">Fixture session</span>
       <section class="sessions-surface">
-        <aside class="sessions-navigator">
+        <header class="history-header">
           <label class="sessions-navigator__search"><input value="private query"></label>
+        </header>
+        <aside class="sessions-navigator">
           <div class="sessions-results">
             <button class="sessions-result">
               <span class="sessions-result__title" data-private>Private session</span><time>9d</time>
@@ -71,7 +73,7 @@ describe("CSS layout evidence support", () => {
           </div>
         </aside>
         <main class="sessions-reader">
-          <article class="sessions-transcript"><header><h1 data-private>Private session</h1><p data-private>Codex worked in private-branch.</p></header>
+          <article class="sessions-transcript"><header><div data-private>Private project · private-branch</div><h2 data-private>Private session</h2></header>
             <section data-testid="transcript-block"><div>private transcript</div></section>
           </article>
         </main>

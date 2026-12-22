@@ -7,7 +7,7 @@ test.use({ fixtureOptions: { restoredSessions: 6, unsafeRecoveryItem: 1 } });
 
 test("History recovery safety requires review, supports Escape disarm, and starts only on confirm", async ({
   harness,
-}) => {
+}, info) => {
   const { page, paths } = harness;
   await surfaceButton(page, "History").click();
   const history = page.getByRole("region", { name: "History" });
@@ -37,6 +37,9 @@ test("History recovery safety requires review, supports Escape disarm, and start
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("history-confirm.png") });
   const armedSnapshot = await listMainProcessTerminals(page);
   expect(armedSnapshot.sessions.some((session) => session.clientId === "restored-1")).toBe(false);
   expect(armedSnapshot.restoredSessions?.find((session) => session.clientId === "restored-1")?.buffer)

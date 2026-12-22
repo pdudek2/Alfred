@@ -706,10 +706,7 @@ describe("renderer CSS contracts", () => {
     const row = singleTopLevelRuleBodyIn(historyStyles, ".sessions-result");
     expect(row).toContain("grid-template-columns: 16px minmax(0, 1fr) auto");
     expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-result__meta")).toContain("grid-column: 2 / -1");
-    // 760px of text on the canvas, plus the article's 36px and 8px side padding.
-    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-transcript")).toContain("max-width: 804px");
-    // The old back button, heading and time filter have no styles left to come back to.
-    expect(historyStyles).not.toMatch(/sessions-navigator__heading/);
+    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-reader__scroll")).toContain("overflow-y: auto");
     // The window cannot be narrower than 1120px, so History carries no phone layout.
     expect(historyStyles).not.toContain("max-width: 720px");
   });

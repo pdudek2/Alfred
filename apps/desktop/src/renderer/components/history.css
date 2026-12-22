@@ -281,8 +281,8 @@
 }
 
 .sessions-result__meta [aria-hidden] { display: flex; }
-.sessions-result__meta :is([data-state="needs-you"], [data-state="your-turn"]) { color: var(--signal); }
-.sessions-result__meta [data-state="failed"] { color: var(--signal-danger); }
+.sessions-surface :is([data-state="needs-you"], [data-state="your-turn"]) { color: var(--signal); }
+.sessions-surface [data-state="failed"] { color: var(--signal-danger); }
 
 .sessions-navigator__maintenance {
   flex: none;
@@ -340,7 +340,6 @@
 /* ---------- Reader ---------- */
 
 .sessions-reader {
-  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -352,7 +351,7 @@
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .sessions-reader--details-open .sessions-reader__body {
@@ -360,6 +359,8 @@
 }
 
 .sessions-reader__scroll {
+  flex: 1;
+  padding: 12px 4px 24px 0;
   min-width: 0;
   min-height: 0;
   overflow-x: hidden;
@@ -386,65 +387,104 @@
   background: var(--surface-control-hover);
 }
 
-/* 760px of text on the canvas, plus the article's own side padding. */
 .sessions-transcript {
   min-width: 0;
-  max-width: 804px;
-  padding: 4px 8px 32px 36px;
+  min-height: 0;
+  padding-left: clamp(24px, 3vw, 48px);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+}
+
+.sessions-reader--details-open .sessions-transcript {
+  padding-inline: 24px;
 }
 
 .sessions-transcript > header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sessions-transcript h1 {
-  margin: 0;
-  color: var(--text-primary);
-  font: 600 17px/22px var(--sans);
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-
-.sessions-transcript__summary {
-  margin: 0;
+  flex: none;
+  padding: 26px 0 20px;
   color: var(--text-muted);
   font: 400 13px/19px var(--sans);
 }
 
-.sessions-transcript__summary span {
-  color: var(--text-secondary);
-}
-
-.sessions-reader__actions,
-.sessions-reader__saved-actions {
+.sessions-transcript__location,
+.sessions-transcript__branch {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
-.sessions-reader__saved-actions,
-.sessions-reader__actions-spacer {
-  flex: 1 1 auto;
+.sessions-transcript__branch { gap: 5px; }
+.sessions-transcript__branch svg { flex: none; }
+
+.sessions-transcript__location > span:first-child,
+.sessions-transcript__branch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessions-transcript__location button {
+  flex: none;
+  margin-left: auto;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sessions-transcript__location button:hover {
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+.sessions-transcript h2 {
+  margin: 10px 0 4px;
+  color: var(--text-primary);
+  font: 550 21px/26px var(--sans);
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.sessions-transcript > header p { margin: 0; }
+.sessions-transcript > header time { white-space: nowrap; }
+
+/* Tab from the results reaches the primary action before Run details. */
+.sessions-reader__actions {
+  order: 2;
+  flex: none;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding: 14px 0 18px;
+}
+
+.sessions-reader__saved-actions {
+  margin-right: auto;
 }
 
 .sessions-reader__actions button,
 .sessions-reader__start-actions button {
-  height: 30px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 6px;
   padding: 0 12px;
-  background: var(--surface-control);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  color: var(--text-primary);
+  background: transparent;
+  color: var(--text-secondary);
   font: 400 13px/18px var(--sans);
   white-space: nowrap;
   cursor: pointer;
@@ -455,15 +495,9 @@
   background: var(--surface-control-hover);
 }
 
-.sessions-reader__actions button:disabled {
-  color: var(--text-faint);
-  cursor: default;
-}
-
 .sessions-reader__actions .sessions-reader__primary,
 .sessions-reader__start-actions button:first-child {
   background: var(--text-primary);
-  box-shadow: none;
   color: var(--surface-panel);
   font-weight: 500;
 }
@@ -474,8 +508,6 @@
 }
 
 .sessions-reader__actions .sessions-reader__discard {
-  background: transparent;
-  box-shadow: none;
   color: var(--signal-danger);
 }
 
@@ -483,21 +515,19 @@
   background: var(--signal-danger-soft);
 }
 
-.sessions-reader__actions .sessions-reader__discard:disabled {
-  color: var(--text-faint);
-}
-
-.sessions-reader__actions button:focus-visible,
-.sessions-reader__start-actions button:focus-visible,
-.sessions-transcript__section button:focus-visible,
+.sessions-transcript button:focus-visible,
 .sessions-run-details button:focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: 2px;
 }
 
-/* What a review, apply or discard came to, and the reason a resume needs a second look. */
 .sessions-saved-action-feedback,
 .sessions-recovery-review {
+  order: 1;
+  max-height: 22vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
   display: grid;
   gap: 2px;
   border-radius: 10px;
@@ -524,57 +554,23 @@
   overflow-wrap: anywhere;
 }
 
-.sessions-transcript__section {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.sessions-transcript__section > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sessions-transcript__section h2 {
-  margin: 0;
-  color: var(--text-faint);
-  font: 500 12px/16px var(--sans);
-}
-
-.sessions-transcript__section > header button,
 .sessions-transcript__partial button,
 .sessions-reader__empty button {
   border: 0;
   border-radius: 4px;
   padding: 0;
   background: none;
-  color: var(--text-muted);
-  font: 400 12px/16px var(--sans);
-  cursor: pointer;
-}
-
-.sessions-transcript__section > header button:hover,
-.sessions-transcript__partial button:hover,
-.sessions-reader__empty button:hover {
-  color: var(--text-primary);
-}
-
-/* The label keeps its 16px line; the margins only give the click target its 24px. */
-.sessions-transcript__section > header button {
-  height: 24px;
-  margin: -4px;
-  padding: 0 4px;
-}
-
-.sessions-transcript__partial button,
-.sessions-reader__empty button {
+  color: var(--text-secondary);
+  font: inherit;
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.sessions-transcript__partial button:hover,
+.sessions-reader__empty button:hover {
+  color: var(--text-primary);
 }
 
 .sessions-transcript__partial,
@@ -590,31 +586,26 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 24px;
 }
 
-.sessions-message {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.sessions-transcript__blocks > :last-child {
-  border-bottom: 0;
+.sessions-transcript__partial + .sessions-transcript__blocks {
+  margin-top: 16px;
 }
 
 .sessions-message__role {
-  color: var(--text-faint);
-  font: 500 12px/16px var(--sans);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font: 550 13px/18px var(--sans);
 }
 
 .sessions-message__body {
-  min-width: 0;
-  max-width: 64ch;
+  max-width: 76ch;
   color: var(--text-secondary);
-  font: 400 14px/21px var(--sans);
+  font: 400 14px/23px var(--sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -626,7 +617,6 @@
 .sessions-transcript__blocks pre {
   min-width: 0;
   margin: 0;
-  padding: 12px 0;
   overflow-x: auto;
   color: var(--text-secondary);
   font-size: 13px;
@@ -653,7 +643,7 @@
 
 /* Nothing selected, or nothing to show. */
 .sessions-reader__empty {
-  padding: 4px 8px 0 36px;
+  padding-top: 12px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -666,13 +656,24 @@
   font-weight: 400;
 }
 
-.sessions-transcript__section .sessions-reader__empty {
-  padding: 12px 0 0;
+.sessions-navigator:has(.sessions-results:only-child:empty) {
+  display: none;
+}
+
+.sessions-navigator:has(.sessions-results:only-child:empty) + .sessions-reader {
+  grid-column: 1 / -1;
+}
+
+.sessions-reader:has(.sessions-reader__start) .sessions-transcript {
+  padding-left: 0;
 }
 
 .sessions-reader__start {
-  width: min(540px, 100%);
-  padding: clamp(32px, 12vh, 110px) 8px 32px 36px;
+  width: min(460px, 100%);
+  padding: clamp(32px, 14vh, 132px) 0 32px;
+  margin-inline: auto;
+  text-align: center;
+  align-items: center;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -701,6 +702,7 @@
 
 /* Run details: where the session ran and the raw transcript switch. */
 .sessions-run-details {
+  padding-block: 24px;
   min-width: 0;
   min-height: 0;
   overflow-x: hidden;
@@ -795,7 +797,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .sessions-reader--details-open .sessions-reader__scroll {
+  .sessions-reader--details-open .sessions-transcript {
     display: none;
   }
 

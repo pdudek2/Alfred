@@ -60,6 +60,16 @@ test("Sessions gates search, privacy, resources, geometry, lifecycle, and xterm 
   await expect(mappedSession.getByRole("img", { name: "Codex CLI" })).toBeVisible();
   await expect(mappedSession.getByText("Done", { exact: true })).toBeVisible();
 
+  await search.fill("no matching session");
+  const clear = sessions.getByRole("button", { name: "Clear filters" });
+  await expect(clear).toBeVisible();
+  for (const [width, height] of [[1440, 900], [1120, 720]] as const) {
+    await setWindowSize(app, page, width, height);
+    await expect(clear).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`history-empty-${width}.png`) });
+  }
+  await clear.click();
+  await sessions.getByRole("tab", { name: "Codex CLI" }).click();
   await search.fill("Free chat");
   await expect(results.getByRole("option")).toHaveCount(3);
   await page.keyboard.press("ControlOrMeta+f");
@@ -123,6 +133,22 @@ test("Sessions gates search, privacy, resources, geometry, lifecycle, and xterm 
     { width: 1120, height: 720, detailsMode: "replacement" as const },
   ]) {
     await setWindowSize(app, page, viewport.width, viewport.height);
+    const reader = sessions.getByRole("article", { name: "Long transcript session 02" });
+    const resume = reader.getByRole("button", { name: "Resume" });
+    const beside = reader.getByRole("button", { name: "Open beside" });
+    const transcript = reader.getByRole("region", { name: "Transcript" });
+    await transcript.evaluate(node => { node.scrollTop = 0; });
+    await expect(resume).toBeInViewport({ ratio: 1 });
+    await expect(beside).toBeInViewport({ ratio: 1 });
+    const start = await resume.boundingBox();
+    expect(start!.y).toBeGreaterThan(viewport.height - 80);
+    await transcript.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    expect(await transcript.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await expect(transcriptBlocks.last()).toBeInViewport();
+    expect(await resume.boundingBox()).toEqual(start);
+    await expect(beside).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`history-scroll-${viewport.width}.png`) });
+
     const trigger = page.getByRole("button", { name: "Run details" });
     await trigger.click();
     const runDetails = page.getByRole("complementary", { name: "Run details" });
@@ -141,6 +167,7 @@ test("Sessions gates search, privacy, resources, geometry, lifecycle, and xterm 
       ),
     });
 
+    await page.screenshot({ path: testInfo.outputPath(`history-details-${viewport.width}.png`) });
     await runDetails.getByRole("button", { name: "Close Run details" }).click();
     await expect(runDetails).toHaveCount(0);
     await expect(trigger).toBeFocused();
@@ -260,7 +287,7 @@ async function assertRunDetailsGeometry(
 ) {
   const evidence = await page.evaluate(() => {
     const body = document.querySelector<HTMLElement>(".sessions-reader__body");
-    const reader = document.querySelector<HTMLElement>(".sessions-reader__scroll");
+    const reader = document.querySelector<HTMLElement>(".sessions-transcript");
     const details = document.querySelector<HTMLElement>(".sessions-run-details");
     const detailsRect = details?.getBoundingClientRect();
     return {
