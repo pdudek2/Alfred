@@ -148,6 +148,7 @@ describe("Details tab", () => {
         ],
         onOpen: (path) => opened.push(path),
         onPastePath: () => {},
+        onPathChange: () => {},
       },
     });
     expect(screen.getByRole("tab", { name: "Changes 2" })).toHaveAttribute("aria-selected", "true");

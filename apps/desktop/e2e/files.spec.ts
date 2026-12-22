@@ -1,0 +1,65 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, test } from "./support/electron-app";
+import { setWindowSize } from "./support/app-state";
+import { openNewSession } from "./support/work-layout";
+
+test("manages files in the focused session without leaving its terminal", async ({ harness }, info) => {
+  const { app, page, paths } = harness;
+  const shot = (name: string) => page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
+  const pick = (label: string) => app.evaluate(({ Menu }, wanted) => {
+    Menu.prototype.popup = function popup(this: Electron.Menu) {
+      this.items.find(item => item.label === wanted)!.click();
+    };
+  }, label);
+  await setWindowSize(app, page, 1440, 900);
+  const docs = path.join(paths.workspaceA, "docs");
+  await mkdir(docs, { recursive: true });
+  await writeFile(path.join(docs, "plan.md"), "# Weekly volume\n\nCompare totals across weeks.\n");
+  await openNewSession(page);
+  const sheet = page.getByRole("form", { name: "New session", exact: true });
+  await sheet.getByRole("radio", { name: /^Claude/ }).click();
+  await sheet.getByRole("button", { name: "Start", exact: true }).click();
+  const tile = page.locator('[data-testid="terminal-tile"]:visible');
+  await expect(tile).toContainText("claude fixture ready");
+  const tools = page.getByTestId("context-column");
+  const tree = tools.getByRole("tree");
+  const row = (name: string) => tree.getByRole("treeitem", { name, exact: true });
+  const filter = tools.getByRole("combobox", { name: "Filter files" });
+  const open = async () => {
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect(filter).toBeFocused();
+  };
+  await open();
+  await pick("New Folder");
+  await tools.locator(".files-list").click({ button: "right", position: { x: 30, y: 440 } });
+  const newFolder = tools.getByRole("textbox", { name: "New folder" });
+  await newFolder.fill("reports");
+  await newFolder.press("Enter");
+  await expect(row("reports")).toBeVisible();
+  await pick("New File");
+  await row("docs").click({ button: "right" });
+  const newFile = tools.getByRole("textbox", { name: "New file" });
+  await newFile.fill("plan.md");
+  await newFile.press("Enter");
+  await expect(tools.getByRole("alert")).toBeVisible();
+  await newFile.fill("notes.md");
+  await newFile.press("Enter");
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  await expect(tab("notes.md")).toBeVisible();
+  await open();
+  await pick("Rename");
+  await row("notes.md").click({ button: "right" });
+  const rename = tools.getByRole("textbox", { name: "Rename" });
+  await rename.fill("summary.md");
+  await shot("rename");
+  await rename.press("Enter");
+  await expect(row("summary.md")).toBeVisible();
+  await expect(row("notes.md")).toHaveCount(0);
+  expect(await readFile(path.join(docs, "summary.md"), "utf8")).toBe("");
+  await filter.press("ControlOrMeta+p");
+  await expect(tab("summary.md")).toBeVisible();
+  await expect(tab("notes.md")).toHaveCount(0);
+  harness.assertNoRuntimeErrors();
+  await harness.closeActiveTerminals();
+});

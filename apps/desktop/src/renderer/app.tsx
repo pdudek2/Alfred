@@ -13,7 +13,7 @@ import {
 import { CommandPalette } from "./components/CommandPalette";
 import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
-import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, panelKey, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
+import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, panelKey, showPanel, updatePanelPaths, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -891,6 +891,18 @@ export function App() {
     if (comparison !== key) putPreviewBehind(session.workspaceId, true);
     coverWithTools(session.workspaceId, false);
   }, [comparison, coverWithTools, putPreviewBehind]);
+
+  const handleFilePathChange = (from: string, to: string | null) => {
+    setPagePanelStates(current => {
+      const updated = { ...current };
+      for (const session of terminalSessions) {
+        const key = panelKey(session);
+        const next = updatePanelPaths(current[key], session.changedFiles, sessionFolder(session), from, to);
+        if (next) updated[key] = next;
+      }
+      return updated;
+    });
+  };
 
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
     handleOpenTab(sessionId, { ...file, view: "file" });
@@ -3226,6 +3238,7 @@ export function App() {
                 path,
                 cwd: sessionFolder(activeInspectedSession),
               }),
+              onPathChange: handleFilePathChange,
               onPastePath: (path: string) => void pasteContext(activeInspectedSession, droppedPathsText([path])),
             } : null}
             timelineProps={{

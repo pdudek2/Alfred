@@ -70,8 +70,12 @@ export type WorkspaceFileMark = "M" | "A" | "U" | "I";
 export type WorkspaceFileMarksResult = { ok: true; marks: Record<string, WorkspaceFileMark> } | { ok: false; error: string };
 
 /** A row of the file tree asks for its menu; the renderer does what was picked. */
-export type WorkspaceFileMenuRequest = { kind: "file" | "dir" };
-export type WorkspaceFileMenuChoice = "open" | "paste" | "copy" | "copy-relative" | "reveal" | null;
+export type WorkspaceFileMenuRequest = { kind: "file" | "dir" | "root" };
+export type FileOperation =
+  | { action: "new-file" | "new-folder" | "rename"; path: string; name: string }
+  | { action: "trash" | "editor"; path: string };
+export type FileOperationResult = { ok: true; path: string } | { ok: false; error: string };
+export type WorkspaceFileMenuChoice = FileOperation["action"] | "open" | "paste" | "copy" | "copy-relative" | "reveal" | null;
 
 /** Every file under a folder for the files filter, relative to it, sorted; git's ignored files are left out. */
 export type WorkspaceFileListResult = { ok: true; files: string[]; truncated: boolean } | { ok: false; error: string };
@@ -144,6 +148,7 @@ export type WorkspaceApi = {
   fileMarks(request: WorkspaceImageRequest): Promise<WorkspaceFileMarksResult>;
   listFiles(request: WorkspaceImageRequest): Promise<WorkspaceFileListResult>;
   fileBase(request: WorkspaceFileBaseRequest): Promise<WorkspaceFileBaseResult>;
+  manageFile(request: FileOperation): Promise<FileOperationResult>;
   fileMenu(request: WorkspaceFileMenuRequest): Promise<WorkspaceFileMenuChoice>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
   revealPath(request: WorkspaceRevealPathRequest): Promise<WorkspaceRevealPathResult>;
@@ -168,6 +173,7 @@ export const workspaceChannels = {
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
   fileBase: "alfred:workspace:file-base",
+  manageFile: "alfred:workspace:manage-file",
   fileMenu: "alfred:workspace:file-menu",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",

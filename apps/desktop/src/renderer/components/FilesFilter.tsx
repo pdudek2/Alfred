@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { Search } from "lucide-react";
-import { VIEWABLE_FILE_PATH } from "../../shared/workspace-ipc";
+import { useEffect, useId, useState, type KeyboardEvent, type RefObject } from "react";
+import { Check, Search, X } from "lucide-react";
+import { VIEWABLE_FILE_PATH, type FileOperation, type WorkspaceFileMenuRequest } from "../../shared/workspace-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { filterFiles } from "../file-filter";
-import { showFileMenu } from "./FileTree";
+import { FileTree } from "./FileTree";
+import { fileName } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 
 export type FilesFilterProps = {
@@ -14,16 +15,59 @@ export type FilesFilterProps = {
   inputRef: RefObject<HTMLInputElement | null>;
   onOpen: (path: string) => void;
   onPastePath: (path: string) => void;
-  /** The tree, shown while nothing is typed. */
-  children: ReactNode;
+  activePath: string | null;
+  collapseRequest: number;
+  onRefresh: () => void;
+  onPathChange: (path: string, next: string | null) => void;
 };
 
 /** The Files tab's filter: typing lists the folder's files that match, best first; Enter opens the one picked. */
-export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, onPastePath, children }: FilesFilterProps) {
+export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, onPastePath, activePath, collapseRequest, onPathChange, onRefresh }: FilesFilterProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
   const [list, setList] = useState<{ folder: string; key: string; files: string[]; truncated: boolean } | null>(null);
   const listId = useId();
+  const [edit, setEdit] = useState<Extract<FileOperation, { name: string }> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cancel = () => {
+    setEdit(null);
+    setError(null);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+  const submit = async (operation: FileOperation) => {
+    if (busy) return;
+    setBusy(true);
+    const result = await getDesktopWorkspaceApi()?.manageFile(operation).catch(() => null);
+    setBusy(false);
+    if (!result?.ok) {
+      inputRef.current?.closest(".tools-panel")?.scrollTo?.(0, 0);
+      setError(result?.error ?? "Could not complete the file operation.");
+      return;
+    }
+    if (operation.action === "editor") return;
+    cancel();
+    onRefresh();
+    if (operation.action === "rename" || operation.action === "trash") {
+      onPathChange(operation.path, operation.action === "trash" ? null : result.path);
+    } else {
+      setQuery("");
+      if (operation.action === "new-file") onOpen(result.path);
+    }
+  };
+  const menu = async (path: string, kind: WorkspaceFileMenuRequest["kind"]) => {
+    const api = getDesktopWorkspaceApi();
+    const choice = await api?.fileMenu({ kind }).catch(() => null);
+    if (!choice || busy) return;
+    setError(null);
+    if (choice === "open") onOpen(path);
+    else if (choice === "paste") onPastePath(path);
+    else if (choice === "copy" || choice === "copy-relative") void navigator.clipboard?.writeText(choice === "copy" ? path : path.slice(folder.replace(/\/+$/, "").length + 1) || ".");
+    else if (choice === "reveal") void api?.revealPath({ path });
+    else if (choice === "trash" || choice === "editor") await submit({ action: choice, path });
+    else if (choice === "rename") setEdit({ action: choice, path, name: fileName(path) });
+    else setEdit({ action: choice, path: kind === "file" ? path.slice(0, path.lastIndexOf("/")) : path, name: "" });
+  };
   const typed = query.trim() !== "";
   const current = list?.folder === folder && list.key === refreshKey;
 
@@ -62,7 +106,29 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
 
   return (
     <>
-      <label className="files-filter">
+      {edit && (
+        <form key={edit.action + edit.path} className="files-name" onSubmit={(event) => {
+          event.preventDefault();
+          void submit(edit);
+        }} onKeyDown={(event) => {
+          if (event.key === "Escape" && !busy) {
+            event.stopPropagation();
+            cancel();
+          }
+        }}>
+          <label>
+            {edit.action === "rename" ? "Rename" : edit.action === "new-file" ? "New file" : "New folder"}
+            <input autoFocus value={edit.name} required disabled={busy} spellCheck={false}
+              onFocus={event => event.target.select()} onChange={event => setEdit({ ...edit, name: event.target.value })} />
+          </label>
+          <button type="submit" className="tools-action" aria-label="Confirm name" disabled={busy}><Check size={14} /></button>
+          <button type="button" className="tools-action" aria-label="Cancel" disabled={busy} onClick={cancel}><X size={14} /></button>
+        </form>
+      )}
+      {error && <div role="alert" className="files-error">{error}
+        <button type="button" className="tools-action" aria-label="Dismiss error" onClick={() => setError(null)}><X size={14} /></button>
+      </div>}
+      <label className="files-filter" hidden={!!edit}>
         <Search aria-hidden="true" size={13} />
         <input
           ref={inputRef}
@@ -84,36 +150,44 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
         />
         <kbd>{shortcut}</kbd>
       </label>
-      <div hidden={typed || undefined}>{children}</div>
-      {typed && (
-        <div id={listId} className="files-filter-results" role="listbox" aria-label="Matching files">
-          {matches.map((file, index) => {
-            const slash = file.lastIndexOf("/");
-            return (
-              <div
-                key={file}
-                id={`${listId}-${index}`}
-                role="option"
-                aria-selected={index === shown}
-                className="details-file-row"
-                title={file}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => open(file)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  showFileMenu({ folder, path: absolute(file), kind: "file", onOpen, onPastePath });
-                }}
-              >
-                <TabMark tab={{ view: VIEWABLE_FILE_PATH.test(file) ? "file" : "code", path: file, cwd: folder }} />
-                <span className="details-file-name">{file.slice(slash + 1)}</span>
-                <span className="details-file-folder">{file.slice(0, Math.max(0, slash))}</span>
-              </div>
-            );
-          })}
-          {list?.folder === folder && matches.length === 0 && <p className="tools-empty" role="status">No file matches</p>}
-          {list?.folder === folder && list.truncated && <p className="tools-empty">Searched the first 20,000 files</p>}
+      <div className="files-list" onContextMenu={event => {
+        event.preventDefault();
+        void menu(folder, "root");
+      }}>
+        <div hidden={typed || undefined}>
+          <FileTree folder={folder} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} />
         </div>
-      )}
+        {typed && (
+          <div id={listId} className="files-filter-results" role="listbox" aria-label="Matching files">
+            {matches.map((file, index) => {
+              const slash = file.lastIndexOf("/");
+              return (
+                <div
+                  key={file}
+                  id={`${listId}-${index}`}
+                  role="option"
+                  aria-selected={index === shown}
+                  className="details-file-row"
+                  title={file}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => open(file)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void menu(absolute(file), "file");
+                  }}
+                >
+                  <TabMark tab={{ view: VIEWABLE_FILE_PATH.test(file) ? "file" : "code", path: file, cwd: folder }} />
+                  <span className="details-file-name">{file.slice(slash + 1)}</span>
+                  <span className="details-file-folder">{file.slice(0, Math.max(0, slash))}</span>
+                </div>
+              );
+            })}
+            {list?.folder === folder && matches.length === 0 && <p className="tools-empty" role="status">No file matches</p>}
+            {list?.folder === folder && list.truncated && <p className="tools-empty">Searched the first 20,000 files</p>}
+          </div>
+        )}
+      </div>
     </>
   );
 }

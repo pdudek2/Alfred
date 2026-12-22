@@ -1,0 +1,71 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FileOperation } from "../shared/workspace-ipc.js";
+import { manageWorkspaceFile } from "./workspace-files.js";
+
+describe("workspace files", () => {
+  let base: string;
+  let root: string;
+  const trash = vi.fn(async (_file: string) => {});
+  const run = (request: FileOperation) => manageWorkspaceFile(request, [root, path.join(root, "trees", "one")], trash);
+
+  beforeEach(async () => {
+    base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "alfred-files-")));
+    root = path.join(base, "project");
+    await fs.mkdir(root);
+    trash.mockReset();
+  });
+  afterEach(async () => fs.rm(base, { recursive: true, force: true }));
+
+  it("creates and renames files and folders without replacing a concurrent winner", async () => {
+    const docs = path.join(root, "docs");
+    const file = path.join(docs, "a.txt");
+    expect(await run({ action: "new-folder", path: root, name: "docs" })).toEqual({ ok: true, path: docs });
+    expect(await run({ action: "new-file", path: docs, name: "a.txt" })).toEqual({ ok: true, path: file });
+    expect(await fs.readFile(file, "utf8")).toBe("");
+    await fs.writeFile(file, "original");
+    const other = path.join(docs, "b.txt");
+    await fs.writeFile(other, "second");
+    expect((await run({ action: "new-file", path: docs, name: "a.txt" })).ok).toBe(false);
+    expect((await run({ action: "rename", path: other, name: "a.txt" })).ok).toBe(false);
+    expect(await fs.readFile(file, "utf8")).toBe("original");
+    const race = await Promise.all([file, other].map(source => run({ action: "rename", path: source, name: "final.txt" })));
+    expect(race.filter(result => result.ok)).toHaveLength(1);
+    expect((await fs.readdir(docs)).length).toBe(2);
+    await fs.mkdir(path.join(root, "taken"));
+    expect((await run({ action: "rename", path: docs, name: "taken" })).ok).toBe(false);
+    expect((await run({ action: "rename", path: docs, name: "papers" })).ok).toBe(true);
+    expect(await fs.readdir(path.join(root, "papers"))).toContain("final.txt");
+  });
+
+  it("protects projects, worktrees, Git metadata and both ends of a link", async () => {
+    const worktree = path.join(root, "trees", "one");
+    await fs.mkdir(worktree, { recursive: true });
+    const git = path.join(root, ".git");
+    await fs.mkdir(git);
+    await fs.writeFile(path.join(git, "config"), "safe");
+    const link = path.join(root, "outside");
+    await fs.symlink(base, link);
+    for (const target of [root, worktree, path.dirname(worktree), git, path.join(git, "config"), link, root + "/..", base]) {
+      expect((await run({ action: "trash", path: target })).ok).toBe(false);
+      expect((await run({ action: "rename", path: target, name: "gone" })).ok).toBe(false);
+    }
+    for (const name of ["..", ".Git", "x/y", "../escape", "/escape", ""]) {
+      expect((await run({ action: "new-file", path: root, name })).ok).toBe(false);
+    }
+    expect((await run({ action: "new-file", path: link, name: "escape" })).ok).toBe(false);
+    expect((await run({ action: "editor", path: link })).ok).toBe(false);
+    expect(await fs.readdir(base)).toEqual(["project"]);
+    expect(trash).not.toHaveBeenCalled();
+  });
+
+  it("leaves the file in place when the system trash is unavailable", async () => {
+    const file = path.join(root, "keep.md");
+    await fs.writeFile(file, "keep");
+    trash.mockRejectedValueOnce(new Error("Trash unavailable"));
+    expect(await run({ action: "trash", path: file })).toEqual({ ok: false, error: "Trash unavailable" });
+    expect(await fs.readFile(file, "utf8")).toBe("keep");
+  });
+});

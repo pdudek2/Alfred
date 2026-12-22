@@ -17,6 +17,7 @@ import {
   type WorkspaceStateSetRequest,
   type WorkspaceStateSnapshot,
 } from "../shared/workspace-ipc.js";
+import { manageWorkspaceFile } from "./workspace-files.js";
 import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
@@ -157,11 +158,20 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
       return { ok: false, error: "Folder does not exist." };
     }
   });
+  trustedIpc.handle(workspaceChannels.manageFile, async (_event, request) =>
+    manageWorkspaceFile(request, await allowedWorkspaceRoots(store, options), path => shell.trashItem(path)),
+  );
   trustedIpc.handle(workspaceChannels.fileMenu, (event, request) => new Promise<WorkspaceFileMenuChoice>((resolve) => {
-    const file = (request as { kind?: unknown } | null)?.kind !== "dir";
+    const kind = request?.kind;
     const item = (label: string, choice: WorkspaceFileMenuChoice) => ({ label, click: () => resolve(choice) });
     const menu = Menu.buildFromTemplate([
-      ...(file ? [item("Open", "open"), { type: "separator" as const }] : []),
+      ...(kind === "file" ? [item("Open", "open")] : []),
+      item("Open in Editor", "editor"),
+      { type: "separator" },
+      item("New File", "new-file"),
+      item("New Folder", "new-folder"),
+      ...(kind === "root" ? [] : [item("Rename", "rename"), item("Move to Trash", "trash")]),
+      { type: "separator" },
       item("Paste Path into Terminal", "paste"),
       item("Copy Path", "copy"),
       item("Copy Relative Path", "copy-relative"),

@@ -6,7 +6,6 @@ import { getDesktopWorkspaceApi } from "../desktop-api";
 import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
-import { FileTree } from "./FileTree";
 import { FilesFilter } from "./FilesFilter";
 import "./tools-column.css";
 
@@ -30,6 +29,7 @@ export type ContextColumnProps = {
     activePath: string | null;
     onOpen: (path: string) => void;
     onPastePath: (path: string) => void;
+    onPathChange: (path: string, next: string | null) => void;
   } | null;
   timelineProps: AgentTimelinePanelProps;
 };
@@ -147,9 +147,11 @@ export function ContextColumn({
                 inputRef={filterRef}
                 onOpen={session.onOpen}
                 onPastePath={session.onPastePath}
-              >
-                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
-              </FilesFilter>
+                activePath={session.activePath}
+                collapseRequest={collapseRequest}
+                onPathChange={session.onPathChange}
+                onRefresh={() => setFilesRevision(value => value + 1)}
+              />
             )
             : <p className="tools-empty">No session is focused</p>)}
           {tab === "changes" && (session

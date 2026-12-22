@@ -16,11 +16,11 @@ export type FileTreeProps = {
   refreshKey: string;
   collapseRequest: number;
   onOpen: (path: string) => void;
-  onPastePath: (path: string) => void;
+  onMenu: (path: string, kind: "file" | "dir") => void;
 };
 
 /** The session's folder as a tree, read a folder at a time as it opens, with git's marks. */
-export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOpen, onPastePath }: FileTreeProps) {
+export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOpen, onMenu }: FileTreeProps) {
   // Each folder keeps what was open in it, so switching sessions and back finds the tree as it was.
   const listings = useRef(new Map<string, Listing>());
   const listingFor = useCallback((root: string) => {
@@ -161,7 +161,8 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
             onContextMenu={(event) => {
               event.preventDefault();
               setFocusedPath(row.path);
-              showFileMenu({ folder, path: row.path, kind: row.kind, onOpen, onPastePath });
+              event.stopPropagation();
+              onMenu(row.path, row.kind);
             }}
           >
             {row.kind === "dir"
@@ -179,20 +180,4 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
 
 function relativePath(folder: string, path: string): string {
   return path.slice(folder.replace(/\/+$/, "").length + 1);
-}
-
-/** A file's native menu, from the tree or the filter; the context-menu key and Shift F10 open it too. */
-export function showFileMenu({ folder, path, kind, onOpen, onPastePath }: {
-  folder: string;
-  path: string;
-  kind: "file" | "dir";
-  onOpen: (path: string) => void;
-  onPastePath: (path: string) => void;
-}): void {
-  void getDesktopWorkspaceApi()?.fileMenu({ kind }).catch(() => null).then((choice) => {
-    if (choice === "open") onOpen(path);
-    else if (choice === "paste") onPastePath(path);
-    else if (choice === "copy" || choice === "copy-relative") void navigator.clipboard?.writeText(choice === "copy" ? path : relativePath(folder, path));
-    else if (choice === "reveal") void getDesktopWorkspaceApi()?.revealPath({ path });
-  });
 }

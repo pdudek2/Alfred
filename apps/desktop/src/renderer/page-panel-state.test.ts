@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentPages, closeTab, hidePanel, openTab, pagePanelView, panelKey, showPanel, tabKey, type PagePanelState, type PanelTab } from "./page-panel-state";
+import { agentPages, closeTab, hidePanel, openTab, pagePanelView, panelKey, showPanel, tabKey, updatePanelPaths, type PagePanelState, type PanelTab } from "./page-panel-state";
 
 const file = (path: string, additions = 1) => ({ path, additions, deletions: 0 });
 const page = (path: string): PanelTab => ({ view: "page", path, cwd: "/r" });
@@ -17,6 +17,21 @@ describe("page panel", () => {
     }
     const reopened = openTab(panels[panelKey(a)], [], { view: "code", path: "data.csv", cwd: "/trees/a" });
     expect(pagePanelView([], "/trees/a", reopened).active).toEqual(csv);
+  });
+
+  it("keeps a renamed folder's tabs, retires old page paths and closes only removed files", () => {
+    const files = [file("docs/view.html")];
+    const open = (path: string): PanelTab => ({ path, cwd: "/r", view: "code" });
+    const first = openTab(undefined, files, open("docs-old/keep.ts"));
+    const state = openTab(first, files, open("docs/name.ts"));
+    const renamed = updatePanelPaths(state, files, "/r", "/r/docs", "/r/drafts");
+    expect(shown(files, renamed)).toBe("/r/drafts/name.ts");
+    expect(pagePanelView(files, "/r", renamed).tabs.map(tab => tab.path)).toEqual([
+      "/r/drafts/view.html", "docs-old/keep.ts", "/r/drafts/name.ts",
+    ]);
+    const removed = updatePanelPaths(renamed, files, "/r", "/r/drafts", null);
+    expect(pagePanelView(files, "/r", removed).tabs).toEqual([open("docs-old/keep.ts")]);
+    expect(shown(files, removed)).toBe("docs-old/keep.ts");
   });
 
   it("opens with the agent's first page and follows the page edited last", () => {

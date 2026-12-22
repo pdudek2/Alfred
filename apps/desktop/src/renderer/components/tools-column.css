@@ -103,6 +103,46 @@
   font: 400 12px/17px var(--sans);
 }
 
+.files-list { flex: 1 0 auto; }
+
+.files-name, .files-error {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  padding: 6px;
+  font: 400 12px/17px var(--sans);
+  color: var(--text-muted);
+}
+
+.files-name label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.files-name input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 8px;
+  background: var(--surface-control);
+  color: var(--text-primary);
+  font: 400 13px/18px var(--sans);
+}
+
+.context-drawer .files-name input:focus-visible {
+  outline: 1px solid var(--focus-border);
+  outline-offset: 0;
+}
+
+.files-error { color: var(--signal-danger); overflow-wrap: anywhere; justify-content: space-between; }
+
 .file-tree {
   padding-top: 6px;
 }
@@ -175,7 +215,7 @@
 }
 
 /* The Files tab's filter, drawn like History's search; ⌘P names it. */
-.files-filter {
+.files-filter:not([hidden]) {
   flex: none;
   height: 28px;
   display: flex;

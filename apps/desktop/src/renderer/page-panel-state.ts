@@ -1,5 +1,5 @@
 import type { TerminalFileChange } from "../shared/terminal-ipc";
-import { PAGE_PATH } from "../shared/workspace-ipc";
+import { PAGE_PATH, VIEWABLE_FILE_PATH } from "../shared/workspace-ipc";
 import { sessionFolder } from "./workspace-path-matching";
 import type { SessionTile } from "./session-state";
 
@@ -118,6 +118,34 @@ export function closeTab(
   const index = tabs.findIndex((item) => tabKey(item) === key);
   const shown = active && tabKey(active) !== key ? active : remaining[Math.min(Math.max(index, 0), remaining.length - 1)]!;
   return { ...next, active: { key: tabKey(shown), lastEdit: lastPageEdit(agentPages(files)) }, ...(state?.hidden ? { hidden: true } : {}) };
+}
+
+export function updatePanelPaths(
+  state: PagePanelState | undefined, files: readonly TerminalFileChange[] | undefined, folder: string,
+  from: string, to: string | null,
+): PagePanelState | undefined {
+  const { tabs, active } = pagePanelView(files, folder, { ...state, hidden: false });
+  const source = filePathOf({ path: from, cwd: folder });
+  const affected = tabs.filter(tab => filePathOf(tab) === source || filePathOf(tab).startsWith(source + "/"));
+  if (!affected.length) return state;
+  let next = state;
+  for (const tab of affected) {
+    if (!to || tab.view === "page") next = closeTab(next, files, folder, tab);
+  }
+  if (!to) return next;
+  const moved = (tab: PanelTab): PanelTab => {
+    if (!affected.includes(tab)) return tab;
+    const path = to + filePathOf(tab).slice(source.length);
+    return { ...tab, path, view: VIEWABLE_FILE_PATH.test(path) ? "file" : "code" };
+  };
+  const opened = new Map(tabs.filter(tab => tab.view !== "page" || affected.includes(tab)).map(tab => {
+    const item = moved(tab);
+    return [tabKey(item), item];
+  }));
+  return {
+    ...next, opened: [...opened.values()], hidden: !!state?.hidden,
+    ...(active && { active: { key: tabKey(moved(active)), lastEdit: lastPageEdit(agentPages(files)) } }),
+  };
 }
 
 export function hidePanel(state: PagePanelState | undefined): PagePanelState {
