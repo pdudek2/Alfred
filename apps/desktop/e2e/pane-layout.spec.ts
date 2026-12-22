@@ -160,6 +160,15 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await expect(page.getByTestId("context-column")).toBeVisible();
   expect((await grid.boundingBox())!.width).toBeGreaterThanOrEqual(narrowWidth - 16);
   await shot("files");
+  const tools = (await page.getByTestId("context-column").boundingBox())!;
+  const active = (await tile(c).boundingBox())!;
+  expect(tools.x + tools.width).toBeLessThanOrEqual(active.x);
+  await button("Close tools").click();
+  await tile(b).locator(".pane-label").click();
+  await button("Browse files").click();
+  const other = (await tile(b).boundingBox())!;
+  expect(other.x + other.width).toBeLessThanOrEqual((await page.getByTestId("context-column").boundingBox())!.x);
+  await shot("files-left");
   await page.keyboard.press("ControlOrMeta+i");
   await expect(page.getByTestId("context-column")).toBeHidden();
   await expect(panels()).toHaveCount(4);

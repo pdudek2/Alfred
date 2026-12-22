@@ -573,17 +573,26 @@ button {
 
 @container pane-space (width < 1045px) {
   .pane-columns > .orchestrator-surface { grid-column: 1 / -1; }
-  .pane-columns > :is(.context-column, .page-column) {
+  .pane-columns.context-visible > .orchestrator-surface { margin-right: -16px; }
+  .pane-columns [data-pane].selected { anchor-name: --focused-terminal; }
+  .pane-columns:not(.comparing) > :is(.context-column, .page-column) {
+    position-anchor: --focused-terminal;
+    width: calc(100% - anchor-size(width, 50%) - 1px);
     grid-column: auto;
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 5;
-    width: clamp(280px, 36%, 340px);
     background: var(--surface-canvas);
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow-panel);
   }
-  .pane-columns > .page-column { width: min(76%, var(--page-width, 60%)); }
+  .pane-columns:not(.comparing):has(:is([data-pane="right"], [data-pane="fourth"], [data-count="3"] > [data-pane="third"]).selected) > :is(.context-column, .page-column) {
+    inset: 0 auto 0 0;
+    border-right: 1px solid var(--border);
+    border-left: none;
+  }
+  .pane-columns:not(.comparing) > .context-column { padding: 8px 12px 0; }
+  .pane-columns:not(.comparing) > .page-column > [role="separator"] { display: none; }
 }
 
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */

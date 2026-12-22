@@ -12,6 +12,7 @@ export type ToolsTab = "files" | "changes" | "details";
 
 export type ContextColumnProps = {
   contextOpen: boolean;
+  onClose: () => void;
   dismissalSuspended?: boolean;
   focusRequestKey: number;
   /** ⌘P: the Files tab's filter takes the keyboard. */
@@ -39,6 +40,7 @@ const TAB_LABELS: Record<ToolsTab, string> = { files: "Files", changes: "Changes
  */
 export function ContextColumn({
   contextOpen,
+  onClose,
   dismissalSuspended = false,
   focusRequestKey,
   filterFocusKey,
@@ -116,13 +118,17 @@ export function ContextColumn({
               <ListCollapse aria-hidden="true" size={14} />
             </button>
           )}
-          <kbd className="tools-shortcut">{shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I"}</kbd>
+          <button type="button" className="tools-action tools-shortcut" aria-label="Close tools" onClick={onClose}
+            title={shortcutModifier === "Cmd" ? "Close tools (⌘I)" : "Close tools (Ctrl I)"}>
+            <kbd>{shortcutModifier === "Cmd" ? "⌘I" : "Ctrl I"}</kbd>
+          </button>
         </div>
         <div id="tools-panel" className={`tools-panel tools-panel-${tab}`} role="tabpanel" aria-labelledby={`tools-tab-${tab}`}>
           {tab === "details" && <AgentTimelinePanel {...timelineProps} />}
           {tab === "files" && (session
             ? (
               <FilesFilter
+                key={session.folder}
                 folder={session.folder}
                 refreshKey={changesSignature}
                 shortcut={shortcutModifier === "Cmd" ? "⌘P" : "Ctrl P"}

@@ -3112,6 +3112,7 @@ export function App() {
           </div>
           <ContextColumn
             contextOpen={detailsVisible}
+            onClose={handleToggleContextDrawer}
             dismissalSuspended={
               commandPaletteOpen ||
               workspaceMenuOpen ||
