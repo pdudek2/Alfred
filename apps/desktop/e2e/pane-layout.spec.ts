@@ -57,6 +57,20 @@ test("arranges, protects, resizes and restores four terminals without moving the
   const tile = (id: string) => page.locator(`article[data-session-id="${id}"]`);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const panels = () => page.locator("article[data-pane]:visible");
+  const columns = () => page.getByRole("separator", { name: "Resize columns" });
+  const expectFilled = async () => {
+    const { width, height, left, right, bottom } = await page.getByTestId("terminal-grid").evaluate(grid => {
+      const { width, height } = grid.getBoundingClientRect();
+      const pane = (side: string) => {
+        const rect = grid.querySelector(`article[data-pane="${side}"]`)?.getBoundingClientRect();
+        return rect && { width: rect.width, height: rect.height };
+      };
+      return { width, height, left: pane("left")!, right: pane("right")!, bottom: pane("fourth") ?? pane("third") };
+    });
+    expect(Math.min(left.width, right.width)).toBeGreaterThanOrEqual(275);
+    expect(left.width + 1 + right.width).toBeCloseTo(width, 0);
+    expect(right.height + (bottom ? 1 + bottom.height : 0)).toBeCloseTo(height, 0);
+  };
   const shot = (name: string) => page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
   const ids = async () => (await listMainProcessTerminals(page)).sessions.map(s => s.id).sort();
   const a = "claude-1", b = "codex-1", c = "manual-1", d = "claude-2";
@@ -76,6 +90,13 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await expect(tile(a)).toContainText("52 weeks");
   await expect(tile(b)).toContainText("saved panels");
   await shot("pair");
+  for (let step = 0; step < 6; step++) await columns().press("ArrowLeft");
+  await expect(columns()).toHaveAttribute("aria-valuenow", "20");
+  await setWindowSize(harness.app, page, 1120, 720);
+  await shot("pair-minimum");
+  await expectFilled();
+  expect((await tile(b).boundingBox())!.width).toBe(275);
+  await setWindowSize(harness.app, page, 1520, 960);
   for (const id of [a, b]) await tile(id).locator(".pane-pin").click();
   await treeRow(page, c).click();
   await expect(button("Back to workspace")).toBeVisible();
@@ -90,6 +111,7 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await expect(tile(c).locator(".xterm-helper-textarea")).toBeFocused();
   await page.keyboard.type("echo ongoing-");
   await expect(tile(c)).toContainText("ongoing-");
+  await expectFilled();
   await shot("three");
 
   await button("Layout").click();
@@ -115,6 +137,7 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await page.keyboard.press("ControlOrMeta+Shift+BracketLeft");
   await expect(tile(a).locator(".xterm-helper-textarea")).toBeFocused();
   await expect(tile(b).locator(".pane-pin")).toHaveAttribute("aria-pressed", "true");
+  await expectFilled();
   await shot("four");
   await button("Layout").click();
   await expect(page.getByRole("option")).toHaveCount(3);
@@ -125,14 +148,17 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await swap.click();
   await expect(tile(a)).toHaveAttribute("data-pane", "fourth");
   await tile(a).locator(".pane-label").dragTo(tile(d));
-  const divider = page.getByRole("separator", { name: "Resize columns" });
+  const divider = columns();
+  await divider.dblclick({ position: { x: 0, y: 50 } });
+  await expect(divider).toHaveAttribute("aria-valuenow", "50");
   const box = (await divider.boundingBox())!;
   await page.mouse.move(box.x + .5, box.y + 50);
   await page.mouse.down();
   await page.mouse.move(box.x + 68, box.y + 50, { steps: 4 });
   await page.mouse.up();
   await expect(divider).not.toHaveAttribute("aria-valuenow", "50");
-  const width = await divider.getAttribute("aria-valuenow");
+  for (let step = 0; step < 6; step++) await divider.press("ArrowRight");
+  await expect(divider).toHaveAttribute("aria-valuenow", "80");
   await page.getByRole("separator", { name: "Resize rows" }).press("ArrowUp");
   await expect(page.getByRole("separator", { name: "Resize rows" })).toHaveAttribute("aria-valuenow", "45");
   await expect(page.getByRole("separator", { name: "Resize rows" })).toBeFocused();
@@ -153,12 +179,14 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await page.keyboard.press("Enter");
   await expect(tile(c)).toContainText("ongoing-finished");
   await setWindowSize(harness.app, page, 1120, 720);
+  await expectFilled();
   await shot("narrow");
   const grid = page.getByTestId("terminal-grid");
   const narrowWidth = (await grid.boundingBox())!.width;
   await button("Browse files").click();
   await expect(page.getByTestId("context-column")).toBeVisible();
   expect((await grid.boundingBox())!.width).toBeGreaterThanOrEqual(narrowWidth - 16);
+  await expectFilled();
   await shot("files");
   const tools = (await page.getByTestId("context-column").boundingBox())!;
   const active = (await tile(c).boundingBox())!;
@@ -168,6 +196,7 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await button("Browse files").click();
   const other = (await tile(b).boundingBox())!;
   expect(other.x + other.width).toBeLessThanOrEqual((await page.getByTestId("context-column").boundingBox())!.x);
+  await expectFilled();
   await shot("files-left");
   await page.keyboard.press("ControlOrMeta+i");
   await expect(page.getByTestId("context-column")).toBeHidden();
@@ -186,7 +215,9 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await expect(panels()).toHaveCount(3);
   expect(await order()).toEqual(before);
   await expect(tile(b).locator(".pane-pin")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("separator", { name: "Resize columns" })).toHaveAttribute("aria-valuenow", width!);
+  await expect(columns()).toHaveAttribute("aria-valuenow", "80");
+  await expect(page.getByRole("separator", { name: "Resize rows" })).toHaveAttribute("aria-valuenow", "45");
+  await expectFilled();
   await expect(tile(a).locator(".continue-button")).toBeVisible();
   expect(await ids()).toEqual([]);
   await shot("restored");

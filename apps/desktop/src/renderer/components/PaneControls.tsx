@@ -13,7 +13,9 @@ export function startPaneDrag(event: DragEvent, id: string) {
 
 function tracks(ratio: number, rows = false) {
   const minimum = rows ? "0" : "min(49%, 275px)";
-  return `minmax(${minimum}, ${ratio}fr) 1px minmax(${minimum}, ${1 - ratio}fr)`;
+  // When one track hits its minimum, a sibling below 1fr takes only part of the remaining space.
+  const first = ratio * 100;
+  return `minmax(${minimum}, ${first}fr) 1px minmax(${minimum}, ${100 - first}fr)`;
 }
 
 export function paneGrid(layout: PaneLayout | undefined): CSSProperties {
