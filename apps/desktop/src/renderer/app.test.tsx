@@ -484,6 +484,7 @@ function installDesktopBridge(
       fileMarks: vi.fn().mockResolvedValue({ ok: true, marks: {} }),
       listFiles: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
       fileBase: vi.fn().mockResolvedValue({ ok: true, text: null }),
+      importFiles: vi.fn(),
       manageFile: vi.fn(),
       fileMenu: vi.fn().mockResolvedValue(null),
       imageSiblings: vi.fn().mockResolvedValue({ ok: true, images: [] }),

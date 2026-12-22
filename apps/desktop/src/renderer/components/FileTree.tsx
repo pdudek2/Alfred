@@ -16,11 +16,12 @@ export type FileTreeProps = {
   refreshKey: string;
   collapseRequest: number;
   onOpen: (path: string) => void;
+  onImport: (folder: string, files: File[]) => void;
   onMenu: (path: string, kind: "file" | "dir") => void;
 };
 
 /** The session's folder as a tree, read a folder at a time as it opens, with git's marks. */
-export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOpen, onMenu }: FileTreeProps) {
+export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOpen, onMenu, onImport }: FileTreeProps) {
   // Each folder keeps what was open in it, so switching sessions and back finds the tree as it was.
   const listings = useRef(new Map<string, Listing>());
   const listingFor = useCallback((root: string) => {
@@ -32,6 +33,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
   const redraw = useCallback(() => setVersion((version) => version + 1), []);
   const [marks, setMarks] = useState<{ folder: string; marks: Record<string, WorkspaceFileMark> }>({ folder: "", marks: {} });
   const [error, setError] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement | null>(null);
 
@@ -157,6 +159,22 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
             onClick={() => {
               setFocusedPath(row.path);
               activate(index);
+            }}
+            data-import={dropTarget === row.path || undefined}
+            onDragOver={event => {
+              if (row.kind !== "dir" || !event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+              setDropTarget(row.path);
+            }}
+            onDragLeave={event => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+            }}
+            onDrop={event => {
+              setDropTarget(null);
+              if (row.kind !== "dir" || !event.dataTransfer.files.length) return;
+              event.preventDefault();
+              onImport(row.path, Array.from(event.dataTransfer.files));
             }}
             onContextMenu={(event) => {
               event.preventDefault();

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type KeyboardEvent, type RefObject } from "react";
-import { Check, Search, X } from "lucide-react";
+import { ArrowDownToLine, Check, FilePlus2, Search, X } from "lucide-react";
 import { VIEWABLE_FILE_PATH, type FileOperation, type WorkspaceFileMenuRequest } from "../../shared/workspace-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { filterFiles } from "../file-filter";
@@ -53,6 +53,21 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
     } else {
       setQuery("");
       if (operation.action === "new-file") onOpen(result.path);
+    }
+  };
+  const importFiles = async (target: string, files?: File[]) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await getDesktopWorkspaceApi()?.importFiles(target, files).catch(() => null);
+    setBusy(false);
+    if (!result?.ok) {
+      inputRef.current?.closest(".tools-panel")?.scrollTo?.(0, 0);
+      setError(result?.error ?? "Could not import files.");
+    } else if (result.paths[0]) {
+      setQuery("");
+      onRefresh();
+      onOpen(result.paths[0]);
     }
   };
   const menu = async (path: string, kind: WorkspaceFileMenuRequest["kind"]) => {
@@ -155,7 +170,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
         void menu(folder, "root");
       }}>
         <div hidden={typed || undefined}>
-          <FileTree folder={folder} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} />
+          <FileTree folder={folder} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} onImport={importFiles} />
         </div>
         {typed && (
           <div id={listId} className="files-filter-results" role="listbox" aria-label="Matching files">
@@ -188,6 +203,15 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, on
           </div>
         )}
       </div>
+      <footer className="file-commands">
+        <button type="button" disabled={busy || !!edit} onClick={() => {
+          setError(null);
+          setEdit({ action: "new-file", path: folder, name: "" });
+        }}><FilePlus2 size={14} aria-hidden="true" />New file</button>
+        <button type="button" disabled={busy || !!edit} onClick={() => void importFiles(folder)}>
+          <ArrowDownToLine size={14} aria-hidden="true" />Import local files…
+        </button>
+      </footer>
     </>
   );
 }

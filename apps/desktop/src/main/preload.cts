@@ -84,6 +84,7 @@ const workspaceChannels = {
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
   fileBase: "alfred:workspace:file-base",
+  importFiles: "alfred:workspace:import-files",
   manageFile: "alfred:workspace:manage-file",
   fileMenu: "alfred:workspace:file-menu",
   imageSiblings: "alfred:workspace:image-siblings",
@@ -225,6 +226,9 @@ const workspace: WorkspaceApi = {
   fileMarks: (request) => ipcRenderer.invoke(workspaceChannels.fileMarks, request) as ReturnType<WorkspaceApi["fileMarks"]>,
   listFiles: (request) => ipcRenderer.invoke(workspaceChannels.listFiles, request) as ReturnType<WorkspaceApi["listFiles"]>,
   fileBase: (request) => ipcRenderer.invoke(workspaceChannels.fileBase, request) as ReturnType<WorkspaceApi["fileBase"]>,
+  importFiles: (folder, files) => ipcRenderer.invoke(workspaceChannels.importFiles, {
+    folder, paths: files?.map(file => webUtils.getPathForFile(file)),
+  }) as ReturnType<WorkspaceApi["importFiles"]>,
   manageFile: (request) => ipcRenderer.invoke(workspaceChannels.manageFile, request) as ReturnType<WorkspaceApi["manageFile"]>,
   fileMenu: (request) => ipcRenderer.invoke(workspaceChannels.fileMenu, request) as ReturnType<WorkspaceApi["fileMenu"]>,
   imageSiblings: (request) =>

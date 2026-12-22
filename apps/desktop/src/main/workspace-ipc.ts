@@ -17,7 +17,7 @@ import {
   type WorkspaceStateSetRequest,
   type WorkspaceStateSnapshot,
 } from "../shared/workspace-ipc.js";
-import { manageWorkspaceFile } from "./workspace-files.js";
+import { importWorkspaceFiles, manageWorkspaceFile } from "./workspace-files.js";
 import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
@@ -157,6 +157,17 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
     } catch {
       return { ok: false, error: "Folder does not exist." };
     }
+  });
+  trustedIpc.handle(workspaceChannels.importFiles, async (event, request) => {
+    let paths = request?.paths;
+    if (paths === undefined) {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const options: OpenDialogOptions = { title: "Import local files", properties: ["openFile", "multiSelections", "noResolveAliases"] };
+      const selection = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
+      if (selection.canceled) return { ok: true, paths: [] };
+      paths = selection.filePaths;
+    }
+    return importWorkspaceFiles(request?.folder, paths, await allowedWorkspaceRoots(store, options));
   });
   trustedIpc.handle(workspaceChannels.manageFile, async (_event, request) =>
     manageWorkspaceFile(request, await allowedWorkspaceRoots(store, options), path => shell.trashItem(path)),

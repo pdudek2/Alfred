@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileOperation } from "../shared/workspace-ipc.js";
-import { manageWorkspaceFile } from "./workspace-files.js";
+import { importWorkspaceFiles, manageWorkspaceFile } from "./workspace-files.js";
 
 describe("workspace files", () => {
   let base: string;
@@ -59,6 +59,30 @@ describe("workspace files", () => {
     expect((await run({ action: "editor", path: link })).ok).toBe(false);
     expect(await fs.readdir(base)).toEqual(["project"]);
     expect(trash).not.toHaveBeenCalled();
+  });
+
+  it("imports local copies as a set without touching originals, links or occupied names", async () => {
+    const first = path.join(base, "draft.md");
+    const second = path.join(base, "sample.bin");
+    const target = path.join(root, "sample.bin");
+    const link = path.join(root, "link");
+    const importTo = (folder: string) => importWorkspaceFiles(folder, [first, second], [root]);
+    await fs.writeFile(first, "from outside");
+    await fs.writeFile(second, Buffer.from([0, 1, 2, 255]));
+    await fs.writeFile(target, "keep");
+    expect((await importTo(root)).ok).toBe(false);
+    expect(await fs.readdir(root)).toEqual(["sample.bin"]);
+    expect(await fs.readFile(target, "utf8")).toBe("keep");
+    await fs.symlink(base, link);
+    expect((await importTo(link)).ok).toBe(false);
+    const docs = path.join(root, "docs");
+    await fs.mkdir(docs);
+    await fs.symlink(first, path.join(base, "alias"));
+    expect((await importWorkspaceFiles(docs, [path.join(base, "alias")], [root])).ok).toBe(false);
+    expect((await importTo(docs)).ok).toBe(true);
+    expect(await fs.readFile(path.join(docs, "sample.bin"))).toEqual(await fs.readFile(second));
+    await fs.writeFile(path.join(docs, "draft.md"), "edited copy");
+    expect(await fs.readFile(first, "utf8")).toBe("from outside");
   });
 
   it("leaves the file in place when the system trash is unavailable", async () => {

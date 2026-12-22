@@ -91,7 +91,6 @@
 .tools-panel-files,
 .tools-panel-changes {
   overflow-y: auto;
-  padding-bottom: 18px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
@@ -103,7 +102,36 @@
   font: 400 12px/17px var(--sans);
 }
 
+.tools-panel-changes, .files-list { padding-bottom: 18px; }
 .files-list { flex: 1 0 auto; }
+
+.file-commands {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  flex: none;
+  padding: 5px 0;
+  background: var(--surface-canvas);
+  border-top: 1px solid var(--border);
+}
+
+.file-commands button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: 400 12px/16px var(--sans);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.file-commands button:hover, .file-tree-row[data-import] { background: var(--surface-control-hover); }
+.file-commands button:disabled { opacity: .5; cursor: default; }
+.file-tree-row[data-import] { outline: 1px solid var(--focus-border); outline-offset: -1px; }
 
 .files-name, .files-error {
   display: flex;

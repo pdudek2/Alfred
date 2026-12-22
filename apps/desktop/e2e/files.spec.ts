@@ -60,6 +60,40 @@ test("manages files in the focused session without leaving its terminal", async 
   await filter.press("ControlOrMeta+p");
   await expect(tab("summary.md")).toBeVisible();
   await expect(tab("notes.md")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open file", exact: true }).click();
+  await expect(filter).toBeFocused();
+  await tools.getByRole("button", { name: "New file", exact: true }).click();
+  await newFile.fill("README.md");
+  await newFile.press("Enter");
+  await expect(tab("README.md")).toBeVisible();
+  const local = path.join(paths.root, "weekly.csv");
+  const weekly = "Week,Sets,Volume (kg)\n45,32,9450\n46,36,10300\n47,40,12080\n48,0,0\n49,44,13200\n";
+  await writeFile(local, weekly);
+  await app.evaluate(({ dialog }, source) => {
+    Object.assign(dialog, { showOpenDialog: async () => ({ canceled: false, filePaths: [source] }) });
+  }, local);
+  await open();
+  await tools.getByRole("button", { name: "Import local files…" }).click();
+  await expect(page.getByRole("grid", { name: "weekly.csv" })).toBeVisible();
+  expect(await readFile(path.join(paths.workspaceA, "weekly.csv"), "utf8")).toBe(weekly);
+  await open();
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.hidden = true;
+    document.body.append(input);
+  });
+  await page.locator("input[type=file]").last().setInputFiles(local);
+  const dataTransfer = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(Array.from(document.querySelectorAll<HTMLInputElement>("input[type=file]")).at(-1)!.files![0]!);
+    return transfer;
+  });
+  await row("reports").dispatchEvent("dragover", { dataTransfer });
+  await row("reports").dispatchEvent("drop", { dataTransfer });
+  await expect(tools).toHaveClass(/closed/);
+  expect(await readFile(path.join(paths.workspaceA, "reports", "weekly.csv"), "utf8")).toBe(weekly);
+  expect(await readFile(local, "utf8")).toBe(weekly);
   harness.assertNoRuntimeErrors();
   await harness.closeActiveTerminals();
 });

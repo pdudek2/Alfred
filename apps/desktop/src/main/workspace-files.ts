@@ -50,7 +50,7 @@ async function renameExclusive(from: string, to: string) {
   }
 }
 
-function failure(error: unknown): FileOperationResult {
+function failure(error: unknown): { ok: false; error: string } {
   const message = error instanceof Error ? error.message : "";
   if ((error as NodeJS.ErrnoException)?.code === "EEXIST") return { ok: false, error: occupied };
   return { ok: false, error: message || "Could not complete the file operation." };
@@ -81,5 +81,43 @@ export async function manageWorkspaceFile(
     return { ok: true, path: request.path };
   } catch (error) {
     return failure(error);
+  }
+}
+
+export async function importWorkspaceFiles(folder: string, sources: string[], allowedRoots: string[]) {
+  const copies: Array<{ source: string; name: string; target: string; handle: fs.FileHandle }> = [];
+  try {
+    const { file, directory } = await workspaceEntry(folder, allowedRoots, false);
+    if (!directory || !Array.isArray(sources) || !sources.length) throw new Error("Choose local files to import.");
+    // Reserve the entire selection before writing any data, including duplicate names in different folders.
+    for (const source of sources) {
+      if (typeof source !== "string" || !path.isAbsolute(source) || source.split("/").includes("..")
+        || !validName(path.basename(source)) || !(await fs.lstat(source)).isFile()) {
+        throw new Error("Only regular local files can be imported.");
+      }
+      const name = path.basename(source);
+      const target = path.join(file, name);
+      copies.push({ source, name, target, handle: await fs.open(target, "wx") });
+    }
+    for (const { source, handle } of copies) {
+      const input = await fs.open(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try {
+        if (!(await input.stat()).isFile()) throw new Error("Only regular local files can be imported.");
+        await fs.writeFile(handle, input.createReadStream());
+      } finally {
+        await input.close();
+      }
+    }
+    return { ok: true, paths: copies.map(copy => path.join(folder, copy.name)) };
+  } catch (error) {
+    // Roll back only our own reservations, never a pre-existing or replaced item.
+    for (const { handle, target } of copies) {
+      const created = await handle.stat();
+      const current = await fs.lstat(target).catch(() => null);
+      if (current?.ino === created.ino && current.dev === created.dev) await fs.unlink(target);
+    }
+    return failure(error);
+  } finally {
+    await Promise.all(copies.map(copy => copy.handle.close()));
   }
 }

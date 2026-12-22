@@ -148,6 +148,7 @@ export type WorkspaceApi = {
   fileMarks(request: WorkspaceImageRequest): Promise<WorkspaceFileMarksResult>;
   listFiles(request: WorkspaceImageRequest): Promise<WorkspaceFileListResult>;
   fileBase(request: WorkspaceFileBaseRequest): Promise<WorkspaceFileBaseResult>;
+  importFiles(folder: string, files?: File[]): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }>;
   manageFile(request: FileOperation): Promise<FileOperationResult>;
   fileMenu(request: WorkspaceFileMenuRequest): Promise<WorkspaceFileMenuChoice>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
@@ -173,6 +174,7 @@ export const workspaceChannels = {
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
   fileBase: "alfred:workspace:file-base",
+  importFiles: "alfred:workspace:import-files",
   manageFile: "alfred:workspace:manage-file",
   fileMenu: "alfred:workspace:file-menu",
   imageSiblings: "alfred:workspace:image-siblings",
