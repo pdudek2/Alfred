@@ -82,7 +82,6 @@ import {
   type SessionTile,
 } from "./session-state";
 import { isAgentSession, nextApprovalRevealAt, sessionState } from "./session-status";
-import type { HistorySelection } from "./history-presentation";
 import { createInitialSessionsViewState } from "./sessions-view-state";
 import {
   recordPreviewUrlsFromText,
@@ -192,13 +191,6 @@ export function App() {
   const [dayHistory, setDayHistory] = useState<DayHistory | null>(null);
   const [dayView, setDayView] = useState(createInitialSessionsViewState);
   if (dayHistory && activeSurface !== "sessions") setDayHistory(null);
-  const [historySelection, setHistorySelection] = useState<HistorySelection | null>(null);
-  // History reports its selection on every state tick; keep the same object while nothing visible changed.
-  const handleHistorySelectionChange = useCallback((next: HistorySelection | null) => {
-    setHistorySelection((current) => (
-      current?.title === next?.title && current?.status.kind === next?.status.kind ? current : next
-    ));
-  }, []);
   const [workspaceHydrationStatus, setWorkspaceHydrationStatus] = useState<WorkspaceHydrationStatus>({
     status: "loading",
   });
@@ -2927,7 +2919,6 @@ export function App() {
             onReturn={visiting ? returnToWorkspace : undefined}
             needsYouButton={sidebarHidden && needsYouCount > 0 && needsYouButton}
             onBrowseFiles={activeInspectedSession && !detailsVisible ? handleFilterFiles : undefined}
-            historySelection={historySelection}
             now={now}
             previewAvailable={previewVisible}
             previewOpen={previewInFront && !toolsOver}
@@ -3173,7 +3164,6 @@ export function App() {
                   besideIds={!visit && splitAnchor && (visibleLayout?.ids.length ?? 1) < MAX_PANES
                     ? visibleLayout?.ids ?? [splitAnchor.id] : undefined}
                   onPrimaryAction={handleSessionsPrimaryAction}
-                  onSelectionChange={handleHistorySelectionChange}
                   onRefreshExternalSessions={() => void handleRefreshExternalSessions()}
                   onStateChange={dayHistory ? setDayView : setSessionsViewState}
                 />

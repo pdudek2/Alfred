@@ -702,8 +702,7 @@ describe("renderer CSS contracts", () => {
 
   it("draws History after the canvas from one stylesheet of its own", () => {
     expect(styles).not.toMatch(/\.sessions-/);
-    // 380px of list on the canvas, plus the column's 16px padding and hairline.
-    expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-navigator")).toContain("width: 397px");
+    expect(singleTopLevelRuleBodyIn(historyStyles, ".history-header")).toContain("grid-column: 1 / -1");
     const row = singleTopLevelRuleBodyIn(historyStyles, ".sessions-result");
     expect(row).toContain("grid-template-columns: 16px minmax(0, 1fr) auto");
     expect(singleTopLevelRuleBodyIn(historyStyles, ".sessions-result__meta")).toContain("grid-column: 2 / -1");

@@ -8,60 +8,103 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  display: flex;
-  padding: 16px 16px 16px 8px;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / clamp(235px, 31%, 351px) minmax(0, 1fr);
+  padding-inline: max(clamp(20px, 3vw, 52px), (100% - 1120px) / 2);
   color: var(--text-secondary);
   font-family: var(--sans);
 }
 
-.sessions-surface.day-history {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / 397px minmax(0, 1fr);
+.history-header {
+  grid-column: 1 / -1;
+  padding: 32px 0 21px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font: 400 13px/18px var(--sans);
+  -webkit-app-region: drag;
+  user-select: none;
 }
 
-.history-day {
-  grid-column: 1 / -1;
+.history-header :is(button, label, select, input) {
+  -webkit-app-region: no-drag;
+}
+
+.history-toolbar,
+.history-day,
+.sessions-navigator__filters {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-bottom: 16px;
-  font-size: 13px;
+  gap: 8px;
 }
 
-.history-day span { color: var(--text-muted); }
-.history-day button {
-  background: var(--surface-control);
+.history-toolbar h1 {
+  margin: 0 4px 0 0;
+  color: var(--text-primary);
+  font: 550 24px/30px var(--sans);
+  letter-spacing: -0.035em;
+}
+
+.history-toolbar [role="status"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.history-header :where(.history-toolbar, .history-day) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: none;
   border-radius: 6px;
-  color: var(--text-primary);
-  padding: 6px 10px;
+  height: 32px;
+  min-width: 28px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
   cursor: pointer;
+  font: inherit;
 }
-.history-day button:last-child { margin-left: auto; }
 
-/* ---------- List ---------- */
+.history-toolbar > button:first-child { margin-left: -6px; }
+.history-header:has(.history-day) .history-toolbar > button:first-child { margin-right: 12px; }
 
-/* 380px of list on the canvas, plus the column's own padding and hairline. */
-.sessions-navigator {
-  flex: none;
-  width: 397px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding-right: 16px;
-  border-right: 1px solid var(--border);
+.history-toolbar .history-filters,
+.history-day button {
+  background: var(--surface-control);
+  color: var(--text-secondary);
+  padding-inline: 12px;
 }
+
+.history-header :where(.history-toolbar, .history-day) button:hover,
+.history-toolbar .history-filters[aria-expanded="true"] {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.history-header button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.history-day,
+.sessions-navigator__filters {
+  gap: 18px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.history-day strong { color: var(--text-primary); }
+.history-day button { margin-left: auto; }
 
 .sessions-navigator__search {
-  flex: 1 1 auto;
+  width: min(41%, 420px);
+  margin-left: auto;
   min-width: 0;
-  height: 32px;
+  height: 33px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  border-radius: 9px;
+  border-radius: 6px;
   background: var(--surface-control);
   color: var(--text-muted);
 }
@@ -102,49 +145,6 @@
   box-shadow: inset 0 0 0 1px var(--focus-border);
 }
 
-.sessions-navigator__filters {
-  flex: none;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 2px 6px;
-}
-
-.sessions-navigator__scope > button.history-filters {
-  display: inline-flex;
-  width: auto;
-  gap: 5px;
-  padding-inline: 5px;
-  color: var(--text-secondary);
-}
-.sessions-navigator__scope > button[aria-expanded=true] {
-  background: var(--surface-control);
-}
-
-/* The bottom padding keeps the tabs' pulled-in targets off the results list. */
-.sessions-navigator__tabs {
-  flex: none;
-  padding: 6px 10px 4px;
-}
-
-/* The tabs sit in an 18px line on the canvas; the shared 24px click target is pulled back in. */
-.sessions-navigator .sessions-navigator__tabs [role="tab"] {
-  margin-block: -3px;
-}
-
-/* The canvas reads "41 in Alfred": the count, then the project the list is scoped to. */
-.sessions-navigator__scope {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-faint);
-  font: 400 12px/16px var(--sans);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .sessions-navigator__project {
   min-width: 0;
   display: inline-flex;
@@ -157,7 +157,7 @@
   appearance: none;
   field-sizing: content;
   min-width: 0;
-  max-width: 128px;
+  max-width: 260px;
   height: 24px;
   border: 0;
   border-radius: 6px;
@@ -179,35 +179,17 @@
   color: var(--text-primary);
 }
 
-.sessions-navigator__scope > button {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin-left: 2px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 7px;
-  padding: 0;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-
-.sessions-navigator__scope > button:hover {
-  color: var(--text-primary);
-}
-
-.sessions-navigator__scope > button:disabled {
-  color: var(--text-faint);
-  opacity: 0.5;
-  cursor: default;
-}
-
-.sessions-navigator__project select:focus-visible,
-.sessions-navigator__scope > button:focus-visible {
+.history-header :is(select, button):focus-visible {
   outline: 2px solid var(--focus-border);
   outline-offset: 1px;
+}
+
+.sessions-navigator {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px 16px 0;
+  border-right: 1px solid var(--border);
 }
 
 .sessions-navigator__notice {
@@ -218,28 +200,6 @@
   gap: 2px 8px;
   color: var(--text-faint);
   font: 400 12px/16px var(--sans);
-}
-
-.sessions-navigator__notice button {
-  border: 0;
-  border-radius: 4px;
-  padding: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.sessions-navigator__notice button:hover {
-  color: var(--text-primary);
-}
-
-.sessions-navigator__notice button:focus-visible {
-  outline: 2px solid var(--focus-border);
-  outline-offset: 1px;
 }
 
 .sessions-results {
@@ -345,7 +305,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px 0;
+  padding: 8px 0 0;
   color: var(--text-faint);
   font: 400 12px/16px var(--sans);
   font-variant-numeric: tabular-nums;

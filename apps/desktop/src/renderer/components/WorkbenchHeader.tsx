@@ -3,7 +3,6 @@ import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, Pa
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 import type { ReactNode, Ref } from "react";
-import type { HistorySelection } from "../history-presentation";
 import type { SessionTile } from "../session-state";
 import { sessionState } from "../session-status";
 import { sessionTileKind, tileKindMeta } from "../tile-kind";
@@ -16,8 +15,6 @@ const SURFACE_TITLES: Record<PrimarySurface, string> = { work: "Deck", sessions:
 
 export type WorkbenchHeaderProps = {
   activeSurface: PrimarySurface;
-  /** The session open in History's reader; it follows "History" in the breadcrumb. */
-  historySelection?: HistorySelection | null;
   now: number;
   previewAvailable: boolean;
   previewOpen: boolean;
@@ -45,7 +42,6 @@ export type WorkbenchHeaderProps = {
 
 export function WorkbenchHeader({
   activeSurface,
-  historySelection = null,
   now,
   previewAvailable,
   previewOpen,
@@ -67,6 +63,7 @@ export function WorkbenchHeader({
   onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
   const { prefs } = usePreferences();
+  if (activeSurface === "sessions" && !onShowSidebar && !onReturn && !onBackToTerminal) return null;
   const onDeck = activeSurface === "work";
   const session = onDeck ? selectedSession : null;
   const kind = session && sessionTileKind(session);
@@ -93,7 +90,7 @@ export function WorkbenchHeader({
         </button>
       )}
       {needsYouButton}
-      <nav className={multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+      <nav className={activeSurface === "sessions" || multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
         {session && kind && state ? (
           <>
             <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
@@ -105,15 +102,6 @@ export function WorkbenchHeader({
             <span className="workbench-breadcrumb-current">
               <span className="workbench-session-title">{session.title}</span>
               <SessionStatusGlyph kind={state.kind} label={state.label} size={13} />
-            </span>
-          </>
-        ) : activeSurface === "sessions" && historySelection ? (
-          <>
-            <span className="workbench-breadcrumb-parent">History</span>
-            <ChevronRight aria-hidden="true" size={12} />
-            <span className="workbench-breadcrumb-current">
-              <SessionStatusGlyph kind={historySelection.status.kind} label={historySelection.status.label} size={13} />
-              <span className="workbench-session-title workbench-history-title">{historySelection.title}</span>
             </span>
           </>
         ) : (

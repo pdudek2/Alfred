@@ -171,6 +171,10 @@ button {
   grid-template-rows: 52px auto minmax(0, 1fr);
 }
 
+.desktop-frame:has(> .mission-bar:empty) {
+  grid-template-rows: 0 auto minmax(0, 1fr);
+}
+
 .mission-bar {
   grid-column: 2;
   grid-row: 1;

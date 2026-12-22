@@ -370,11 +370,12 @@ describe("SessionsSurface", () => {
     expect(screen.queryByText(/Observatory/)).not.toBeInTheDocument();
   });
 
-  it("keeps scope and count together in the navigator toolbar without changing result or reader hierarchy", async () => {
+  it("keeps scope and count in the History header above both columns", async () => {
     renderSurface({ sessions: [managedSession(0)] });
 
     const navigator = screen.getByRole("complementary", { name: "History" });
-    const scopeControls = within(navigator).getByRole("group", { name: "Session scope controls" });
+    const heading = screen.getByRole("heading", { name: "History" });
+    const scopeControls = within(heading.closest("header")!).getByRole("group", { name: "Session scope controls" });
     expect(within(scopeControls).queryByRole("combobox")).toBeNull();
     await userEvent.setup().click(screen.getByRole("button", { name: "Filters" }));
     expect(within(scopeControls).getByRole("combobox", { name: "Project scope" })).toBeVisible();
@@ -427,7 +428,6 @@ describe("SessionsSurface", () => {
     expect(within(article).getByRole("heading", { level: 1 })).toHaveTextContent("Resume the Alfred redesign");
     expect(article).toHaveTextContent("Codex CLI session in Alfred. Last active just now.");
     expect(within(article).getByRole("region", { name: "Transcript" })).toHaveTextContent("Ready to resume");
-    // The breadcrumb is the top bar's job now; the reader does not repeat it.
     expect(screen.queryByRole("navigation", { name: "Session breadcrumb" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Run details" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Run details" })).not.toBeInTheDocument();
@@ -809,7 +809,7 @@ describe("SessionsSurface", () => {
     expect(within(reader).getByText("Codex history couldn't be loaded")).toBeInTheDocument();
     expect(screen.queryByText("No sessions found.")).not.toBeInTheDocument();
 
-    await user.click(within(reader).getByRole("button", { name: "Go to Deck" }));
+    await user.click(within(reader).getByRole("button", { name: "Back to workspace" }));
     expect(onBackToWork).toHaveBeenCalledOnce();
   });
 
@@ -869,8 +869,9 @@ describe("SessionsSurface", () => {
     // The row is one Tab stop: the selected tab.
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
 
-    // The tabs follow the search row's last control.
     screen.getByRole("button", { name: "Refresh external sessions" }).focus();
+    await user.tab();
+    expect(screen.getByRole("combobox", { name: "Project scope" })).toHaveFocus();
     await user.tab();
     expect(all).toHaveFocus();
     await user.keyboard("{ArrowLeft}");
@@ -1132,25 +1133,6 @@ describe("SessionsSurface", () => {
 
     expect(await screen.findByRole("article", { name: "Parked refactor" })).toHaveTextContent("asleep output");
     expect(screen.getByRole("option", { name: /Parked refactor/ })).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("reports the open session and its state to the top bar, and clears it on the way out", async () => {
-    const user = userEvent.setup();
-    const onSelectionChange = vi.fn();
-    const view = renderSurface({
-      onSelectionChange,
-      sessions: [managedSession(0, { runtimeStatus: "restored", initialBuffer: "asleep output" })],
-    });
-    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
-
-    await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
-    await waitFor(() => expect(onSelectionChange).toHaveBeenLastCalledWith({
-      title: "Atlas navigator",
-      status: { kind: "asleep", label: "asleep" },
-    }));
-
-    view.unmount();
-    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
   });
 
   it("restores scroll offsets without making the transcript live", async () => {

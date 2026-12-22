@@ -26,7 +26,6 @@ describe("CSS layout evidence support", () => {
     expect(privacySafeScreenshotStyle).toContain(".project-session-title");
     expect(privacySafeScreenshotStyle).toContain(".sessions-result__title");
     expect(privacySafeScreenshotStyle).toContain(".sessions-result__project");
-    expect(privacySafeScreenshotStyle).toContain(".workbench-history-title");
     expect(privacySafeScreenshotStyle).not.toContain(".sessions-reader__breadcrumb");
     expect(privacySafeScreenshotStyle).toContain(".sessions-transcript > header > *");
     expect(privacySafeScreenshotStyle).not.toContain(".session-observatory-");
@@ -50,7 +49,6 @@ describe("CSS layout evidence support", () => {
       <span class="session-location-value">/fixture/project</span>
       <span class="workbench-breadcrumb-parent">Fixture project</span>
       <span class="workbench-surface-title">Fixture project</span>
-      <span class="workbench-session-title workbench-history-title" data-private>Private session</span>
       <ul class="session-tree-list"><li><span class="session-tree-title" data-private>Private session</span><span class="session-tree-meta" data-private>Private output</span></li></ul>
       <div class="new-session-prompt"><textarea>fixture prompt</textarea></div>
       <header class="agent-timeline-header"><strong data-private>Private session</strong></header>

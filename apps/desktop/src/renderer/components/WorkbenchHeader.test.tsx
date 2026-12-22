@@ -72,33 +72,12 @@ describe("WorkbenchHeader", () => {
     expect(screen.getByRole("button", { name: "Show open files, a.css" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("shows History outside the deck without leaking the selected session", () => {
-    renderHeader({ activeSurface: "sessions", selectedSession: liveA });
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^History$/);
+  it("leaves History its own heading and keeps the hidden sidebar reachable", () => {
+    const { rerender } = renderHeader({ activeSurface: "sessions", selectedSession: liveA });
+    expect(screen.queryByTestId("workbench-header")).toBeNull();
+    rerender(<WorkbenchHeader {...baseProps} now={Date.now()} activeSurface="sessions" selectedSession={liveA} onShowSidebar={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Show sidebar" })).toBeVisible();
     expect(screen.queryByText(liveA.title)).not.toBeInTheDocument();
-    expect(screen.queryByRole("tablist", { name: "Session view" })).not.toBeInTheDocument();
-  });
-
-  it("follows History with the session open in its reader, glyph and all", () => {
-    renderHeader({
-      activeSurface: "sessions",
-      selectedSession: liveA,
-      historySelection: { title: "Oracle memory schema v2", status: { kind: "asleep", label: "asleep" } },
-    });
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumb).toHaveTextContent("HistoryOracle memory schema v2");
-    expect(within(breadcrumb).getByLabelText("status asleep")).toBeInTheDocument();
-    // The deck's focused session stays out of History's breadcrumb.
-    expect(screen.queryByText(liveA.title)).not.toBeInTheDocument();
-  });
-
-  it("ignores a History selection while the deck is showing", () => {
-    renderHeader({
-      selectedSession: liveB,
-      historySelection: { title: "Oracle memory schema v2", status: { kind: "asleep", label: "asleep" } },
-    });
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("AlfredCodex review");
-    expect(screen.queryByText("Oracle memory schema v2")).not.toBeInTheDocument();
   });
 
   it("toggles Preview from one pressed button, with no Terminal tab", async () => {

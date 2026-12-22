@@ -550,7 +550,8 @@ test("captures deterministic CSS ownership evidence across core states and overl
   // whole work area: the canvas list column and the reader.
   expect(narrowHistory.contextVisible).toBe(false);
   expect(narrowHistory.sessionsWidth).toBeCloseTo(narrowHistory.workspaceWidth, 0);
-  expect(narrowHistory.listWidth).toBe(397);
+  expect(narrowHistory.listWidth).toBeGreaterThanOrEqual(235);
+  expect(narrowHistory.listWidth).toBeLessThan(narrowHistory.sessionsWidth / 3);
   await proveFirstXtermIdentity(page, hostHandle, screenHandle, "Narrow History");
   const narrowSessionsEvidence = await capture("narrow-sessions", [...sessionsFrameProbes, ...sessionsProbes]);
   expect(

@@ -1,6 +1,6 @@
 import { AGENT_LABELS } from "../shared/agent-command";
 import type { ExternalSessionSource, SessionSummary } from "../shared/sessions-ipc";
-import type { SessionDisplayStatus, SessionStateKind } from "./session-status";
+import type { SessionStateKind } from "./session-status";
 import { sessionAgeWords } from "./session-time";
 
 /** A transcript Alfred did not run, named after the tool that ran it. */
@@ -14,9 +14,6 @@ export function historyKindLabel(summary: Pick<SessionSummary, "kind" | "source"
   if (summary.source !== "managed") return EXTERNAL_SOURCE_LABELS[summary.source];
   return summary.kind === "manual" ? "Terminal" : AGENT_LABELS[summary.kind];
 }
-
-/** What the top bar shows after "History": the selected session and its state glyph. */
-export type HistorySelection = { title: string; status: SessionDisplayStatus };
 
 export type HistorySummarySentence = { before: string; where: string; after: string };
 

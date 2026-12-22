@@ -21,7 +21,7 @@ import type { SessionTile } from "../session-state";
 import { SESSION_STATE_LABELS, sessionState, type SessionDisplayStatus } from "../session-status";
 import { sessionRelaunchSafety } from "../relaunch-safety";
 import { appendTranscriptPage, type SessionsViewState } from "../sessions-view-state";
-import { historySummarySentence, type HistorySelection } from "../history-presentation";
+import { historySummarySentence } from "../history-presentation";
 import { sessionTileKind } from "../tile-kind";
 import { SessionsNavigator, type HistoryRow } from "./SessionsNavigator";
 import "./history.css";
@@ -54,7 +54,6 @@ export type SessionsSurfaceProps = {
   besideIds?: string[] | undefined;
   onPrimaryAction: ((request: SessionsPrimaryActionRequest, beside?: boolean) => void) | undefined;
   onRefreshExternalSessions: () => void;
-  onSelectionChange?: (selection: HistorySelection | null) => void;
   onStateChange: Dispatch<SetStateAction<SessionsViewState>>;
 };
 
@@ -76,7 +75,6 @@ export function SessionsSurface({
   besideIds,
   onPrimaryAction,
   onRefreshExternalSessions,
-  onSelectionChange,
   onStateChange,
 }: SessionsSurfaceProps) {
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -243,15 +241,15 @@ export function SessionsSurface({
     } else if (externalSessionsError) {
       emptyState = {
         title: "Codex history couldn't be loaded",
-        detail: "Start a session in the deck, or try loading history again.",
-        primaryAction: { label: "Go to Deck", onClick: onBackToWork },
+        detail: "Start a session in your workspace, or try loading history again.",
+        primaryAction: { label: "Back to workspace", onClick: onBackToWork },
         secondaryAction: { label: "Try again", onClick: onRefreshExternalSessions },
       };
     } else {
       emptyState = {
         title: "No sessions yet",
-        detail: "Start a session in the deck. Live and ended sessions appear here.",
-        primaryAction: { label: "Go to Deck", onClick: onBackToWork },
+        detail: "Start a session in your workspace. Live and ended sessions appear here.",
+        primaryAction: { label: "Back to workspace", onClick: onBackToWork },
       };
     }
   }
@@ -411,11 +409,6 @@ export function SessionsSurface({
   }, [projection.items, selectSession]);
 
   const selectedStatus = selected ? rowsByKey.get(selected.sessionKey)?.status ?? ENDED_STATUS : null;
-  const selectedTitle = selected?.title ?? null;
-  useEffect(() => {
-    onSelectionChange?.(selectedTitle !== null && selectedStatus ? { title: selectedTitle, status: selectedStatus } : null);
-  }, [onSelectionChange, selectedStatus, selectedTitle]);
-  useEffect(() => () => onSelectionChange?.(null), [onSelectionChange]);
 
   const loadMore = useCallback(async () => {
     if (!selected || !sessionsApi || (selected.source === "managed" && !selected.contentSessionKey)) return;
@@ -443,7 +436,7 @@ export function SessionsSurface({
 
   return (
     <section
-      className={dayHistory ? "sessions-surface day-history" : "sessions-surface"}
+      className="sessions-surface"
       aria-label="History"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -452,14 +445,15 @@ export function SessionsSurface({
         onBackToWork();
       }}
     >
-      {dayHistory && <div className="history-day">
-        <button onClick={onBackToWork}>← Analytics</button>
-        <strong>{dayLabel(dayHistory.day)}</strong>
-        <span>{dayHistory.note}</span>
-        <button onClick={onAllHistory}>All History</button>
-      </div>}
       <SessionsNavigator
-        dayOnly={!!dayHistory}
+        onBack={onBackToWork}
+        day={dayHistory && (
+          <div className="history-day">
+            <strong>{dayLabel(dayHistory.day)}</strong>
+            <span>{dayHistory.note}</span>
+            <button onClick={onAllHistory}>All History</button>
+          </div>
+        )}
         activeSessionKey={activeSessionKey}
         externalSessionsError={externalSessionsError}
         loadingExternalSessions={loadingExternalSessions}

@@ -18,7 +18,6 @@ export const privacySafeScreenshotSelectors = [
   ".sessions-navigator__search input",
   ".sessions-result__title",
   ".sessions-result__project",
-  ".workbench-history-title",
   ".sessions-transcript > header > *",
   ":is(.sessions-transcript [data-testid='transcript-block'], .sessions-transcript [data-testid='transcript-block'] *)",
   ".command-palette-list button small",
