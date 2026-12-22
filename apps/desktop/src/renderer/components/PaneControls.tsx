@@ -88,6 +88,7 @@ function dropPlan(event: DragEvent, layout: PaneLayout, id: string) {
   const swap = layout.ids.includes(id);
   const zone: DropZone = center || swap ? "center" : layout.ids.length > 1 || Math.abs(y - .5) > Math.abs(x - .5)
     ? y > .5 ? "bottom" : "top" : x > .5 ? "right" : "left";
+  if (center && !swap && tile.classList.contains("session-failed")) return;
   const next = placePane(layout, id, target, zone);
   const label = swap ? "Swap panes" : zone === "center" ? "Replace pane" : "Open here";
   return next ? { next, label } : undefined;

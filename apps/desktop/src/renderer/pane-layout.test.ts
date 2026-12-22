@@ -27,6 +27,7 @@ describe("window panes", () => {
     expect(placePane(pinned, "c", "b", "center")).toBeNull();
     const both = togglePin(pinned, "a");
     expect(selectPane(both, "c")).toBeNull();
+    expect(selectPane(pinned, "c", ["a"])).toBeNull();
     expect(retainPanes({ ...both, y: .65, maximized: true }, id => id === "b")).toEqual(singlePane("b"));
     expect(addPane(pair, "a")).toBeNull();
     expect(selectPane(both, "a")).toMatchObject({ focus: "a", ids: pair.ids });
@@ -45,6 +46,8 @@ describe("window panes", () => {
     const layout = { ...togglePin(four, "b"), maximized: true, x: .41, y: .6 };
     const origin = { focusedRuntime: "pty-d", layout, runtimes: new Map(sessions.map(s => [s.id, s.runtimeId])) };
     expect(resolveVisitReturn(sessions, origin)).toEqual({ focus: running("d"), layout });
+    const failed = sessions.map(s => s.id === "a" ? { ...s, runtimeStatus: "error" as const, exitCode: 137 } : s);
+    expect(resolveVisitReturn(failed, origin)?.layout).toEqual(layout);
     const restarted = sessions.map(s => s.id === "d" ? { ...s, runtimeId: "new" } : s);
     expect(resolveVisitReturn(restarted, origin)).toMatchObject({ focus: running("a"), layout: { ids: trio.ids, pinned: ["b"] } });
     expect(resolveVisitReturn([], origin)).toBeNull();

@@ -11,21 +11,24 @@ export function retainPanes(layout: PaneLayout, keep: (id: string) => boolean): 
   return readPaneLayout({ ...layout, ids });
 }
 
+export function keepsPane(session: SessionTile): boolean {
+  return session.stage === "live" && session.runtimeStatus !== "exited" && session.runtimeStatus !== "unavailable";
+}
+
 export function recoverLayout(value: unknown, sessions: readonly SessionTile[]): PaneLayout | null {
   const layout = readPaneLayout(value);
-  return layout && retainPanes(layout, id => sessions.some(s => s.id === id && s.stage === "live"
-    && s.runtimeStatus !== "error" && s.runtimeStatus !== "exited" && s.runtimeStatus !== "unavailable"));
+  return layout && retainPanes(layout, id => sessions.some(s => s.id === id && keepsPane(s)));
 }
 
 export function togglePin(layout: PaneLayout, id: string): PaneLayout {
   return { ...layout, pinned: layout.pinned.includes(id) ? layout.pinned.filter(p => p !== id) : [...layout.pinned, id] };
 }
 
-export function selectPane(layout: PaneLayout, id: string): PaneLayout | null {
+export function selectPane(layout: PaneLayout, id: string, unavailable: readonly string[] = []): PaneLayout | null {
   const { ids, pinned, focus } = layout;
   if (ids.includes(id)) return { ...layout, focus: id };
   const at = ids.indexOf(focus);
-  const target = [...ids.slice(at), ...ids.slice(0, at)].find(item => !pinned.includes(item));
+  const target = [...ids.slice(at), ...ids.slice(0, at)].find(item => !pinned.includes(item) && !unavailable.includes(item));
   if (!target) return null;
   return { ...layout, ids: ids.map(item => item === target ? id : item), focus: id };
 }
@@ -62,7 +65,7 @@ export type VisitOrigin = { focusedRuntime: string; runtimes: Map<string, string
 export function resolveVisitReturn(sessions: readonly SessionTile[], origin: VisitOrigin) {
   const layout = origin.layout && retainPanes(origin.layout, id => {
     const s = sessions.find(item => item.id === id);
-    return !!s && s.runtimeId === origin.runtimes.get(id) && (s.runtimeStatus === "live" || s.runtimeStatus === "restored");
+    return !!s && s.runtimeId === origin.runtimes.get(id) && keepsPane(s);
   });
   const focus = sessions.find(s => s.runtimeId === origin.focusedRuntime && s.runtimeStatus === "live")
     ?? sessions.find(s => s.id === layout?.focus);

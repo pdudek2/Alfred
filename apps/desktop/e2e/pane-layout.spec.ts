@@ -1,8 +1,55 @@
+import type { TerminalApi } from "../src/shared/terminal-ipc";
 import { appendFile } from "node:fs/promises";
 import { fixtureAgentOutput, paintedScreen } from "./support/fixture-agents";
 import { expect, test } from "./support/electron-app";
 import { listMainProcessTerminals, requiredHandle, setWindowSize } from "./support/app-state";
 import { startAgent, treeRow } from "./support/work-layout";
+
+test("a failed agent keeps its screen and slot until resumed or removed", async ({ harness }, info) => {
+  const { page } = harness;
+  await setWindowSize(harness.app, page, 1440, 900);
+  const a = await startAgent(page, "claude-1");
+  const b = await startAgent(page, "codex-1");
+  const c = await startAgent(page, "codex-2");
+  const shell = page.locator('article[data-session-id="manual-1"]');
+  const edge = { targetPosition: { x: 24, y: 58 } };
+  await treeRow(page, "claude-1").dragTo(c, edge);
+  await treeRow(page, "codex-1").dragTo(a, edge);
+  await treeRow(page, "manual-1").dragTo(c, edge);
+  const panels = page.locator("article[data-pane]:visible");
+  await expect(panels).toHaveCount(4);
+  const input = shell.locator(".xterm-helper-textarea");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("echo in-progress");
+  const geometry = () => Promise.all([a, b, c, shell].map(tile => tile.boundingBox()));
+  const initial = await geometry();
+  const fail = async () => {
+    const agent = (await listMainProcessTerminals(page)).sessions.find(s => s.clientId === "claude-1")!;
+    await page.evaluate(id => {
+      (window as Window & { alfredDesktop: { terminal: TerminalApi } }).alfredDesktop.terminal.write({ id, data: "\x03" });
+    }, agent.id);
+    await expect(a).toHaveClass(/session-failed/);
+    await expect(a).toBeVisible();
+    await expect(a).toContainText("Failed with exit code");
+    return agent.id;
+  };
+  const id = await fail();
+  await expect(a).toContainText("claude fixture ready");
+  await expect(input).toBeFocused();
+  expect(await geometry()).toEqual(initial);
+  await page.screenshot({ path: info.outputPath("failed.png") });
+  await a.getByTitle("Resume this session").click();
+  await expect(a.locator(".xterm-helper-textarea")).toBeFocused();
+  expect(await geometry()).toEqual(initial);
+  await page.screenshot({ path: info.outputPath("resumed.png") });
+  await shell.locator(".xterm-screen").click();
+  expect(await fail()).not.toBe(id);
+  await a.locator(".pane-remove").click();
+  await expect(panels).toHaveCount(3);
+  await expect(input).toBeFocused();
+  await expect(shell).toContainText("in-progress");
+  await expect(a).toBeHidden();
+});
 
 test("arranges, protects, resizes and restores four terminals without moving their processes", async ({ harness }, info) => {
   let { page } = harness;

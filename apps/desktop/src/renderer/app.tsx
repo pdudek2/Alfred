@@ -94,7 +94,7 @@ import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
 import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, startsInDrawer } from "./session-scope";
 import { MAX_PANES, type PaneLayout } from "../shared/pane-layout";
-import { addPane, recoverLayout, resolveVisitReturn, retainPanes, selectPane, singlePane, swapPanes, togglePin, type VisitOrigin } from "./pane-layout";
+import { addPane, keepsPane, recoverLayout, resolveVisitReturn, retainPanes, selectPane, singlePane, swapPanes, togglePin, type VisitOrigin } from "./pane-layout";
 import type { AgentStartScreen } from "./agent-start-screen";
 import type { CodingAgentKind } from "../shared/agent-command";
 import { sessionExitSentence } from "../shared/activity-presentation";
@@ -316,7 +316,7 @@ export function App() {
   const activeWorkSessionsById = new Map(activeWorkSessions.map((session) => [session.id, session]));
   const activeSelectedSessionId = selectedSessionIdsByWorkspace[activeWorkspace.id] ?? null;
   const currentLayout = layout && retainPanes(layout, id => terminalSessions.some(s =>
-    s.id === id && s.stage === "live" && s.runtimeStatus !== "error" && s.runtimeStatus !== "exited" && s.runtimeStatus !== "unavailable"));
+    s.id === id && keepsPane(s)));
   if (layout !== currentLayout) {
     setLayout(currentLayout);
     const survivor = terminalSessions.find(s => s.id === currentLayout?.focus);
@@ -606,8 +606,9 @@ export function App() {
   }, [paneFocus, lastVisibleTerminal, activeSelectedSession, activeDrawerShell, currentLayout, visit, focusPane, revealShell]);
 
   const showSession = useCallback((session: SessionTile) => {
-    if (layout && session.stage === "live" && !isAsleepOrEnded(session)) {
-      const next = selectPane(layout, session.id);
+    if (layout && (layout.ids.includes(session.id) || (session.stage === "live" && !isAsleepOrEnded(session)))) {
+      const failed = terminalSessionsRef.current.filter(s => s.runtimeStatus === "error").map(s => s.id);
+      const next = selectPane(layout, session.id, failed);
       if (next) applyLayout(next);
       else visitSession(session);
       return;
@@ -1512,7 +1513,7 @@ export function App() {
   const handleCloseSelectedSession = useCallback(() => {
     const drawerSessionId = document.activeElement?.closest<HTMLElement>(".terminal-tile.in-drawer")?.dataset.sessionId;
     const sessionId = drawerSessionId ?? activeSelectedSession?.id;
-    if (!drawerSessionId && visibleLayout && activeSelectedSession?.runtimeStatus === "restored") {
+    if (!drawerSessionId && visibleLayout && activeSelectedSession && isAsleepOrEnded(activeSelectedSession)) {
       const remaining = retainPanes(visibleLayout, id => id !== activeSelectedSession.id);
       if (remaining) applyLayout({ ...remaining, maximized: false });
       else setLayout(null);
