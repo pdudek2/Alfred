@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import dgram from "node:dgram";
 import http from "node:http";
@@ -470,6 +470,31 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   await expect(filter).toBeFocused();
   await filter.press("Escape");
   await expect(tree.getByText(/report.*\.md/)).toHaveCount(0);
+
+  const docs = path.join(paths.workspaceA, "docs");
+  const papers = path.join(paths.workspaceA, "papers");
+  const buildDocs = async (file: string) => {
+    await mkdir(path.join(docs, "deep"), { recursive: true });
+    await mkdir(path.join(docs, "drafts"), { recursive: true });
+    await writeFile(path.join(docs, "deep", file), "Guide");
+  };
+  const folder = (name: string) => tree.getByRole("treeitem", { name, exact: true });
+  await buildDocs("guide.md");
+  await folder("docs").click();
+  await folder("deep").click();
+  await expect(tree.getByText("guide.md")).toBeVisible();
+  await rename(docs, papers);
+  await expect(folder("papers")).toBeVisible();
+  await rename(papers, docs);
+  await expect(tree.getByText("guide.md")).toBeVisible();
+  await expect(folder("drafts")).toHaveAttribute("aria-expanded", "false");
+  await rm(docs, { recursive: true });
+  await expect(folder("docs")).toHaveCount(0);
+  await buildDocs("rebuilt.md");
+  await expect(tree.getByText("rebuilt.md")).toBeVisible();
+  await expect(tree.getByText("guide.md")).toHaveCount(0);
+  await expect(folder("drafts")).toHaveAttribute("aria-expanded", "false");
+
   await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click();
   const code = page.getByRole("region", { name: "Code app.ts", exact: true });
   await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
