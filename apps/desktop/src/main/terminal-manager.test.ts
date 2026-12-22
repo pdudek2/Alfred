@@ -3760,10 +3760,10 @@ describe("terminal-manager IPC", () => {
         const { bridge, fire } = fakeBridge();
         const pty = new FakePty();
         registerTerminalIpc({ agentSignals: bridge, loadNodePty: async () => fakeNodePty(pty) as never });
-        const { id } = await invoke<{ id: string }>(terminalChannels.create, { clientId: "claude-1", cols: 80, cwd: "/repo", rows: 24, ...request });
+        const { id, shell } = await invoke<TerminalCreateResult>(terminalChannels.create, { clientId: "claude-1", cols: 80, cwd: "/repo", rows: 24, ...request });
         pty.onDataHandler?.("\x1b[?2004h");
         const target = pointTargetFor(sender(), id);
-        return { fire, id, pty, paste: (note = NOTE) => pastePreviewNote(sender(), id, target, note) };
+        return { fire, id, pty, shell, paste: (note = NOTE) => pastePreviewNote(sender(), id, target, note) };
       }
 
       it("keeps literal file context at the intended prompt and refuses unsafe input", async () => {
@@ -3812,13 +3812,13 @@ describe("terminal-manager IPC", () => {
       });
 
       it("is not pasted into the shell its agent has quit to", async () => {
-        const { id, pty } = await startTarget({});
+        const { id, pty, shell } = await startTarget({});
         emit(terminalChannels.write, { id, data: "claude\r" });
         pty.process = "2.1.285";
         pty.onDataHandler?.("claude ready");
         const target = pointTargetFor(sender(), id);
         expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("pasted");
-        pty.process = "zsh";
+        pty.process = path.basename(shell);
         expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("ended");
         // The same when it had quit before the pick.
         expect(pastePreviewNote(sender(), id, pointTargetFor(sender(), id), NOTE)).toBe("ended");
