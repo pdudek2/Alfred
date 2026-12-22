@@ -21,7 +21,7 @@ import {
   killAllTerminalSessions,
   liveAgentClientIds,
   pastePreviewNote,
-  pointTargets,
+  pointTargetFor,
   restartBlockers,
   registerTerminalIpc,
   savesTerminalData,
@@ -266,7 +266,7 @@ if (!hasSingleInstanceLock) {
         signal: planLimitReads.signal,
       }),
     });
-    registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), pointTargets, pasteNote: pastePreviewNote });
+    registerPreviewIpc({ captureDir: path.join(app.getPath("userData"), "point-captures"), pointTargetFor, pasteNote: pastePreviewNote });
     const agentEvents = await createAgentEventLog({
       dir: agentEventsDir,
       isRecording: savesTerminalData,

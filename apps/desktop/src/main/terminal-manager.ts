@@ -65,6 +65,7 @@ import {
   type TerminalSessionSource,
   type TerminalSnapshotRequest,
   type TerminalSnapshotResult,
+  type TerminalPasteRequest,
   type TerminalWriteRequest,
   type TerminalWorkerReply,
   type TerminalWorkerRequest,
@@ -812,6 +813,16 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
       return toCreateResult(session);
     }),
   );
+
+  trustedIpc.handle(terminalChannels.pasteContext, (event, request: TerminalPasteRequest): PreviewPasteOutcome => {
+    if (typeof request?.text !== "string") return "unsafe";
+    const session = getOwnedSession(event.sender, request.id);
+    if (!session) return "ended";
+    const now = pointTarget(session);
+    if (now.folder !== request.folder) return "moved";
+    if ((now.agentKind ?? session.agentKind) !== request.agentKind) return "ended";
+    return pasteAtPrompt(session, request.text, false);
+  });
 
   trustedIpc.on(terminalChannels.write, (event, request: TerminalWriteRequest) => {
     if (typeof request?.data !== "string") return;
@@ -1875,7 +1886,7 @@ function typeIntoAgent(session: TerminalSession, message: string): void {
       "Alfred cannot tell when this worker waits for a message, because it does not run Alfred's hooks. The user can trust them in its terminal (/hooks in Codex).",
     );
   }
-  session.pty.write(bracketedPaste(message));
+  session.pty.write(bracketedPaste(pasteText(message)));
   pasteSubmitsPending += 1;
   setTimeout(() => {
     pasteSubmitsPending -= 1;
@@ -1892,17 +1903,20 @@ function typeIntoAgent(session: TerminalSession, message: string): void {
 }
 
 // The message is typed into another agent's terminal: no control sequence may end the paste early or press keys.
-function bracketedPaste(message: string): string {
+function pasteText(message: string): string {
   // eslint-disable-next-line no-control-regex
-  const text = message.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+  return message.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+}
+
+function bracketedPaste(text: string): string {
   return `\x1b[200~${text}\x1b[201~`;
 }
 
 export type PointTarget = { folder: string; agentKind: TerminalForegroundAgentKind | undefined };
 
-/** What each terminal runs and where, kept with an element picked in Preview for pastePreviewNote to compare. */
-export function pointTargets(): Map<TerminalSessionId, PointTarget> {
-  return new Map([...sessions.values()].map((session) => [session.id, pointTarget(session)]));
+export function pointTargetFor(sender: Electron.WebContents, id: TerminalSessionId): PointTarget | undefined {
+  const session = getOwnedSession(sender, id);
+  return session && pointTarget(session);
 }
 
 function pointTarget(session: TerminalSession): PointTarget {
@@ -1924,10 +1938,15 @@ export function pastePreviewNote(
   // An agent started in a shell can quit to its prompt, where a note does not belong.
   if (!isAgentSession(session) && (!now.agentKind || now.agentKind !== target.agentKind)) return "ended";
   if (now.folder !== target.folder) return "moved";
-  // Enter for a message Alfred has just typed to an agent is still on its way, and would send the note too.
-  if (session.questionOpen || pasteSubmitsPending > 0) return "waiting";
-  if (!session.bracketedPaste) return "unsafe";
-  session.pty.write(bracketedPaste(message));
+  return pasteAtPrompt(session, message, true);
+}
+
+function pasteAtPrompt(session: TerminalSession, message: string, requireBrackets: boolean): PreviewPasteOutcome {
+  // A worker's pending Enter would submit this paste too.
+  if (session.questionOpen || pasteSubmitsPending > 0 || pendingRuntimeBlocker(session.activityEvents)) return "waiting";
+  const text = pasteText(message);
+  if (!text || (!session.bracketedPaste && (requireBrackets || /[\n\t]/.test(text)))) return "unsafe";
+  session.pty.write(session.bracketedPaste ? bracketedPaste(text) : text);
   session.typingDraft = true;
   return "pasted";
 }

@@ -404,6 +404,7 @@ function installDesktopBridge(
       if (!listening) throw new Error(`No terminal tile is listening for ${id}`);
     });
   const terminal: TerminalApi = {
+    pasteContext: vi.fn().mockResolvedValue("pasted"),
     create: createTerminal,
     forget: forgetTerminal,
     kill: killTerminal,

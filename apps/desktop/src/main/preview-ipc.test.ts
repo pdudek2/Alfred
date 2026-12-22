@@ -151,12 +151,16 @@ describe("a picked element's note", () => {
     const sender = { id: 1, mainFrame, capturePage: async () => ({ toPNG: () => Buffer.from("png") }) };
     let folder = "/repo";
     const pasteNote = vi.fn((..._args: unknown[]): PreviewPasteOutcome => "waiting");
-    registerPreviewIpc({ captureDir, pointTargets: () => new Map([["runtime-1", { folder, agentKind: undefined }]]), pasteNote });
+    registerPreviewIpc({ captureDir, pointTargetFor: () => ({ folder, agentKind: undefined }), pasteNote });
     const call = (channel: string, request: unknown) => electron.handlers.get(channel)!({ sender }, request);
 
-    const pick = await call(previewChannels.point, { name: "alfred-preview-1", box: { x: 0, y: 0, width: 800, height: 600 } }) as PreviewPick;
+    const requestPick = { name: "alfred-preview-1", sessionId: "runtime-1", box: { x: 0, y: 0, width: 800, height: 600 } };
+    const pick = await call(previewChannels.point, requestPick) as PreviewPick;
     folder = "/elsewhere";
+    const second = await call(previewChannels.point, requestPick) as PreviewPick;
     const request = { pickId: pick.id, note: "Bigger\u001b[201~\r\nplease", sessionId: "runtime-1" };
+    expect(call(previewChannels.pastePoint, { ...request, sessionId: "runtime-2" })).toBe("ended");
+    expect(pasteNote).not.toHaveBeenCalled();
     expect(call(previewChannels.pastePoint, request)).toBe("waiting");
     const message = `Bigger [201~\nplease\n\n${pick.lines}`;
     expect(pasteNote).toHaveBeenCalledWith(sender, "runtime-1", { folder: "/repo", agentKind: undefined }, message);
@@ -166,5 +170,7 @@ describe("a picked element's note", () => {
     pasteNote.mockReturnValueOnce("pasted");
     expect(call(previewChannels.pastePoint, request)).toBe("pasted");
     expect(() => call(previewChannels.pastePoint, request)).toThrow("Point at the element again.");
+    expect(call(previewChannels.pastePoint, { ...request, pickId: second.id })).toBe("waiting");
+    expect(pasteNote).toHaveBeenLastCalledWith(sender, "runtime-1", { folder: "/elsewhere", agentKind: undefined }, expect.any(String));
   });
 });

@@ -12,7 +12,7 @@ import {
   getTerminalSessionCount,
   killAllTerminalSessions,
   pastePreviewNote,
-  pointTargets,
+  pointTargetFor,
   registerTerminalIpc as registerTerminalIpcBase,
   resetTerminalPersistenceForTests,
   liveAgentClientIds,
@@ -3322,8 +3322,9 @@ describe("terminal-manager IPC", () => {
           agentKind: "claude", clientId: "claude-1", cols: 80, command: "claude", cwd: path.join(repo, "app"), rows: 24,
         });
         pty.onDataHandler?.("\x1b[?2004h");
-        const target = pointTargets().get(id);
-        const paste = () => pastePreviewNote(senderFor(liveWindows[0]!) as Electron.WebContents, id, target, "note");
+        const sender = senderFor(liveWindows[0]!) as Electron.WebContents;
+        const target = pointTargetFor(sender, id);
+        const paste = () => pastePreviewNote(sender, id, target, "note");
         const editIn = async (folder: string) => {
           await fs.appendFile(transcriptPath, `${JSON.stringify({ cwd: folder, toolUseResult: { filePath: `${folder}/a.ts`, structuredPatch: [{ lines: ["+new"] }] } })}\n`);
           fire(id, { state: "your-turn" }, transcriptPath, conversationId);
@@ -3761,9 +3762,25 @@ describe("terminal-manager IPC", () => {
         registerTerminalIpc({ agentSignals: bridge, loadNodePty: async () => fakeNodePty(pty) as never });
         const { id } = await invoke<{ id: string }>(terminalChannels.create, { clientId: "claude-1", cols: 80, cwd: "/repo", rows: 24, ...request });
         pty.onDataHandler?.("\x1b[?2004h");
-        const target = pointTargets().get(id);
+        const target = pointTargetFor(sender(), id);
         return { fire, id, pty, paste: (note = NOTE) => pastePreviewNote(sender(), id, target, note) };
       }
+
+      it("keeps literal file context at the intended prompt and refuses unsafe input", async () => {
+        const { id, fire, pty } = await startTarget();
+        const paste = (text: string, folder = "/repo") => invoke(terminalChannels.pasteContext, { id, folder, agentKind: "claude", text });
+        expect(await paste("draft", "/other-tree")).toBe("moved");
+        expect(await invoke(terminalChannels.pasteContext, { id, folder: "/repo", agentKind: "codex", text: "draft" })).toBe("ended");
+        expect(await paste("line 1\r\nline 2\x1b[201~\x03\x9b")).toBe("pasted");
+        pty.onDataHandler?.("\x1b[?2004l");
+        expect(await paste("line 1\nline 2")).toBe("unsafe");
+        expect(await paste("note:two words")).toBe("pasted");
+        fire(id, { state: "needs-you" });
+        expect(await paste("yes")).toBe("waiting");
+        expect(pty.writes).toEqual(["\x1b[200~line 1\nline 2[201~\x1b[201~", "note:two words"]);
+        pty.onExitHandler?.({ exitCode: 1 });
+        expect(await paste("later")).toBe("ended");
+      });
 
       it("is pasted and never submitted, beside a draft or not, and counts as a draft itself", async () => {
         vi.useFakeTimers();
@@ -3799,12 +3816,12 @@ describe("terminal-manager IPC", () => {
         emit(terminalChannels.write, { id, data: "claude\r" });
         pty.process = "2.1.285";
         pty.onDataHandler?.("claude ready");
-        const target = pointTargets().get(id);
+        const target = pointTargetFor(sender(), id);
         expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("pasted");
         pty.process = "zsh";
         expect(pastePreviewNote(sender(), id, target, NOTE)).toBe("ended");
         // The same when it had quit before the pick.
-        expect(pastePreviewNote(sender(), id, pointTargets().get(id), NOTE)).toBe("ended");
+        expect(pastePreviewNote(sender(), id, pointTargetFor(sender(), id), NOTE)).toBe("ended");
         expect(pty.writes).toEqual(["claude\r", PASTED]);
       });
 
@@ -3833,7 +3850,7 @@ describe("terminal-manager IPC", () => {
           const { id } = workers[0]!;
           workerPtys[0]!.onDataHandler?.("\x1b[?2004h");
           fire(id, { state: "your-turn" });
-          const paste = () => pastePreviewNote(sender(), id, pointTargets().get(id), NOTE);
+          const paste = () => pastePreviewNote(sender(), id, pointTargetFor(sender(), id), NOTE);
           await callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Next" });
           expect(paste()).toBe("waiting");
           await vi.advanceTimersByTimeAsync(1_000);

@@ -233,7 +233,7 @@ describe("WorkspacePreviewPanel", () => {
 
       await user.click(point);
       expect(point).toHaveAttribute("aria-pressed", "true");
-      expect(preview.point).toHaveBeenCalledWith({ name: expect.stringMatching(/^alfred-preview-/), box: { x: 0, y: 0, width: 0, height: 0 } });
+      expect(preview.point).toHaveBeenCalledWith({ name: expect.stringMatching(/^alfred-preview-/), sessionId: "runtime-1", box: { x: 0, y: 0, width: 0, height: 0 } });
       fireEvent.keyDown(point, { key: "Escape" });
       expect(preview.cancelPoint).toHaveBeenCalledOnce();
       await waitFor(() => expect(point).toHaveAttribute("aria-pressed", "false"));
@@ -262,9 +262,11 @@ describe("WorkspacePreviewPanel", () => {
     });
 
     it("returns the keyboard to the paste destination even after another agent was focused", async () => {
-      const { preview, props, user, focusPane, pickElement } = await renderPoint();
-      await pickElement();
+      const { preview, props, user, focusPane, point, resolvePick } = await renderPoint();
+      await user.click(point);
       focusPane(codex);
+      resolvePick();
+      await screen.findByRole("textbox", { name: "Note for the agent" });
       expect(screen.getByRole("form", { name: "Note to Claude" })).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Paste ↵" }));
       expect(preview.pastePoint).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "runtime-1" }));

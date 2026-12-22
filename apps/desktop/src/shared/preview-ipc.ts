@@ -13,7 +13,7 @@ export type PreviewEvent = { type: "state"; state: PreviewFrameState } | { type:
 export type PreviewNavigateRequest = { name: string; action: "back" | "forward" };
 
 /** The Preview frame and where it sits in the window, so main can clamp a screenshot to it. */
-export type PreviewPointRequest = { name: string; box: PreviewBox };
+export type PreviewPointRequest = { name: string; sessionId: string; box: PreviewBox };
 
 /** The element picked in Preview, checked by main; its screenshot is saved and main keeps it under `id` for Paste and Copy. */
 export type PreviewPick = {

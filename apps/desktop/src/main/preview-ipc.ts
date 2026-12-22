@@ -33,7 +33,7 @@ type CheckedPick = { selector: string; text: string; source?: string; rect: Prev
 
 type PreviewIpcOptions = {
   captureDir: string;
-  pointTargets: () => Map<string, PointTarget>;
+  pointTargetFor: (sender: WebContents, sessionId: string) => PointTarget | undefined;
   pasteNote: (sender: WebContents, sessionId: string, target: PointTarget | undefined, message: string) => PreviewPasteOutcome;
 };
 
@@ -204,12 +204,13 @@ function sendPreviewEvent(contents: WebContents, event: PreviewEvent): void {
 }
 
 export function registerPreviewIpc(options: PreviewIpcOptions): void {
-  // One Point at a time per window, and the last pick, with every terminal as it was then.
+  // A window can have an unfinished note in more than one project.
   const pointing = new Map<number, () => void>();
-  const picks = new Map<number, CheckedPick & { id: string; url: string; screenshot: string; targets: Map<string, PointTarget> }>();
+  type StoredPick = CheckedPick & { id: string; url: string; screenshot: string; sessionId: string; target: PointTarget | undefined };
+  const picks = new WeakMap<WebContents, Map<string, StoredPick>>();
   const pickMessage = (contents: WebContents, request: PreviewCopyPointRequest) => {
-    const pick = picks.get(contents.id);
-    if (!pick || request?.pickId !== pick.id || typeof request.note !== "string") throw new Error("Point at the element again.");
+    const pick = picks.get(contents)?.get(request?.pickId);
+    if (!pick || typeof request.note !== "string") throw new Error("Point at the element again.");
     return { pick, message: formatPointMessage({ ...pick, note: request.note.slice(0, NOTE_MAX_CHARS) }) };
   };
 
@@ -236,9 +237,9 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
       };
     });
     pointing.set(contents.id, stop);
+    const target = options.pointTargetFor(contents, request.sessionId);
     const raw: unknown = await Promise.race([frame.executeJavaScript(pickerScript(token)).catch(() => null), stopped]);
     if (pointing.get(contents.id) === stop) pointing.delete(contents.id);
-    const targets = options.pointTargets();
 
     const pick = checkPick(raw);
     const window = BrowserWindow.fromWebContents(contents);
@@ -251,8 +252,11 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
     const screenshot = path.join(options.captureDir, `${Date.now()}.png`);
     await writeFile(screenshot, image.toPNG());
     await pruneCaptures(options.captureDir).catch(() => undefined);
-    const kept = { ...pick, id: randomUUID(), url: frame.url.slice(0, PAGE_URL_MAX_CHARS), screenshot, targets };
-    picks.set(contents.id, kept);
+    const kept = { ...pick, id: randomUUID(), url: frame.url.slice(0, PAGE_URL_MAX_CHARS), screenshot, sessionId: request.sessionId, target };
+    const notes = picks.get(contents) ?? new Map<string, StoredPick>();
+    if (notes.size >= KEPT_CAPTURES) notes.delete(notes.keys().next().value!);
+    notes.set(kept.id, kept);
+    picks.set(contents, notes);
     return {
       id: kept.id,
       selector: kept.selector,
@@ -270,8 +274,9 @@ export function registerPreviewIpc(options: PreviewIpcOptions): void {
 
   trustedIpc.handle(previewChannels.pastePoint, (event, request: PreviewPastePointRequest): PreviewPasteOutcome => {
     const { pick, message } = pickMessage(event.sender, request);
-    const outcome = options.pasteNote(event.sender, request.sessionId, pick.targets.get(request.sessionId), message);
-    if (outcome === "pasted") picks.delete(event.sender.id);
+    if (pick.sessionId !== request.sessionId) return "ended";
+    const outcome = options.pasteNote(event.sender, pick.sessionId, pick.target, message);
+    if (outcome === "pasted") picks.get(event.sender)?.delete(pick.id);
     return outcome;
   });
 

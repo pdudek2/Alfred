@@ -159,7 +159,7 @@ vi.mock("./terminal-manager.js", () => ({
   registerTerminalIpc: mocks.registerTerminalIpc,
   savesTerminalData: vi.fn(() => true),
   pastePreviewNote: vi.fn(),
-  pointTargets: vi.fn(),
+  pointTargetFor: vi.fn(),
   liveAgentClientIds: vi.fn(() => []),
   restartBlockers: vi.fn(() => []),
   waitForTerminalExits: mocks.waitForTerminalExits,

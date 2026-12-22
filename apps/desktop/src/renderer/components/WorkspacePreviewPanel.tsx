@@ -85,16 +85,11 @@ export function WorkspacePreviewPanel({
   const note = pointed?.note ?? "";
   const [problem, setProblem] = useState<NoteProblem | null>(null);
   const [copied, setCopied] = useState(false);
-  const pointTargetRef = useRef(pointTarget);
   const [logs, setLogs] = useState<PreviewLogs>(NO_LOGS);
 
   const mountUrl = selected && loaded?.base === selected.url ? loaded.url : selected?.url;
   const liveUrl = frameState?.url ?? mountUrl;
   const source = candidates.find((candidate) => sameOrigin(candidate.url, liveUrl)) ?? null;
-
-  useEffect(() => {
-    pointTargetRef.current = pointTarget;
-  }, [pointTarget]);
 
   // A Point left running when the panel closes would keep swallowing the page's clicks.
   useEffect(() => () => getDesktopPreviewApi()?.cancelPoint(), []);
@@ -189,12 +184,12 @@ export function WorkspacePreviewPanel({
     if (!api || !frame || !pointTarget) return;
     const { x, y, width, height } = frame.getBoundingClientRect();
     setPointing(true);
-    void api.point({ name: frameName, box: { x, y, width, height } })
+    void api.point({ name: frameName, sessionId: pointTarget.sessionId, box: { x, y, width, height } })
       .catch(() => null)
       .then((pick) => {
         setPointing(false);
         if (!pick) return;
-        onPointNoteChange({ pick, target: pointTargetRef.current ?? pointTarget, note });
+        onPointNoteChange({ pick, target: pointTarget, note });
         setProblem(null);
         setCopied(false);
       });
