@@ -24,6 +24,7 @@ export type AnalyticsSummary = {
   recording: boolean;
   /** Sessions a project filter left out because the log does not say whose they are; 0 without a filter. */
   unlinkedSessions: number;
+  unlinkedEvents: number;
   /** Local days in range, oldest first (YYYY-MM-DD). */
   days: AnalyticsDay[];
   sessions: number;
@@ -63,6 +64,8 @@ export type AnalyticsDaySession = {
 export type AnalyticsDaySessions = {
   /** Every session counted that day; more than `sessions` holds when some can no longer be opened. */
   counted: number;
+  unlinkedSessions: number;
+  unlinkedEvents: number;
   /** Dearest first. */
   sessions: AnalyticsDaySession[];
 };

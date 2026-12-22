@@ -44,6 +44,7 @@ describe("summarizeAgentEvents", () => {
     // OpenAI counts cached input inside the input; an unknown count is not a zero.
     expect(summary.models[2]!.tokens).toEqual({ input: 20, cacheWrite: 0, cacheRead: 80, output: 6 });
     expect(summary.days.at(-1)!.costUsd).toEqual({ "claude-opus-5-5": 2 });
+    expect(summarize([request(0, { cost_usd: undefined })]).models[0]?.costUsd).toBeNull();
   });
 
   it("times turns and your replies, ends a turn you stopped with Esc at its last step, and leaves an orchestrator's worker out", () => {
@@ -129,6 +130,11 @@ describe("sessions of a project", () => {
   it("lists a day's sessions with that day's cost, dearest first, and counts those it cannot open", () => {
     const day = sessionsOfDay(lines, { ...options, day: "2026-11-23" });
     expect(day.counted).toBe(6);
+    expect(day.unlinkedEvents).toBe(4);
+    expect(sessionsOfDay(lines, { ...options, day: "2026-11-23", projectId: "A" })).toMatchObject({
+      counted: 2, unlinkedEvents: 4, unlinkedSessions: 3,
+    });
+    expect(sessionLinks([saved("a", "A", "shared"), saved("b", "B", "shared")]).has("shared")).toBe(false);
     expect(day.sessions.map(({ clientId, costUsd, projectId, title }) => [clientId, title, projectId, costUsd])).toEqual([
       ["claude-2", "Title claude-2", "B", 3],
       ["claude-1", "Title claude-1", "A", 2],
@@ -137,7 +143,7 @@ describe("sessions of a project", () => {
     expect(day.sessions[2]!.models).toMatchObject([{ model: "gpt-6.1-sol", costUsd: null }]);
 
     expect(sessionsOfDay(lines, { ...options, day: "2026-11-22", projectId: "A" })).toMatchObject({ counted: 1, sessions: [{ clientId: "claude-1", costUsd: 7 }] });
-    expect(sessionsOfDay(lines, { ...options, day: "2026-11-21" })).toEqual({ counted: 0, sessions: [] });
+    expect(sessionsOfDay(lines, { ...options, day: "2026-11-21" })).toMatchObject({ counted: 0, sessions: [] });
   });
 
   it("puts work after local midnight on the local day", () => {
@@ -169,7 +175,15 @@ describe("readAgentEventLines", () => {
     await writeFile(path.join(dir, "notes.txt"), kept + "\n");
 
     expect(await readAgentEventLines(dir, "7d", NOW)).toEqual([request(0, {}), stop(1)]);
-    expect(await readAgentEventLines(dir, "all", NOW)).toHaveLength(3);
+    const first = await readAgentEventLines(dir, "all", NOW);
+    expect(first).toHaveLength(3);
+    const second = await readAgentEventLines(dir, "all", NOW);
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+    await writeFile(path.join(dir, "2026-11-01.jsonl"), JSON.stringify(request(0, { cost_usd: 2.5 })) + "\n");
+    expect((await readAgentEventLines(dir, "all", NOW))[0]?.attributes).toHaveProperty("cost_usd", 2.5);
+    await rm(path.join(dir, "2026-11-01.jsonl"));
+    expect(await readAgentEventLines(dir, "all", NOW)).toHaveLength(2);
     expect(await readAgentEventLines(path.join(dir, "missing"), "all", NOW)).toEqual([]);
     // A local day reaches into the UTC files on both sides.
     expect(await readAgentEventLines(dir, { day: "2026-11-22" }, NOW)).toHaveLength(2);

@@ -34,13 +34,14 @@ export function registerAnalyticsIpc(options: AnalyticsIpcOptions): void {
     const { period, projectId, timeZone } = (request ?? {}) as { period?: unknown; projectId?: unknown; timeZone?: unknown };
     if (typeof period !== "string" || !PERIODS.has(period) || !isProjectId(projectId)) throw new Error("Invalid analytics request.");
     const at = now();
-    return summarizeProject(await readAgentEventLines(options.dir, period as AnalyticsPeriod, at), {
+    const zone = knownTimeZone(timeZone);
+    return summarizeProject(await readAgentEventLines(options.dir, period as AnalyticsPeriod, at, zone), {
       links: await links(),
       now: at,
       period: period as AnalyticsPeriod,
       projectId,
       recording: options.isRecording(),
-      timeZone: knownTimeZone(timeZone),
+      timeZone: zone,
     });
   });
 
@@ -48,12 +49,13 @@ export function registerAnalyticsIpc(options: AnalyticsIpcOptions): void {
     const { day, projectId, timeZone } = (request ?? {}) as { day?: unknown; projectId?: unknown; timeZone?: unknown };
     if (!isDay(day) || !isProjectId(projectId)) throw new Error("Invalid analytics request.");
     const at = now();
-    return sessionsOfDay(await readAgentEventLines(options.dir, { day }, at), {
+    const zone = knownTimeZone(timeZone);
+    return sessionsOfDay(await readAgentEventLines(options.dir, { day }, at, zone), {
       day,
       links: await links(),
       now: at,
       projectId,
-      timeZone: knownTimeZone(timeZone),
+      timeZone: zone,
     });
   });
 }

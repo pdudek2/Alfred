@@ -29,6 +29,7 @@ import {
 } from "./terminal-manager.js";
 import { createAgentEventLog } from "./agent-events.js";
 import { registerPreviewIpc, watchPreviewFrames } from "./preview-ipc.js";
+import { clearAnalyticsCache } from "./agent-analytics.js";
 import { registerAnalyticsIpc } from "./analytics-ipc.js";
 import { createPlanLimitsReader } from "./plan-limits.js";
 import { createAgentSignalBridge } from "./agent-signals.js";
@@ -276,7 +277,10 @@ if (!hasSingleInstanceLock) {
     });
     // will-quit, not before-quit: agents still flush their last events while their terminals close.
     app.on("will-quit", () => void agentEvents?.close());
-    registerDesktopStateIpc(persistedDesktopStateStore, { clearAgentEvents: () => agentEvents?.clear() });
+    registerDesktopStateIpc(persistedDesktopStateStore, { clearAgentEvents: async () => {
+      await agentEvents?.clear();
+      clearAnalyticsCache();
+    } });
     const defaultWorkspaceRootPath = resolveDefaultWorkspaceRootPath(app.getAppPath());
     // Electron's documents path ignores HOME, which the smoke tests point at a temp folder.
     const scratchRootPath = codexScratchRootPath(path.join(homedir(), "Documents"));
