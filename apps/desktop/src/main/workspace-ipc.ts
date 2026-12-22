@@ -1,4 +1,4 @@
-import { trustedIpc } from "./trusted-ipc.js";
+import { isTrustedIpcRecipient, trustedIpc } from "./trusted-ipc.js";
 import { BrowserWindow, Menu, dialog, nativeImage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -21,7 +21,7 @@ import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
 import type { AgentPages } from "./agent-pages.js";
-import { IMAGE_OR_PAGE_PATH, listWorkspaceDir, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, workspaceFileBase, workspaceFileList, workspaceFileMarks } from "./workspace-path.js";
+import { IMAGE_OR_PAGE_PATH, listWorkspaceDir, readWorkspaceTextFile, resolveLinkedImage, resolveWorkspacePathForReveal, watchWorkspaceFiles, workspaceFileBase, workspaceFileList, workspaceFileMarks } from "./workspace-path.js";
 import { scratchWorkspacePath } from "./codex-scratch.js";
 import { worktreesOf } from "./git-work-tree.js";
 import { claudeTrustsFolder } from "./claude-trust.js";
@@ -112,6 +112,31 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
   trustedIpc.handle(workspaceChannels.listDir, async (_event, request) =>
     listWorkspaceDir(request, { allowedRoots: await allowedWorkspaceRoots(store, options) }),
   );
+  let stopWatching: (() => void) | undefined;
+  trustedIpc.on(workspaceChannels.watchFiles, ({ sender }, request) => {
+    stopWatching?.();
+    if (!request) return;
+    const controller = new AbortController();
+    const stop = () => {
+      controller.abort();
+      sender.off("destroyed", stop);
+      sender.off("did-navigate", stop);
+      sender.off("render-process-gone", stop);
+      stopWatching = undefined;
+    };
+    stopWatching = stop;
+    sender.once("destroyed", stop);
+    sender.once("did-navigate", stop);
+    sender.once("render-process-gone", stop);
+    const { signal } = controller;
+    void allowedWorkspaceRoots(store, options).then((allowedRoots) =>
+      watchWorkspaceFiles(request, { allowedRoots, signal }, () => {
+        if (!signal.aborted && !sender.isDestroyed() && isTrustedIpcRecipient(sender)) sender.send(workspaceChannels.filesChanged);
+      }),
+    ).catch(() => {
+      if (!signal.aborted) stop();
+    });
+  });
   trustedIpc.handle(workspaceChannels.fileMarks, async (_event, request) =>
     workspaceFileMarks(request, { allowedRoots: await allowedWorkspaceRoots(store, options) }),
   );

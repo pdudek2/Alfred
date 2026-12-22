@@ -79,6 +79,8 @@ const workspaceChannels = {
   readFile: "alfred:workspace:read-file",
   readTextFile: "alfred:workspace:read-text-file",
   listDir: "alfred:workspace:list-dir",
+  watchFiles: "alfred:workspace:watch-files",
+  filesChanged: "alfred:workspace:files-changed",
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
   fileBase: "alfred:workspace:file-base",
@@ -210,6 +212,15 @@ const workspace: WorkspaceApi = {
   readFile: (request) => ipcRenderer.invoke(workspaceChannels.readFile, request) as ReturnType<WorkspaceApi["readFile"]>,
   readTextFile: (request) => ipcRenderer.invoke(workspaceChannels.readTextFile, request) as ReturnType<WorkspaceApi["readTextFile"]>,
   listDir: (request) => ipcRenderer.invoke(workspaceChannels.listDir, request) as ReturnType<WorkspaceApi["listDir"]>,
+  watchFiles: (request, onChange) => {
+    const listener = () => onChange();
+    ipcRenderer.on(workspaceChannels.filesChanged, listener);
+    ipcRenderer.send(workspaceChannels.watchFiles, request);
+    return () => {
+      ipcRenderer.off(workspaceChannels.filesChanged, listener);
+      ipcRenderer.send(workspaceChannels.watchFiles, null);
+    };
+  },
   fileMarks: (request) => ipcRenderer.invoke(workspaceChannels.fileMarks, request) as ReturnType<WorkspaceApi["fileMarks"]>,
   listFiles: (request) => ipcRenderer.invoke(workspaceChannels.listFiles, request) as ReturnType<WorkspaceApi["listFiles"]>,
   fileBase: (request) => ipcRenderer.invoke(workspaceChannels.fileBase, request) as ReturnType<WorkspaceApi["fileBase"]>,

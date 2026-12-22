@@ -140,6 +140,7 @@ export type WorkspaceApi = {
   readFile(request: WorkspaceImageRequest): Promise<WorkspaceReadFileResult>;
   readTextFile(request: WorkspaceImageRequest): Promise<WorkspaceReadTextFileResult>;
   listDir(request: WorkspaceImageRequest): Promise<WorkspaceListDirResult>;
+  watchFiles(request: WorkspaceImageRequest, onChange: () => void): () => void;
   fileMarks(request: WorkspaceImageRequest): Promise<WorkspaceFileMarksResult>;
   listFiles(request: WorkspaceImageRequest): Promise<WorkspaceFileListResult>;
   fileBase(request: WorkspaceFileBaseRequest): Promise<WorkspaceFileBaseResult>;
@@ -162,6 +163,8 @@ export const workspaceChannels = {
   readFile: "alfred:workspace:read-file",
   readTextFile: "alfred:workspace:read-text-file",
   listDir: "alfred:workspace:list-dir",
+  watchFiles: "alfred:workspace:watch-files",
+  filesChanged: "alfred:workspace:files-changed",
   fileMarks: "alfred:workspace:file-marks",
   listFiles: "alfred:workspace:list-files",
   fileBase: "alfred:workspace:file-base",

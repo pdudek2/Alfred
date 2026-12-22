@@ -407,7 +407,7 @@ export function App() {
   const columnOpen = pageInColumn || previewInColumn;
   // Without room for three columns Tools covers the panel or Preview, which stay as they were until it goes.
   const toolsOver = !toolsBeside && columnOpen && (toolsOverByWorkspace[activeWorkspace.id] ?? false);
-  const detailsVisible = (toolsBeside || !columnOpen || toolsOver) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
+  const detailsVisible = !comparing && (toolsBeside || !columnOpen || toolsOver) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
   const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "files";
   // The tree highlights the tab the panel shows, or showed before Tools took its place.
   const panelFile = activeInspectedSession
@@ -3042,7 +3042,7 @@ export function App() {
             visibleLayout && visibleLayout.ids.length > 1 && !visibleLayout.stacked && !visibleLayout.maximized ? "pane-columns" : "",
             `surface-${activeSurface}`,
             activePreviewDockOpen ? "preview-visible" : "",
-            detailsVisible && !comparing ? "context-visible" : "",
+            detailsVisible ? "context-visible" : "",
             columnOpen && (!toolsOver || comparing) ? "page-visible" : "",
           ].filter(Boolean).join(" ")}
           data-testid="workbench-shell"

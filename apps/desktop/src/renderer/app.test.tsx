@@ -480,6 +480,7 @@ function installDesktopBridge(
       readFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       readTextFile: vi.fn().mockResolvedValue({ ok: false, error: "File does not exist." }),
       listDir: vi.fn().mockResolvedValue({ ok: true, entries: [], truncated: false }),
+      watchFiles: vi.fn(() => () => undefined),
       fileMarks: vi.fn().mockResolvedValue({ ok: true, marks: {} }),
       listFiles: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
       fileBase: vi.fn().mockResolvedValue({ ok: true, text: null }),

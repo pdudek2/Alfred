@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import dgram from "node:dgram";
 import http from "node:http";
@@ -440,6 +440,36 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   await tools.getByRole("tab", { name: "Files" }).click();
   const tree = tools.getByRole("tree", { name: "Files" });
   await tree.getByRole("treeitem", { name: "src", exact: true }).click();
+  await expect(tree.getByText("app.ts", { exact: true })).toBeVisible();
+
+  const added = path.join(paths.workspaceA, "report.md");
+  const moved = path.join(paths.workspaceA, "src", "report-final.md");
+  await Promise.all(Array.from({ length: 48 }, (_, index) =>
+    writeFile(path.join(paths.workspaceA, "src", `output-${index}.txt`), "")));
+  await writeFile(added, "Report");
+  await expect(tree.getByText("report.md", { exact: true })).toBeVisible();
+  const filesPanel = tools.getByRole("tabpanel", { name: "Files" });
+  await filesPanel.evaluate(panel => { panel.scrollTop = 90; });
+  await expect(filesPanel).toHaveJSProperty("scrollTop", 90);
+  await rename(added, moved);
+  await expect(tree.getByText("report-final.md", { exact: true })).toBeVisible();
+  await expect(tree.getByText("report.md", { exact: true })).toHaveCount(0);
+  await expect(filesPanel).toHaveJSProperty("scrollTop", 90);
+  const filter = tools.getByRole("combobox", { name: "Filter files" });
+  await filter.fill("report");
+  const results = tools.getByRole("listbox", { name: "Matching files" });
+  await expect(results.getByText("report-final.md")).toBeVisible();
+  await rename(moved, added);
+  await expect(results.getByText("report.md", { exact: true })).toBeVisible();
+  await unlink(added);
+  await expect(results.getByRole("option")).toHaveCount(0);
+  await writeFile(moved, "Report");
+  await expect(results.getByText("report-final.md")).toBeVisible();
+  await unlink(moved);
+  await expect(results.getByRole("option")).toHaveCount(0);
+  await expect(filter).toBeFocused();
+  await filter.press("Escape");
+  await expect(tree.getByText(/report.*\.md/)).toHaveCount(0);
   await tree.getByRole("treeitem", { name: "app.ts", exact: true }).click();
   const code = page.getByRole("region", { name: "Code app.ts", exact: true });
   await expect(code.getByTestId("code-view")).toContainText("export const answer = 42;");
@@ -471,7 +501,6 @@ test("keeps Tools beside the code in a window with room for three columns, and b
   // ⌘P: Files with its filter taking the keyboard; Enter opens the best match, Escape empties the filter first.
   await settings.focus();
   await page.keyboard.press("ControlOrMeta+p");
-  const filter = tools.getByRole("combobox", { name: "Filter files" });
   await expect(filter).toBeFocused();
   await expect(tools.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
   // Pressed again from the filter, ⌘P hands the place back to the code it covered.

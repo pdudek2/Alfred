@@ -2,6 +2,7 @@ import { usePreferences } from "../preferences";
 import { useEffect, useRef, useState } from "react";
 import { ListCollapse } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
+import { getDesktopWorkspaceApi } from "../desktop-api";
 import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
@@ -77,8 +78,16 @@ export function ContextColumn({
     return () => cancelAnimationFrame(frame);
   }, [contextOpen, dismissalSuspended, focusRequestKey]);
 
+  const watchedFolder = contextOpen && tab === "files" ? session?.folder : null;
+  const [filesRevision, setFilesRevision] = useState(0);
+  useEffect(() => {
+    if (!watchedFolder) return;
+    return getDesktopWorkspaceApi()?.watchFiles({ path: watchedFolder }, () => setFilesRevision(value => value + 1));
+  }, [watchedFolder]);
+
   const changes = session?.changedFiles.length ?? 0;
   const changesSignature = session?.changedFiles.map((file) => `${file.path}:${file.additions}:${file.deletions}`).join("|") ?? "";
+  const refreshKey = `${filesRevision}:${changesSignature}`;
 
   return (
     <aside
@@ -133,13 +142,13 @@ export function ContextColumn({
               <FilesFilter
                 key={session.folder}
                 folder={session.folder}
-                refreshKey={changesSignature}
+                refreshKey={refreshKey}
                 shortcut={shortcut(prefs.keys.files)}
                 inputRef={filterRef}
                 onOpen={session.onOpen}
                 onPastePath={session.onPastePath}
               >
-                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={changesSignature} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
+                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
               </FilesFilter>
             )
             : <p className="tools-empty">No session is focused</p>)}
