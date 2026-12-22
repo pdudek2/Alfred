@@ -13,7 +13,7 @@ import {
 import { CommandPalette } from "./components/CommandPalette";
 import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
-import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, panelKey, showPanel, tabKey, updatePanelPaths, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
+import { closeTab, filePathOf, hidePanel, movePanelTab, openTab, pagePanelView, panelKey, showPanel, tabKey, updatePanelPaths, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -2745,6 +2745,17 @@ export function App() {
       tabs={secondary ? [shown] : pageView.tabs.filter(tab => !comparing || tab !== reference)}
       active={shown}
       changedFiles={pageSession.changedFiles}
+      onBeside={canPair ? tab => {
+        if (tab !== activePage) openTabBeside(tab);
+        else {
+          handleFilterFiles();
+          setBesidePicker(pageKey);
+        }
+      } : undefined}
+      onMove={(from, onto) => {
+        const order = movePanelTab(pageView.tabs, from, onto);
+        setPagePanelStates(current => ({ ...current, [pageKey]: { ...current[pageKey], order } }));
+      }}
       onSelect={(tab) => secondary ? openTabBeside(tab) : handleOpenTab(pageSession.id, tab)}
       onCloseTab={(tab) => {
         handleCloseTab(pageSession.id, tab);

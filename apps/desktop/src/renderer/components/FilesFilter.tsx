@@ -71,7 +71,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
       onOpen(result.paths[0]);
     }
   };
-  const menu = async (path: string, kind: WorkspaceFileMenuRequest["kind"]) => {
+  const menu = async (path: string, kind: Exclude<WorkspaceFileMenuRequest["kind"], "tab">) => {
     const api = getDesktopWorkspaceApi();
     const choice = await api?.fileMenu({ kind }).catch(() => null);
     if (!choice || busy) return;
@@ -82,7 +82,9 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
     else if (choice === "reveal") void api?.revealPath({ path });
     else if (choice === "trash" || choice === "editor") await submit({ action: choice, path });
     else if (choice === "rename") setEdit({ action: choice, path, name: fileName(path) });
-    else setEdit({ action: choice, path: kind === "file" ? path.slice(0, path.lastIndexOf("/")) : path, name: "" });
+    else if (choice === "new-file" || choice === "new-folder") {
+      setEdit({ action: choice, path: kind === "file" ? path.slice(0, path.lastIndexOf("/")) : path, name: "" });
+    }
   };
   const typed = query.trim() !== "";
   const current = list?.folder === folder && list.key === refreshKey;

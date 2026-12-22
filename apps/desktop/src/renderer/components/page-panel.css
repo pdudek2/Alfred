@@ -54,6 +54,9 @@
   border-radius: 7px;
 }
 
+.page-panel-tab-slot[data-insert="before"] { box-shadow: inset 2px 0 var(--text-secondary); }
+.page-panel-tab-slot[data-insert="after"] { box-shadow: inset -2px 0 var(--text-secondary); }
+
 .page-panel-tab-slot[data-selected="true"] {
   background: var(--surface-control-hover);
 }

@@ -70,12 +70,14 @@ export type WorkspaceFileMark = "M" | "A" | "U" | "I";
 export type WorkspaceFileMarksResult = { ok: true; marks: Record<string, WorkspaceFileMark> } | { ok: false; error: string };
 
 /** A row of the file tree asks for its menu; the renderer does what was picked. */
-export type WorkspaceFileMenuRequest = { kind: "file" | "dir" | "root" };
+export type WorkspaceFileMenuRequest =
+  | { kind: "file" | "dir" | "root" }
+  | { kind: "tab"; canPair: boolean };
 export type FileOperation =
   | { action: "new-file" | "new-folder" | "rename"; path: string; name: string }
   | { action: "trash" | "editor"; path: string };
 export type FileOperationResult = { ok: true; path: string } | { ok: false; error: string };
-export type WorkspaceFileMenuChoice = FileOperation["action"] | "open" | "paste" | "copy" | "copy-relative" | "reveal" | null;
+export type WorkspaceFileMenuChoice = FileOperation["action"] | "beside" | "close" | "open" | "paste" | "copy" | "copy-relative" | "reveal" | null;
 
 /** Every file under a folder for the files filter, relative to it, sorted; git's ignored files are left out. */
 export type WorkspaceFileListResult = { ok: true; files: string[]; truncated: boolean } | { ok: false; error: string };

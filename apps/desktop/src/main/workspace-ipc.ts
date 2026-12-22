@@ -175,7 +175,12 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
   trustedIpc.handle(workspaceChannels.fileMenu, (event, request) => new Promise<WorkspaceFileMenuChoice>((resolve) => {
     const kind = request?.kind;
     const item = (label: string, choice: WorkspaceFileMenuChoice) => ({ label, click: () => resolve(choice) });
-    const menu = Menu.buildFromTemplate([
+    const menu = Menu.buildFromTemplate(kind === "tab" ? [
+      ...(request.canPair ? [item("Open beside", "beside")] : []),
+      item("Copy path", "copy"),
+      { type: "separator" },
+      item("Close tab", "close"),
+    ] : [
       ...(kind === "file" ? [item("Open", "open")] : []),
       item("Open in Editor", "editor"),
       { type: "separator" },

@@ -33,6 +33,7 @@ function Panel(props: Partial<PagePanelProps>) {
       active={props.active ?? table}
       changedFiles={undefined}
       onSelect={setTable}
+      onMove={() => {}}
       onCloseTab={() => {}}
       onFocusTerminal={() => {}}
       onPastePath={onPastePath}
@@ -48,7 +49,7 @@ beforeEach(() => {
   files[csv.path] = "week,sessions,note\n47,3,\"Bench, squat\"\n48,0,\n";
   files[code.path] = "export {};";
   vi.stubGlobal("alfredDesktop", {
-    workspace: { readTextFile: ({ path }: { path: string }) => Promise.resolve({ ok: true, text: files[path]!, modifiedAt: 0 }) },
+    workspace: { fileMenu: async () => "copy", readTextFile: ({ path }: { path: string }) => Promise.resolve({ ok: true, text: files[path]!, modifiedAt: 0 }) },
   });
 });
 
@@ -60,6 +61,9 @@ it("shows a CSV tab as a table and pastes the clicked row or the path", async ()
   expect(within(grid).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["#", "week", "sessions", "note"]);
   expect(screen.queryByRole("button", { name: /Paste row/ })).toBeNull();
 
+  await user.pointer({ target: screen.getByRole("tab", { name: "weekly.ts" }), keys: "[MouseRight]" });
+  expect(await navigator.clipboard.readText()).toBe(code.path);
+  expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("weekly.csv");
   await user.click(within(grid).getByText("48"));
   expect(within(grid).getByRole("row", { selected: true })).toHaveAttribute("aria-rowindex", "3");
   await user.click(screen.getByRole("button", { name: "Paste row 2" }));
