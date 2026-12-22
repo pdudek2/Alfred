@@ -16,6 +16,32 @@
   font-family: var(--sans);
 }
 
+.sessions-surface.day-history {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / 397px minmax(0, 1fr);
+}
+
+.history-day {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 0 16px;
+  font-size: 13px;
+}
+
+.history-day span { color: var(--text-muted); }
+.history-day button {
+  background: var(--surface-control);
+  border: none;
+  border-radius: 6px;
+  color: var(--text-primary);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.history-day button:last-child { margin-left: auto; }
+
 /* ---------- List ---------- */
 
 /* 380px of list on the canvas, plus the column's own padding and hairline. */

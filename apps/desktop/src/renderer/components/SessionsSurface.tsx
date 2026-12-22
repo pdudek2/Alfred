@@ -47,6 +47,8 @@ export type SessionsSurfaceProps = {
   workspaces: SessionsProjectInput[];
   onBackToWork: () => void;
   onDiscardSavedSession?: (sessionId: string) => void;
+  dayHistory?: { day: string; note: string } | null;
+  onAllHistory?: () => void;
   besideIds?: string[] | undefined;
   onPrimaryAction: ((request: SessionsPrimaryActionRequest, beside?: boolean) => void) | undefined;
   onRefreshExternalSessions: () => void;
@@ -67,6 +69,8 @@ export function SessionsSurface({
   workspaces,
   onBackToWork,
   onDiscardSavedSession,
+  dayHistory,
+  onAllHistory,
   besideIds,
   onPrimaryAction,
   onRefreshExternalSessions,
@@ -206,12 +210,12 @@ export function SessionsSurface({
   const clearFilters = useCallback(() => {
     patchState({
       selectedProjectId: "all",
-      source: "all",
+      source: dayHistory ? "managed" : "all",
       query: "",
       pageIndex: 0,
       navigatorScrollTop: 0,
     });
-  }, [patchState]);
+  }, [dayHistory, patchState]);
   const hasActiveFilters = Boolean(
     state.query.trim()
     || state.selectedProjectId !== "all"
@@ -219,7 +223,13 @@ export function SessionsSurface({
   );
   let emptyState: SessionsReaderEmptyState | null = null;
   if (!loadingExternalSessions && projection.items.length === 0) {
-    if (hasActiveFilters) {
+    if (dayHistory && !state.query) {
+      emptyState = {
+        title: "These sessions are no longer available",
+        detail: "The activity is still counted in Analytics.",
+        primaryAction: { label: "Back to Analytics", onClick: onBackToWork },
+      };
+    } else if (hasActiveFilters) {
       emptyState = {
         title: "No sessions match these filters",
         detail: "Clear the project, source and search to see every session.",
@@ -428,7 +438,7 @@ export function SessionsSurface({
 
   return (
     <section
-      className="sessions-surface"
+      className={dayHistory ? "sessions-surface day-history" : "sessions-surface"}
       aria-label="History"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -437,7 +447,14 @@ export function SessionsSurface({
         onBackToWork();
       }}
     >
+      {dayHistory && <div className="history-day">
+        <button onClick={onBackToWork}>← Analytics</button>
+        <strong>{dayHistory.day}</strong>
+        <span>{dayHistory.note}</span>
+        <button onClick={onAllHistory}>All History</button>
+      </div>}
       <SessionsNavigator
+        dayOnly={!!dayHistory}
         activeSessionKey={activeSessionKey}
         externalSessionsError={externalSessionsError}
         loadingExternalSessions={loadingExternalSessions}

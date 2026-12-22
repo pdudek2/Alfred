@@ -33,6 +33,7 @@ type SessionsNavigatorProps = {
   projectCounts: Record<string, number>;
   searchRef: RefObject<HTMLInputElement | null>;
   showControls: boolean;
+  dayOnly: boolean;
   state: SessionsViewState;
   statusByKey: ReadonlyMap<string, SessionDisplayStatus>;
   workspaces: SessionsProjectInput[];
@@ -54,6 +55,7 @@ export function SessionsNavigator({
   projectCounts,
   searchRef,
   showControls,
+  dayOnly,
   state,
   statusByKey,
   workspaces,
@@ -65,7 +67,7 @@ export function SessionsNavigator({
   onStatePatch,
 }: SessionsNavigatorProps) {
   const filterCount = Number(state.selectedProjectId !== "all") + Number(state.source !== "all");
-  const filtersOpen = state.filtersOpen ?? filterCount > 0;
+  const filtersOpen = !dayOnly && (state.filtersOpen ?? filterCount > 0);
   const activeIndex = Math.max(0, projection.items.findIndex((item) => item.sessionKey === activeSessionKey));
   const selectedDomId = projection.items.length > 0 ? optionDomId(activeIndex) : undefined;
   const resultStatus = loadingExternalSessions && projection.items.length === 0
@@ -133,10 +135,10 @@ export function SessionsNavigator({
             </label>
             <div className="sessions-navigator__scope" role="group" aria-label="Session scope controls">
               <span aria-label="Session count" aria-live="polite" aria-atomic="true" role="status">{resultStatus}</span>
-              <button type="button" className="history-filters" aria-expanded={filtersOpen}
+              {!dayOnly && <button type="button" className="history-filters" aria-expanded={filtersOpen}
                 aria-label="Filters" onClick={() => onStatePatch({ filtersOpen: !filtersOpen })}>
                 <ListFilter size={14} /> Filters{filterCount && !filtersOpen ? ` · ${filterCount}` : ""}
-              </button>
+              </button>}
               {filtersOpen && (
               <label className="sessions-navigator__project">
                 <select

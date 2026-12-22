@@ -22,7 +22,7 @@ import { NewSessionComposer, type NewSessionKind } from "./components/NewSession
 import { ProjectNavigator, railOrder, type ProjectNavigatorWorkspace } from "./components/ProjectNavigator";
 import { ColumnResizeHandle } from "./components/ColumnResizeHandle";
 import { SessionsSurface } from "./components/SessionsSurface";
-import { AnalyticsPage } from "./components/AnalyticsPage";
+import { AnalyticsPage, initialAnalyticsView, type DayHistory } from "./components/AnalyticsPage";
 import { TerminalDesk, type TerminalStartAttempt } from "./components/TerminalDesk";
 import { PlanLine } from "./components/PlanLine";
 import { WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
@@ -188,6 +188,10 @@ export function App() {
   const [restartBlockedBy, setRestartBlockedBy] = useState<string[]>([]);
   const [activeSurface, setActiveSurface] = useState<PrimarySurface>("work");
   const [sessionsViewState, setSessionsViewState] = useState(createInitialSessionsViewState);
+  const [analyticsView, setAnalyticsView] = useState(initialAnalyticsView);
+  const [dayHistory, setDayHistory] = useState<DayHistory | null>(null);
+  const [dayView, setDayView] = useState(createInitialSessionsViewState);
+  if (dayHistory && activeSurface !== "sessions") setDayHistory(null);
   const [historySelection, setHistorySelection] = useState<HistorySelection | null>(null);
   // History reports its selection on every state tick; keep the same object while nothing visible changed.
   const handleHistorySelectionChange = useCallback((next: HistorySelection | null) => {
@@ -1281,6 +1285,7 @@ export function App() {
   // resumed too, not only asleep ones.
   const openProjectHistory = useCallback((selectedSessionKey: string | null = null) => {
     setNeedsYouOpen(false);
+    setDayHistory(null);
     setSessionsViewState((current) => ({
       ...current,
       query: "",
@@ -3144,25 +3149,35 @@ export function App() {
                   externalSessionsError={externalSessionsError}
                   loadingExternalSessions={externalSessionsLoading}
                   now={now}
-                  sessions={terminalSessions}
+                  key={dayHistory?.day ?? "archive"}
+                  sessions={dayHistory ? terminalSessions.filter(s => dayHistory.ids.includes(s.id)) : terminalSessions}
                   sessionsApi={getDesktopSessionsApi()}
-                  state={sessionsViewState}
+                  state={dayHistory ? dayView : sessionsViewState}
+                  dayHistory={dayHistory}
+                  onAllHistory={() => setDayHistory(null)}
                   terminalApi={getDesktopTerminalApi()}
                   workspaces={workspaces}
-                  onBackToWork={handleExitToDeck}
+                  onBackToWork={dayHistory && !armedRecoverySessionIds.size ? () => setActiveSurface("analytics") : handleExitToDeck}
                   onDiscardSavedSession={handleCloseSession}
                   besideIds={!visit && splitAnchor && (visibleLayout?.ids.length ?? 1) < MAX_PANES
                     ? visibleLayout?.ids ?? [splitAnchor.id] : undefined}
                   onPrimaryAction={handleSessionsPrimaryAction}
                   onSelectionChange={handleHistorySelectionChange}
                   onRefreshExternalSessions={() => void handleRefreshExternalSessions()}
-                  onStateChange={setSessionsViewState}
+                  onStateChange={dayHistory ? setDayView : setSessionsViewState}
                 />
               </div>
             )}
             {activeSurface === "analytics" && (
               <div className="surface-panel active">
-                <AnalyticsPage api={getDesktopAnalyticsApi()} onLeave={handleExitToDeck} />
+                <AnalyticsPage api={getDesktopAnalyticsApi()} onLeave={handleExitToDeck} projects={workspaces}
+                  view={analyticsView} setView={setAnalyticsView}
+                  onHistory={selection => {
+                    setDayHistory(selection);
+                    setDayView({ ...createInitialSessionsViewState(), source: "managed" });
+                    setActiveSurface("sessions");
+                  }}
+                />
               </div>
             )}
             {activeSurface === "settings" && (

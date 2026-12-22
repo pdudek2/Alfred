@@ -195,6 +195,7 @@ export async function createDesktopFixture(
         const unsafe = number === options.unsafeRecoveryItem;
         return {
           clientId: `restored-${number}`,
+          eventLogKey: `fixture.${number}`,
           title: `Restored fixture ${number}`,
           source: "manual" as const,
           workspaceId,
