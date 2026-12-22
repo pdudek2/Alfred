@@ -26,6 +26,7 @@ test("Analytics reads the agent event log: cost per model, your replies and what
     line(7, "hook_execution_start", { hook_event: "Stop" }),
     line(8, "user_prompt", {}, "unknown"),
     line(9, "user_prompt", {}, "fixture.2"),
+    ...Array.from({ length: 189 }, (_, index) => request(-1440 * (index + 30), { cost_usd: (index % 8) * 0.25 })),
     ...[1, 2, 3, 4, 5, 9, 10, 12, 14, 17, 18, 19, 20, 25, 27].flatMap(offset => [
       request(-1440 * offset, { cost_usd: offset % 3 * 0.25, cache_read_tokens: 3000 * (offset % 7 + 1) }),
       request(-1440 * offset + 1, { model: "claude-fable-5-2", cost_usd: 0.25, cache_read_tokens: 5000 * (offset % 4 + 1) }),
@@ -66,6 +67,7 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(spend.getByText("$4.50", { exact: true })).toBeVisible();
   await expect(spend.getByText("Opus 5.5")).toBeVisible();
   await expect(spend.getByText("Fable 5.2")).toBeVisible();
+  await expect(spend.getByRole("group", { name: "Select a day" }).locator("small")).toHaveCount(7);
   await page.screenshot({path: info.outputPath("overview.png")});
   await spend.getByRole("button", {name:/1\.75/}).click();
   await expect(spend).toContainText("2 conversations available");
@@ -78,6 +80,19 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await analytics.getByRole("button", {name:"Usage"}).click();
   await analytics.getByRole("group", { name: "Measure" }).getByRole("button", { name: "Tokens" }).click();
   await expect(spend.getByRole("button", {name:/87.0K/})).toBeVisible();
+
+  await analytics.getByRole("button", { name: "All", exact: true }).click();
+  const days = spend.getByRole("group", { name: "Select a day" });
+  await expect(days.getByRole("button").nth(200)).toBeAttached();
+  const visibleDates = await days.evaluate(strip => {
+    const bounds = strip.getBoundingClientRect();
+    return [...strip.querySelectorAll("small")].filter(date => {
+      const { left, right } = date.getBoundingClientRect();
+      return left >= bounds.left && right <= bounds.right;
+    }).length;
+  });
+  await page.screenshot({ path: info.outputPath("analytics-all.png") });
+  expect(visibleDates).toBeGreaterThanOrEqual(5);
 
   await analytics.getByRole("button", { name: "30 days" }).click();
   const project = analytics.getByRole("combobox", {name:"Analytics project"});
@@ -102,6 +117,8 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(project).toHaveValue("A");
   await expect(analytics.getByRole("button", { name:"30 days" })).toHaveAttribute("aria-pressed","true");
   await expect(analytics).toHaveJSProperty("scrollTop",position);
+  await open.click();
+  await expect(history.getByRole("button", { name: "All History" })).toBeVisible();
   await page.getByRole("button",{name:"History",exact:true}).click();
   await expect(search).toHaveValue("fixture 2");
   await page.keyboard.press("Escape");

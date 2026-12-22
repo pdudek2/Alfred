@@ -1908,6 +1908,7 @@ export function App() {
       return;
     }
     setNeedsYouOpen(false);
+    if (nextSurface === "sessions") setDayHistory(null);
     setActiveSurface(nextSurface);
   }, [activeSurface, armedRecoverySessionIds]);
 
@@ -3164,7 +3165,7 @@ export function App() {
                   sessionsApi={getDesktopSessionsApi()}
                   state={dayHistory ? dayView : sessionsViewState}
                   dayHistory={dayHistory}
-                  onAllHistory={() => setDayHistory(null)}
+                  onAllHistory={() => handleSelectPrimarySurface("sessions")}
                   terminalApi={getDesktopTerminalApi()}
                   workspaces={workspaces}
                   onBackToWork={dayHistory && !armedRecoverySessionIds.size ? () => setActiveSurface("analytics") : handleExitToDeck}

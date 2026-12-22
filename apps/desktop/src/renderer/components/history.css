@@ -11,7 +11,7 @@
   min-height: 0;
   overflow: hidden;
   display: flex;
-  padding: 0 16px 16px 8px;
+  padding: 16px 16px 16px 8px;
   color: var(--text-secondary);
   font-family: var(--sans);
 }
@@ -27,7 +27,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 8px 0 16px;
+  padding-bottom: 16px;
   font-size: 13px;
 }
 

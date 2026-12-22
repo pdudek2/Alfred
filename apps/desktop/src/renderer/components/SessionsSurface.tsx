@@ -16,6 +16,7 @@ import {
   sessionsPrimaryAction,
   type SessionsPrimaryActionRequest,
 } from "../sessions-projection";
+import { dayLabel } from "../session-time";
 import type { SessionTile } from "../session-state";
 import { SESSION_STATE_LABELS, sessionState, type SessionDisplayStatus } from "../session-status";
 import { sessionRelaunchSafety } from "../relaunch-safety";
@@ -449,7 +450,7 @@ export function SessionsSurface({
     >
       {dayHistory && <div className="history-day">
         <button onClick={onBackToWork}>← Analytics</button>
-        <strong>{dayHistory.day}</strong>
+        <strong>{dayLabel(dayHistory.day)}</strong>
         <span>{dayHistory.note}</span>
         <button onClick={onAllHistory}>All History</button>
       </div>}

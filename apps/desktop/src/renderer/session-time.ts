@@ -53,6 +53,13 @@ export function sessionAgeWords(at: number | undefined, now = Date.now()): strin
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
+const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+
+export function dayLabel(day: string, showWeekday = false): string {
+  return (showWeekday ? weekday : monthDay).format(new Date(day + "T12:00:00Z"));
+}
+
 export type HistoryDayGroup = "Today" | "This week" | "Earlier";
 
 /** History groups its list by day instead of offering a time filter. "This week" is the last seven days. */

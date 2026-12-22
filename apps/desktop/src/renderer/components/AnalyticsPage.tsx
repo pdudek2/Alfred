@@ -11,6 +11,7 @@ import {
   type PlanLimit,
   type PlanLimits,
 } from "../../shared/analytics-ipc";
+import { dayLabel } from "../session-time";
 import { TileKindIcon } from "../tile-kind-icon";
 import "./analytics.css";
 
@@ -380,9 +381,23 @@ function DailyChart({ summary, measure, colors, day, select }: {
   const peak = Math.max(...series.map(item => item.total));
   const step = niceStep(peak / 3);
   const top = step * 3;
-  const every = Math.ceil(series.length / 7);
+  const [every, setEvery] = useState(() => Math.ceil(series.length / 7));
   const focusIndex = Math.max(0, series.findIndex(item => item.day === day));
   const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = strip.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const width = row.firstElementChild?.getBoundingClientRect().width;
+      if (!width) return;
+      const visibleDays = Math.round(row.clientWidth / width);
+      setEvery(Math.max(1, Math.ceil(visibleDays / 7)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [series.length]);
   useLayoutEffect(() => {
     const row = strip.current;
     if (row && row.scrollWidth > row.clientWidth) {
@@ -409,7 +424,7 @@ function DailyChart({ summary, measure, colors, day, select }: {
             onClick={() => select(day === item.day ? "" : item.day)}>
             {Object.entries(item.values).map(([name,value]) => value > 0 &&
               <span key={name} style={{ background: colors.get(name), height: Math.max(1, value * 100 / top) + "%" }} />)}
-            {index % every === 0 && <small>{dayLabel(item.day, series.length <= 7)}</small>}
+            {(series.length - 1 - index) % every === 0 && <small>{dayLabel(item.day, series.length <= 7)}</small>}
           </button>
         ))}
       </div>
@@ -636,11 +651,6 @@ function rangeLabel(summary: AnalyticsSummary): string {
   const last = summary.days.at(-1)?.day;
   if (!first || !last) return "";
   return first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last)}`;
-}
-
-function dayLabel(day: string, weekday = false): string {
-  const date = new Date(day + "T12:00:00Z");
-  return weekday ? WEEKDAYS[(date.getUTCDay()+6)%7]! : date.toLocaleDateString("en-US", {month:"short",day:"numeric",timeZone:"UTC"});
 }
 
 export function usd(value: number, axis = false): string {
