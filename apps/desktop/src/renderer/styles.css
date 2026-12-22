@@ -589,7 +589,6 @@ button {
     z-index: 5;
     background: var(--surface-canvas);
     border-left: 1px solid var(--border);
-    box-shadow: var(--shadow-panel);
   }
   .pane-columns:not(.comparing):has(:is([data-pane="right"], [data-pane="fourth"], [data-count="3"] > [data-pane="third"]).selected) > :is(.context-column, .page-column) {
     inset: 0 auto 0 0;
@@ -620,7 +619,6 @@ button {
   z-index: 7;
   background: var(--surface-canvas);
   border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-panel);
 }
 
 /* The rail from the v4 canvas: window buttons, Deck / History, projects, Settings. */
