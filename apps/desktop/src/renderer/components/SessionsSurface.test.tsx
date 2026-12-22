@@ -40,6 +40,13 @@ function managedSession(index: number, overrides: Partial<SessionTile> = {}): Se
   };
 }
 
+function startingCodexSession() {
+  return managedSession(0, {
+    initialBuffer: "Codex starting",
+    resumeTarget: { agentKind: "codex", sessionId: "content-0", source: "codex-session-index" },
+  });
+}
+
 function externalSession(index: number, overrides: Partial<ExternalSessionSummary> = {}): ExternalSessionSummary {
   return {
     sessionKey: `external-codex:summary-${index}`,
@@ -121,14 +128,19 @@ function renderSurface(
   const props = { now: Date.now(), ...baseProps, ...overrides };
   let currentState = initialState;
 
-  function Harness() {
+  function Harness(changes: Partial<typeof props>) {
     const [state, setState] = useState(initialState);
     currentState = state;
-    return <SessionsSurface {...props} state={state} onStateChange={setState} />;
+    return <SessionsSurface {...props} {...changes} state={state} onStateChange={setState} />;
   }
 
   const view = render(<Harness />);
-  return { ...view, getState: () => currentState };
+  return {
+    ...view,
+    getState: () => currentState,
+    showExternalSessions: (externalSessions: ExternalSessionSummary[]) =>
+      view.rerender(<Harness externalSessions={externalSessions} loadingExternalSessions={false} />),
+  };
 }
 
 beforeEach(() => {
@@ -566,6 +578,40 @@ describe("SessionsSurface", () => {
     });
   });
 
+  it("replaces scrollback when a conversation is linked after selection and keeps Raw on refresh", async () => {
+    const user = userEvent.setup();
+    const sessionsApi = createSessionsApi();
+    vi.mocked(sessionsApi.readTranscriptPage)
+      .mockResolvedValueOnce(transcriptPage("external-codex:content-0", [
+        { id: "reply", kind: "message", role: "assistant", text: "Build complete" },
+      ]))
+      .mockResolvedValueOnce(transcriptPage("external-codex:content-0", [
+        { id: "raw", kind: "message", role: "system", text: "Build context" },
+      ]));
+    const view = renderSurface({
+      sessionsApi,
+      loadingExternalSessions: true,
+      sessions: [startingCodexSession()],
+    });
+
+    await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
+    expect(await screen.findByText("Codex starting")).toBeVisible();
+    view.showExternalSessions([externalSession(0)]);
+    expect(await screen.findByText("Build complete")).toBeVisible();
+    expect(screen.queryByText("Codex starting")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Run details" }));
+    await user.click(screen.getByRole("button", { name: "Raw transcript" }));
+    expect(await screen.findByText("Build context")).toBeVisible();
+    fireEvent.scroll(screen.getByRole("region", { name: "Transcript" }), { target: { scrollTop: 140 } });
+
+    view.showExternalSessions([externalSession(0, { title: "Updated title" })]);
+    expect(screen.getByRole("article", { name: "Updated title" })).toHaveTextContent("Build context");
+    expect(screen.getByRole("region", { name: "Transcript" })).toHaveProperty("scrollTop", 140);
+    expect(view.getState().readerMode).toBe("raw");
+    expect(sessionsApi.readTranscriptPage).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps loaded raw transcript blocks visible when a later page fails and can restart reading", async () => {
     const user = userEvent.setup();
     const sessionsApi = createSessionsApi();
@@ -613,9 +659,10 @@ describe("SessionsSurface", () => {
       shell: "/bin/zsh",
       buffer: "You\nrelease output\n",
     }]);
-    renderSurface({ sessions: [session], terminalApi });
+    const view = renderSurface({ sessions: [session], terminalApi });
 
     await user.click(screen.getByRole("option", { name: /Manual deploy/ }));
+    view.showExternalSessions([externalSession(0)]);
     const article = await screen.findByRole("article", { name: /Manual deploy/ });
     expect(article).toHaveTextContent("release output");
     expect(article).not.toHaveTextContent(/^You$/m);
@@ -845,9 +892,14 @@ describe("SessionsSurface", () => {
     vi.mocked(sessionsApi.readTranscriptPage)
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
-    renderSurface({ externalSessions: [externalSession(0), externalSession(1)], sessionsApi });
+    const view = renderSurface({
+      sessionsApi,
+      loadingExternalSessions: true,
+      sessions: [startingCodexSession()],
+    });
 
-    await user.click(screen.getByRole("option", { name: /External session 0/ }));
+    await user.click(screen.getByRole("option", { name: /Atlas navigator/ }));
+    view.showExternalSessions([externalSession(0), externalSession(1)]);
     await user.click(screen.getByRole("option", { name: /External session 1/ }));
     await act(async () => {
       second.resolve(transcriptPage("external-codex:content-1", [
@@ -862,6 +914,7 @@ describe("SessionsSurface", () => {
       ]));
     });
     expect(screen.queryByText("Stale selection")).not.toBeInTheDocument();
+    expect(screen.getByText("Newest selection")).toBeVisible();
   });
 
   it("moves along the source tabs with the arrow keys and selects one with Enter", async () => {

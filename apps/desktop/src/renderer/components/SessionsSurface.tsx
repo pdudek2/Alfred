@@ -84,8 +84,7 @@ export function SessionsSurface({
     state.pageIndex,
   ].join("\u0000");
   const previousReconciliationKeyRef = useRef(reconciliationKey);
-  // A selection without pages was made from outside (the deck's Asleep line) and loads on mount.
-  const presetSelectionRef = useRef(state.readerPages.length === 0 ? state.selectedSessionKey : null);
+  const requestedSourceRef = useRef<string | null>(null);
   const [readerStatus, setReaderStatus] = useState<SessionsReaderStatus>(
     state.readerPages.length > 0 ? "ready" : state.selectedSessionKey ? "loading" : "idle",
   );
@@ -135,15 +134,7 @@ export function SessionsSurface({
   const [activeSessionKey, setActiveSessionKey] = useState<string | null>(
     state.selectedSessionKey ?? projection.items[0]?.sessionKey ?? null,
   );
-  const projectedSelected = projection.items.find((item) => item.sessionKey === state.selectedSessionKey) ?? null;
-  const [selectedSummary, setSelectedSummary] = useState<SessionSummary | null>(projectedSelected);
-  const selectionInProjection = Boolean(
-    state.selectedSessionKey
-    && projection.items.some((item) => item.sessionKey === state.selectedSessionKey),
-  );
-  const selected = selectionInProjection
-    ? projectedSelected ?? (selectedSummary?.sessionKey === state.selectedSessionKey ? selectedSummary : null)
-    : null;
+  const selected = projection.items.find((item) => item.sessionKey === state.selectedSessionKey) ?? null;
   const selectedManagedTarget = selected
     ? projection.managedTargets.get(selected.sessionKey)
       ?? managedTargetForSummary(selected, sessions)
@@ -262,14 +253,6 @@ export function SessionsSurface({
   }, [activeSessionKey, projection.items]);
 
   useEffect(() => {
-    if (projectedSelected) {
-      setSelectedSummary(projectedSelected);
-    } else {
-      setSelectedSummary(null);
-    }
-  }, [projectedSelected, state.selectedSessionKey]);
-
-  useEffect(() => {
     if (navigatorRef.current && navigatorRef.current.scrollTop !== state.navigatorScrollTop) {
       navigatorRef.current.scrollTop = state.navigatorScrollTop;
     }
@@ -291,6 +274,7 @@ export function SessionsSurface({
 
   useEffect(() => () => {
     requestSequenceRef.current += 1;
+    requestedSourceRef.current = null;
   }, []);
 
   const selectSession = useCallback(async (
@@ -299,7 +283,8 @@ export function SessionsSurface({
   ) => {
     const requestSequence = requestSequenceRef.current + 1;
     requestSequenceRef.current = requestSequence;
-    setSelectedSummary(summary);
+    const sourceKey = summary.contentSessionKey ?? summary.sessionKey;
+    requestedSourceRef.current = sourceKey;
     onStateChange((current) => ({
       ...current,
       selectedSessionKey: summary.sessionKey,
@@ -317,7 +302,7 @@ export function SessionsSurface({
           return;
         }
         const page = await sessionsApi.readTranscriptPage({
-          sessionKey: summary.contentSessionKey ?? summary.sessionKey,
+          sessionKey: sourceKey,
           ...(readerMode === "raw" ? { mode: "raw" as const } : {}),
         });
         if (requestSequenceRef.current !== requestSequence) return;
@@ -377,7 +362,7 @@ export function SessionsSurface({
       return;
     }
     requestSequenceRef.current += 1;
-    setSelectedSummary(null);
+    requestedSourceRef.current = null;
     setReaderStatus("idle");
     setReaderPageError(null);
     onStateChange((current) => {
@@ -394,11 +379,12 @@ export function SessionsSurface({
   }, [onStateChange, projection.items, reconciliationKey, selectSession, state.pageIndex, state.selectedSessionKey]);
 
   useEffect(() => {
-    const presetKey = presetSelectionRef.current;
-    presetSelectionRef.current = null;
-    const preset = presetKey ? projection.items.find((item) => item.sessionKey === presetKey) : undefined;
-    if (preset) void selectSession(preset);
-  }, [projection.items, selectSession]);
+    if (!selected) return;
+    const source = requestedSourceRef.current ?? state.readerPages[0]?.sessionKey;
+    if (!source || (selected.contentSessionKey && selected.contentSessionKey !== source)) {
+      void selectSession(selected, state.readerMode);
+    }
+  }, [selected, selectSession, state.readerMode, state.readerPages]);
 
   const branch = selectedManagedSession?.workTree?.branch ?? selected?.branch
     ?? (selected?.source === "managed" && selected.contentSessionKey
