@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { getDesktopWorkspaceApi } from "../desktop-api";
+import { dragContext } from "../context-drag";
+import { droppedPathsText } from "../dropped-paths";
 import { lineChanges } from "../line-changes";
 import { fileName, type PanelFile } from "../page-panel-state";
 import type { CodeEditor } from "./code-editor";
@@ -133,18 +135,20 @@ export function CodeView({ file, folder, since, change, onPastePath, onPasteText
             </span>
           )}
           {selection && !error ? (
-            <button type="button" className="code-view-action" title="Paste the selected text into the terminal" onClick={() => onPasteText(selection)}>
+            <button type="button" className="code-view-action" title="Paste into the terminal, or drag to another one"
+              draggable onDragStart={event => dragContext(event, selection)} onClick={() => onPasteText(selection)}>
               Paste selection
             </button>
           ) : (
-            <button type="button" className="code-view-action" title="Paste the file's path into the terminal" onClick={() => onPastePath(file.path)}>
+            <button type="button" className="code-view-action" title="Paste the file's path into the terminal, or drag it to another one"
+              draggable onDragStart={event => dragContext(event, droppedPathsText([absolute]), { quote: false })} onClick={() => onPastePath(file.path)}>
               Paste path
             </button>
           )}
         </span>
       </div>
       {error && <p className="page-panel-missing" role="status"><strong>{fileName(file.path)}</strong> {error}</p>}
-      <div ref={hostRef} className="code-view-editor" data-testid="code-view" hidden={Boolean(error)} />
+      <div ref={hostRef} onDragStart={event => dragContext(event, selection)} className="code-view-editor" data-testid="code-view" hidden={Boolean(error)} />
     </div>
   );
 }

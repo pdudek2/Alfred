@@ -16,6 +16,7 @@ const terminalChannels = {
   prepareLaunch: "alfred:terminal:prepare-launch",
   create: "alfred:terminal:create",
   pasteContext: "alfred:terminal:paste-context",
+  undoPaste: "alfred:terminal:undo-paste",
   write: "alfred:terminal:write",
   resize: "alfred:terminal:resize",
   kill: "alfred:terminal:kill",
@@ -138,6 +139,7 @@ const terminal: TerminalApi = {
     ipcRenderer.invoke(terminalChannels.prepareLaunch, request) as ReturnType<TerminalApi["prepareLaunch"]>,
   create: (request) => ipcRenderer.invoke(terminalChannels.create, request) as ReturnType<TerminalApi["create"]>,
   pasteContext: (request) => ipcRenderer.invoke(terminalChannels.pasteContext, request) as ReturnType<TerminalApi["pasteContext"]>,
+  undoPaste: (request) => ipcRenderer.send(terminalChannels.undoPaste, request),
   write: (request) => {
     ipcRenderer.send(terminalChannels.write, request);
   },

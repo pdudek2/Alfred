@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { activitySentence, pendingApproval, sessionExitSentence, waitingSentence } from "../../shared/activity-presentation";
 import { pendingRuntimeBlocker } from "../../shared/session-activity";
 import { getDesktopPathForFile, getDesktopTerminalApi, getDesktopWorkspaceApi } from "../desktop-api";
+import { dragTerminalSelection } from "../context-drag";
 import { droppedPathsText } from "../dropped-paths";
 import { codexSentMessagesAt, imagePathFromLink, imagePathsInLine, imagePlaceholdersInLine } from "../terminal-image-links";
 import {
@@ -1146,6 +1147,11 @@ function ManualTerminalTile({
     });
     // xterm.js sends Shift+Enter as a plain Enter; Claude Code and Codex take Alt+Enter (ESC CR) as a new line.
     terminal.attachCustomKeyEventHandler((event) => {
+      if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && event.key === "z") {
+        event.preventDefault();
+        if (event.type === "keydown" && sessionIdRef.current) terminalApi?.undoPaste({ id: sessionIdRef.current });
+        return false;
+      }
       const { agentKind: kind, detectedAgentKind } = runtimeMetadataRef.current;
       const agent = isCodingAgentKind(detectedAgentKind ?? kind);
       if (event.key !== "Enter" || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !agent) return true;
@@ -1168,6 +1174,7 @@ function ManualTerminalTile({
       return false;
     });
     terminalRef.current = terminal;
+    const stopSelectionDrag = dragTerminalSelection(container, terminal, sessionKey);
 
     const fitAndResize = () => {
       if (!terminalHostHasStableGeometry(container)) return false;
@@ -1224,6 +1231,7 @@ function ManualTerminalTile({
 
     return () => {
       disposed = true;
+      stopSelectionDrag();
       resizeObserver.disconnect();
       fitAndResizeRef.current = null;
       scheduleRepaintRef.current = null;

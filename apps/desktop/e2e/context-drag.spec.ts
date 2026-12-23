@@ -1,0 +1,78 @@
+import { writeFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
+import { expect, test } from "./support/electron-app";
+import { setWindowSize } from "./support/app-state";
+import { addManualTerminal, treeRow } from "./support/work-layout";
+
+const wordCenter = (tile: Locator, word: string) => tile.locator(".xterm-rows > div").filter({ hasText: word }).last().evaluate((row, text) => {
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const start = node.textContent!.indexOf(text);
+    if (start < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + text.length);
+    const box = range.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+  throw new Error(`No "${text}" in the row`);
+}, word);
+
+test("carries selected text, a path and a table row to another terminal and takes the paste back", async ({ harness }, info) => {
+  const { app, page, paths } = harness;
+  await setWindowSize(app, page, 1520, 960);
+  await writeFile(paths.workspaceB + "/weekly.csv", "week,exercise\n48,Bench press\n49,Front squat\n");
+  const alpha = page.locator('article[data-session-id="manual-1"]');
+  const beta = page.locator('article[data-session-id="manual-2"]');
+  const input = (tile: Locator) => tile.locator(".xterm-helper-textarea");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+  await expect(alpha).toHaveClass(/\bready\b/);
+  await alpha.locator(".xterm-screen").click();
+  await page.keyboard.type("echo car''rots");
+  await page.keyboard.press("Enter");
+  await expect(alpha).toContainText("carrots");
+  await button("Fixture Beta project").click();
+  await addManualTerminal(page);
+  await expect(beta).toHaveClass(/\bready\b/);
+  await button("Split terminal").click();
+  await page.getByRole("option", { name: /Fixture Alpha/ }).click();
+  await expect(input(alpha)).toBeFocused();
+
+  const word = await wordCenter(alpha, "carrots");
+  await page.mouse.dblclick(word.x, word.y);
+  await page.mouse.move(word.x, word.y);
+  await page.mouse.down();
+  const target = (await beta.boundingBox())!;
+  await page.mouse.move(target.x + 60, target.y + 120, { steps: 6 });
+  await expect(beta).toHaveAttribute("data-receive", /^Paste into /);
+  await page.screenshot({ path: info.outputPath("carrying.png") });
+  await page.mouse.up();
+  await expect(beta).toContainText(/\[Fixture Alpha[^\]]*\] carrots/);
+  await expect(beta).not.toHaveAttribute("data-receive");
+  await expect(input(beta)).toBeFocused();
+  await expect(alpha.locator(".xterm-selection > div")).toHaveCount(0);
+
+  await page.keyboard.press("Meta+z");
+  await expect(beta).not.toContainText("carrots");
+  await page.keyboard.type("echo mine");
+  await page.keyboard.press("Meta+z");
+  await page.keyboard.press("Enter");
+  await expect(beta.locator(".xterm-rows > div").filter({ hasText: /^mine/ })).toHaveCount(1);
+
+  await page.keyboard.press("ControlOrMeta+p");
+  await page.getByRole("combobox", { name: "Filter files" }).fill("weekly.csv");
+  await page.getByRole("option", { name: /weekly.csv/ }).click();
+  await page.getByText("Bench press", { exact: true }).click();
+  await button("Paste path").dragTo(treeRow(page, "manual-2"));
+  await expect(beta).toContainText("workspace-b/weekly.csv");
+  await page.keyboard.press("Control+u");
+  await button("Paste row 1").dragTo(alpha.locator(".xterm-screen"));
+  await expect(input(alpha)).toBeFocused();
+  await expect(alpha).toContainText("[Fixture Beta");
+  await expect(alpha).toContainText("exercise:Bench press");
+  await page.screenshot({ path: info.outputPath("carried.png") });
+  await page.keyboard.press("Control+u");
+  harness.assertNoRuntimeErrors();
+  await harness.closeActiveTerminals();
+});

@@ -405,6 +405,7 @@ function installDesktopBridge(
     });
   const terminal: TerminalApi = {
     pasteContext: vi.fn().mockResolvedValue("pasted"),
+    undoPaste: vi.fn(),
     create: createTerminal,
     forget: forgetTerminal,
     kill: killTerminal,

@@ -14,6 +14,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
 import { closeTab, filePathOf, hidePanel, movePanelTab, openTab, pagePanelView, panelKey, showPanel, tabKey, updatePanelPaths, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
+import { useContextDrop } from "./context-drag";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -952,7 +953,7 @@ export function App() {
     else setDrawerFocusRequestKey((key) => key + 1);
   }, [activeInspectedSession, activeWorkspace.id, comparing, coverWithTools]);
 
-  const pasteContext = async (target: SessionTile, text: string) => {
+  const pasteContext = async (target: SessionTile, text: string, carried = false) => {
     const input = document.activeElement;
     const api = getDesktopTerminalApi();
     setShellActionError(null);
@@ -969,7 +970,8 @@ export function App() {
       setShellActionError({ message: `${target.title} · ${reason}`, text });
       return;
     }
-    if (input === document.activeElement) returnToTerminal();
+    if (carried && target.id !== activeFocusSessionId) showPasteTarget(target);
+    else if (carried || input === document.activeElement) returnToTerminal();
   };
 
   const handleToggleDrawer = useCallback(() => {
@@ -1291,6 +1293,28 @@ export function App() {
       }
     } else showSession(session);
   };
+
+  // Text carried to another terminal lands there; the view follows without changing the layout.
+  function showPasteTarget(target: SessionTile) {
+    if (activeDrawerOpen && target.id === activeDrawerShell?.id) setDrawerFocusRequestKey(key => key + 1);
+    else handleFocusSession(target.id, "visit");
+  }
+
+  useContextDrop(
+    id => {
+      const session = terminalSessions.find(item => item.id === id);
+      return session ? { title: session.title, running: isSplitCandidate(session) } : null;
+    },
+    (id, { text, quote, from = activeFocusSessionId }) => {
+      const target = terminalSessions.find(session => session.id === id);
+      const source = terminalSessions.find(session => session.id === from);
+      if (!target) return;
+      const elsewhere = quote && source && sessionFolder(source) !== sessionFolder(target);
+      const workspace = elsewhere && workspaces.find(item => item.id === source.workspaceId);
+      const branch = source?.workTree?.branch ?? (workspace ? workspace.gitBranch : undefined);
+      void pasteContext(target, workspace ? `[${[workspace.label, branch].filter(Boolean).join(" / ")}] ${text}` : text, true);
+    },
+  );
 
   const handleSessionMenu = async (session: SessionTile) => {
     const live = isSplitCandidate(session);
