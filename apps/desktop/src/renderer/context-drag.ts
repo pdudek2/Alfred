@@ -22,7 +22,8 @@ export function dragContext(event: DragEvent | ReactDragEvent, text: string, { q
 
 /**
  * Lets a selection be picked up and carried like any selected text. xterm draws its own selection, so the browser has
- * nothing to drag: a press inside it makes the terminal draggable until the button goes up.
+ * nothing to drag: a press inside it makes the terminal draggable until the button goes up. In a program that tracks the
+ * mouse, such as Claude Code or Codex, Option makes the selection.
  */
 export function dragTerminalSelection(host: HTMLElement, terminal: Terminal, sessionId: string): () => void {
   let pressed = false;
@@ -30,13 +31,24 @@ export function dragTerminalSelection(host: HTMLElement, terminal: Terminal, ses
     pressed = false;
     host.draggable = false;
   };
+  const tracksMouse = () => terminal.modes.mouseTrackingMode !== "none";
   const down = (event: MouseEvent) => {
+    if (event.altKey) {
+      // At a shell's prompt Option keeps its own uses: a click moves the cursor and a drag selects a column.
+      const forced = tracksMouse();
+      terminal.options.macOptionClickForcesSelection = forced;
+      terminal.options.altClickMovesCursor = !forced;
+    }
     // A second or third click selects a word or a line.
     if (event.button !== 0 || event.detail > 1 || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
     if (!terminal.getSelection().trim() || !overSelection(host, terminal, event)) return;
     event.stopPropagation();
     pressed = true;
     host.draggable = true;
+  };
+  // xterm takes a reported move for typing, which clears the selection.
+  const hover = (event: MouseEvent) => {
+    if (!event.buttons && terminal.hasSelection() && tracksMouse()) event.stopPropagation();
   };
   const up = () => {
     if (!pressed) return;
@@ -59,11 +71,13 @@ export function dragTerminalSelection(host: HTMLElement, terminal: Terminal, ses
     requestAnimationFrame(() => label.remove());
   };
   host.addEventListener("mousedown", down, true);
+  host.addEventListener("mousemove", hover, true);
   host.addEventListener("dragstart", start);
   window.addEventListener("mouseup", up);
   window.addEventListener("dragend", end);
   return () => {
     host.removeEventListener("mousedown", down, true);
+    host.removeEventListener("mousemove", hover, true);
     host.removeEventListener("dragstart", start);
     window.removeEventListener("mouseup", up);
     window.removeEventListener("dragend", end);

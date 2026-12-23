@@ -34,7 +34,7 @@ export function GuideDialog({ onClose }: { onClose: () => void }) {
       <div className="guide-body" tabIndex={0} role="region" aria-label="Guide">
         <h3>Put context in a terminal</h3>
         <p><b>Paste path</b>, <b>Paste selection</b>, <b>Paste row</b> and <b>Point</b> put a reference at your cursor. Alfred never presses Enter for you.</p>
-        <p>Drag selected text, a path or a table row onto any session to paste it there. Press ⌘Z before you type to take it back.</p>
+        <p>Drag selected text, a path or a table row onto any session to paste it there. In Claude Code or Codex, hold ⌥ to select. Press ⌘Z before you type to take it back.</p>
         <h3>Work across projects</h3>
         <p>⇧ click a session, or drag it to the edge of a terminal, to open it beside your work. Pin a pane to keep it in place. Drag pane titles to swap them.</p>
         <p><b>Needs you</b> opens a waiting session for a moment. <b>Back to workspace</b> returns to the same layout.</p>
