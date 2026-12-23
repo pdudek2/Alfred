@@ -1,17 +1,18 @@
 /**
  * Files matching what was typed in the files filter, best first: a name that starts with it, then a name holding it,
- * then a path holding it, then a path holding its letters in order (tighter first). Shorter paths win ties.
+ * then a path holding it, then a path holding its letters in order. Within a tier prefer project files, then tighter matches.
  */
-export function filterFiles(files: readonly string[], query: string, limit = 200): string[] {
+export function filterFiles(files: readonly string[], query: string, limit = 200, priorityCount = files.length): string[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
-  const scored: Array<[number, string]> = [];
-  for (const file of files) {
+  const scored: Array<{ score: number; file: string; group: number }> = [];
+  for (const [index, file] of files.entries()) {
     const score = matchScore(file.toLowerCase(), needle);
-    if (score !== null) scored.push([score, file]);
+    if (score !== null) scored.push({ score, file, group: index < priorityCount ? 0 : 1 });
   }
-  scored.sort((a, b) => a[0] - b[0] || a[1].length - b[1].length || a[1].localeCompare(b[1]));
-  return scored.slice(0, limit).map(([, file]) => file);
+  scored.sort((a, b) => Math.floor(a.score) - Math.floor(b.score) || a.group - b.group
+    || a.score - b.score || a.file.length - b.file.length || a.file.localeCompare(b.file));
+  return scored.slice(0, limit).map(item => item.file);
 }
 
 function matchScore(file: string, needle: string): number | null {

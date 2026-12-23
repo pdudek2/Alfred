@@ -81,8 +81,8 @@ export type WorkspaceFileMenuChoice = FileOperation["action"] | "beside" | "clos
 
 export type WorkspaceListingRequest = WorkspaceImageRequest & { showTechnical?: boolean };
 
-/** Every listed file relative to the folder, sorted. */
-export type WorkspaceFileListResult = { ok: true; files: string[]; truncated: boolean } | { ok: false; error: string };
+/** Sorted within each group. When both groups are present, Git entries occupy the first priorityCount positions. */
+export type WorkspaceFileListResult = { ok: true; files: string[]; truncated: boolean; priorityCount?: number } | { ok: false; error: string };
 
 export type WorkspaceFileBaseRequest = { path: string; cwd?: string; since: number };
 export type WorkspaceFileBaseResult = { ok: true; text: string | null } | { ok: false; error: string };

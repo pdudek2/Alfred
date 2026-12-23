@@ -6,6 +6,10 @@ describe("filterFiles", () => {
 
   it("ranks a name that starts with the text, then a name or path holding it, then its letters in order", () => {
     expect(filterFiles(files, "app")).toEqual(["src/app.tsx", "docs/apps.md", "src/components/AppShell.tsx", "src/renderer/map-app.ts", "src/a/b/p/p.ts"]);
+    expect(filterFiles(["src/deep/weekly.ts", "output/w.ts", "weekly.ts", "x/w.ts"], "w", 3, 1))
+      .toEqual(["src/deep/weekly.ts", "x/w.ts", "weekly.ts"]);
+    expect(filterFiles(["src/old-weekly.ts", "output/weekly.ts"], "weekly", 2, 1))
+      .toEqual(["output/weekly.ts", "src/old-weekly.ts"]);
     expect(filterFiles(files, "components/")).toEqual(["src/components/AppShell.tsx"]);
     expect(filterFiles(files, "sapp")).toEqual(["docs/apps.md", "src/app.tsx", "src/a/b/p/p.ts", "src/components/AppShell.tsx", "src/renderer/map-app.ts"]);
   });

@@ -28,7 +28,7 @@ export type FilesFilterProps = {
 export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, beside, onPastePath, activePath, collapseRequest, showTechnical, onToggleTechnical, onPathChange, onRefresh }: FilesFilterProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
-  const [list, setList] = useState<{ showTechnical: boolean; folder: string; key: string; files: string[]; truncated: boolean } | null>(null);
+  const [list, setList] = useState<{ showTechnical: boolean; folder: string; key: string; files: string[]; priorityCount: number | undefined; truncated: boolean } | null>(null);
   const listId = useId();
   const [edit, setEdit] = useState<Extract<FileOperation, { name: string }> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,7 +96,10 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
     if (!typed || current) return;
     let live = true;
     void getDesktopWorkspaceApi()?.listFiles({ path: folder, showTechnical }).catch(() => null).then((result) => {
-      if (live) setList({ folder, showTechnical, key: refreshKey, files: result?.ok ? result.files : [], truncated: result?.ok ? result.truncated : false });
+      if (live) setList({
+        folder, showTechnical, key: refreshKey, files: result?.ok ? result.files : [],
+        priorityCount: result?.ok ? result.priorityCount : undefined, truncated: result?.ok ? result.truncated : false,
+      });
     });
     return () => {
       live = false;
@@ -105,7 +108,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
 
   const absolute = (file: string) => folder.replace(/\/+$/, "") + "/" + file;
   const matches = typed && available
-    ? filterFiles(list.files, query).filter(file => !beside?.picking || absolute(file) !== activePath)
+    ? filterFiles(list.files, query, 200, list.priorityCount).filter(file => !beside?.picking || absolute(file) !== activePath)
     : [];
   const shown = Math.min(picked, Math.max(0, matches.length - 1));
   const open = (file: string | undefined, pair: boolean) => {
@@ -197,7 +200,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
             </button>
           )}
           <button type="button" className="files-technical" role="switch" aria-checked={showTechnical}
-            title="Show node_modules, .turbo, .pnpm-store and .git" onClick={onToggleTechnical}>
+            title="Show node_modules, .turbo, .pnpm-store, .venv and .git" onClick={onToggleTechnical}>
             Technical folders<span aria-hidden="true" />
           </button>
         </div>
@@ -231,7 +234,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
               );
             })}
             {available && matches.length === 0 && <p className="tools-empty" role="status">No file matches</p>}
-            {available && list.truncated && <p className="tools-empty">Searched the first 20,000 files</p>}
+            {available && list.truncated && <p className="tools-empty">Searched {list.files.length.toLocaleString("en-US")} files · More files available</p>}
           </div>
         )}
       </div>
