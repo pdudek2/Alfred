@@ -26,9 +26,9 @@ export function ControlCue({ cue, onClose }: { cue: Cue; onClose: () => void }) 
       return;
     }
     target.scrollIntoView({ block: "nearest", inline: "nearest" });
-    target.focus({ preventScroll: true });
+    // Marked first, so a session row does not open its own card under the cue.
     target.setAttribute("data-located", "");
-    target.setAttribute("aria-describedby", "control-cue");
+    target.focus({ preventScroll: true });
     const at = target.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = box;
     const side = target.closest(".project-navigator") ? "right" : at.top + at.height / 2 > window.innerHeight / 2 ? "above" : "below";
@@ -56,7 +56,6 @@ export function ControlCue({ cue, onClose }: { cue: Cue; onClose: () => void }) 
     target.addEventListener("click", gone);
     return () => {
       target.removeAttribute("data-located");
-      target.removeAttribute("aria-describedby");
       document.removeEventListener("pointerdown", away, true);
       document.removeEventListener("focusin", away, true);
       window.removeEventListener("keydown", key, true);

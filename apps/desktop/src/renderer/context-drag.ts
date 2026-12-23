@@ -31,7 +31,8 @@ export function dragTerminalSelection(host: HTMLElement, terminal: Terminal, ses
     host.draggable = false;
   };
   const down = (event: MouseEvent) => {
-    if (event.button !== 0 || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
+    // A second or third click selects a word or a line.
+    if (event.button !== 0 || event.detail > 1 || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
     if (!terminal.getSelection().trim() || !overSelection(host, terminal, event)) return;
     event.stopPropagation();
     pressed = true;
@@ -80,6 +81,11 @@ function overSelection(host: HTMLElement, terminal: Terminal, event: MouseEvent)
     && (y !== start.y || x >= start.x) && (y !== end.y || x < end.x);
 }
 
+/** A text field takes the text by itself, as from any app. */
+function overField(event: DragEvent): boolean {
+  return event.target instanceof Element && event.target.closest("input, textarea") !== null;
+}
+
 /** Any terminal, sidebar row or shell tab whose session runs takes carried text. */
 export function useContextDrop(
   find: (sessionId: string) => { title: string; running: boolean } | null,
@@ -103,6 +109,7 @@ export function useContextDrop(
     const move = (event: DragEvent) => {
       if (!carried(event)) return;
       const found = under(event);
+      if (!found && overField(event)) return mark(null);
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer!.dropEffect = found?.running ? "copy" : "none";
@@ -118,6 +125,7 @@ export function useContextDrop(
       const found = under(event);
       const context = carrying;
       end();
+      if (!found && overField(event)) return;
       event.preventDefault();
       event.stopPropagation();
       if (context && found?.running) latest.current.drop(found.target.dataset.sessionId!, context);

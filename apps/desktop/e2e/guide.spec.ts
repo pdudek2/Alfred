@@ -26,6 +26,14 @@ test("shows where a command lives and opens the guide", async ({ harness }, info
   await expect(cue).toBeHidden();
   await expect(input).toBeFocused();
 
+  await find("zsh");
+  await page.keyboard.press("Alt+Enter");
+  await expect(cue).toContainText("⌥ click visits it");
+  await expect(page.locator(".session-peek")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("session.png") });
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+
   await rail.getByRole("button", { name: "Hide sidebar" }).click();
   await find("settings");
   await page.getByRole("button", { name: /^Show me/ }).click();

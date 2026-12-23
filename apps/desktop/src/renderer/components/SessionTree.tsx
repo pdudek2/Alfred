@@ -280,7 +280,7 @@ function TreeItem({
           // A row reached from the keyboard shows its card at once; one clicked already shows on hover.
           onPointerDown={() => { pressed.current = true; }}
           onFocus={(event) => {
-            if (!pressed.current) peekControl.showPeek(session.id, event.currentTarget.parentElement!, "now");
+            if (!pressed.current && !event.currentTarget.hasAttribute("data-located")) peekControl.showPeek(session.id, event.currentTarget.parentElement!, "now");
             pressed.current = false;
           }}
           onBlur={() => peekControl.hidePeek("now")}

@@ -181,7 +181,8 @@ export function ProjectNavigator({
   const onDeck = activeSurface === "work";
   const paneProjects = new Set(sessions.filter(s => paneIds?.includes(s.id)).map(s => s.workspaceId));
   const activeIsSandbox = onDeck && sandboxes.some(workspace => workspace.id === activeWorkspaceId || paneProjects.has(workspace.id));
-  const [sandboxesOpen, setSandboxesOpen] = useState(activeIsSandbox);
+  const [sandboxesExpanded, setSandboxesOpen] = useState(activeIsSandbox);
+  const sandboxesOpen = sandboxesExpanded || sandboxes.some(workspace => workspace.id === renamingId);
   // Parents whose workers are hidden; kept while the window is open, across project switches.
   const [collapsedParentIds, setCollapsedParentIds] = useState<ReadonlySet<string>>(() => new Set());
 

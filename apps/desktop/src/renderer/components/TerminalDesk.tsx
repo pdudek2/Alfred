@@ -1174,6 +1174,8 @@ function ManualTerminalTile({
       return false;
     });
     terminalRef.current = terminal;
+    // xterm 6.0 redraws the last selection on a resize even after it was cleared.
+    terminal.onResize(() => { if (!terminal.hasSelection()) terminal.clearSelection(); });
     const stopSelectionDrag = dragTerminalSelection(container, terminal, sessionKey);
 
     const fitAndResize = () => {

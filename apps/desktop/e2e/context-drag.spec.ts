@@ -39,6 +39,14 @@ test("carries selected text, a path and a table row to another terminal and take
   await page.getByRole("option", { name: /Fixture Alpha/ }).click();
   await expect(input(alpha)).toBeFocused();
 
+  const selected = alpha.locator(".xterm-selection > div");
+  const line = await wordCenter(alpha, "carrots");
+  await page.mouse.dblclick(line.x, line.y);
+  const wordWidth = (await selected.first().boundingBox())!.width;
+  await page.mouse.click(line.x, line.y, { clickCount: 3 });
+  await expect.poll(async () => (await selected.first().boundingBox())?.width ?? 0).toBeGreaterThan(wordWidth * 2);
+  await page.mouse.click(line.x + 200, line.y + 200);
+
   const word = await wordCenter(alpha, "carrots");
   await page.mouse.dblclick(word.x, word.y);
   await page.mouse.move(word.x, word.y);
@@ -51,7 +59,7 @@ test("carries selected text, a path and a table row to another terminal and take
   await expect(beta).toContainText(/\[Fixture Alpha[^\]]*\] carrots/);
   await expect(beta).not.toHaveAttribute("data-receive");
   await expect(input(beta)).toBeFocused();
-  await expect(alpha.locator(".xterm-selection > div")).toHaveCount(0);
+  await expect(selected).toHaveCount(0);
 
   await page.keyboard.press("Meta+z");
   await expect(beta).not.toContainText("carrots");
@@ -71,8 +79,16 @@ test("carries selected text, a path and a table row to another terminal and take
   await expect(input(alpha)).toBeFocused();
   await expect(alpha).toContainText("[Fixture Beta");
   await expect(alpha).toContainText("exercise:Bench press");
+  // The panel that opened has narrowed the terminal.
+  await expect(selected).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("carried.png") });
   await page.keyboard.press("Control+u");
+  await beta.locator(".xterm-screen").click();
+  await button("New session").click();
+  await page.getByRole("radio", { name: /^Codex/ }).click();
+  const prompt = page.getByRole("form", { name: "New session", exact: true }).getByRole("textbox");
+  await button("Paste row 1").dragTo(prompt);
+  await expect(prompt).toHaveValue(/exercise:Bench press/);
   harness.assertNoRuntimeErrors();
   await harness.closeActiveTerminals();
 });

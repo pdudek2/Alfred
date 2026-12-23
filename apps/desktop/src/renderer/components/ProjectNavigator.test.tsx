@@ -291,6 +291,9 @@ describe("ProjectNavigator", () => {
     expect(railRow("Workspace 4")).toHaveAttribute("aria-current", "location");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-current", "location");
+
+    view.rerender(navigator({ activeWorkspaceId: "W4", workspaces: all, renamingId: "W4" }));
+    expect(screen.getByRole("textbox", { name: "Project name" })).toHaveFocus();
   });
 
   it("omits the Sandboxes row when every project has a folder", () => {
