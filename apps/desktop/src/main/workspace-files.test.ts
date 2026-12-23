@@ -51,6 +51,39 @@ describe("workspace files", () => {
     expect(await fs.readdir(path.join(root, "papers"))).toContain("final.txt");
   });
 
+  it.each(["file", "folder"])("changes only the case of a %s name and keeps its contents", async kind => {
+    const name = kind === "file" ? "readme.md" : "docs";
+    const original = path.join(root, name);
+    const renamed = path.join(root, name.toUpperCase());
+    const content = (entry: string) => kind === "file" ? entry : path.join(entry, "note.txt");
+    if (kind === "folder") await fs.mkdir(original);
+    await fs.writeFile(content(original), "keep");
+    expect(await run({ action: "rename", path: original, name: name.toUpperCase() })).toEqual({ ok: true, path: renamed });
+    expect(await fs.readdir(root)).toEqual([name.toUpperCase()]);
+    expect(await fs.readFile(content(renamed), "utf8")).toBe("keep");
+  });
+
+  it("keeps a replacement saved by another process during a file rename", async () => {
+    const source = path.join(root, "first.txt");
+    const saved = path.join(root, "saved.txt");
+    const target = path.join(root, "next.txt");
+    await fs.writeFile(source, "original");
+    await fs.writeFile(saved, "new version");
+    const link = fs.link;
+    const concurrentSave = vi.spyOn(fs, "link").mockImplementationOnce(async (from, to) => {
+      await link(from, to);
+      await fs.rename(saved, source);
+    });
+    try {
+      const result = await run({ action: "rename", path: source, name: "next.txt" });
+      expect(await fs.readFile(source, "utf8")).toBe("new version");
+      expect(await fs.readFile(target, "utf8")).toBe("original");
+      expect(result.ok).toBe(false);
+    } finally {
+      concurrentSave.mockRestore();
+    }
+  });
+
   it("protects projects, worktrees, Git metadata and both ends of a link", async () => {
     const worktree = path.join(root, "trees", "one");
     await fs.mkdir(worktree, { recursive: true });

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -41,26 +42,32 @@ async function workspaceEntry(raw: string, allowedRoots: string[], destructive: 
     && !roots.some(root => contains(root, raw) && path.resolve(raw) === file)) throw new Error(protectedPath);
   const stat = await fs.lstat(file);
   if (!stat.isFile() && !stat.isDirectory()) throw new Error(protectedPath);
-  return { file, directory: stat.isDirectory() };
+  return { file, stat };
 }
 
-// fs.rename replaces the destination. Only the kernel can exclude a concurrent creator.
-async function renameExclusive(from: string, to: string) {
-  if (process.platform !== "darwin" && process.platform !== "linux") throw new Error("Safe rename is unavailable on this system.");
-  const { default: koffi } = await import("koffi");
-  const libc = koffi.load(null);
-  const darwin = process.platform === "darwin";
-  const rename = libc.func(darwin ? "renameatx_np" : "renameat2", "int", ["int", "str", "int", "str", "uint"]);
-  const parent = await fs.open(path.dirname(from), fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-  try {
-    const flag = darwin ? 4 : 1; // RENAME_EXCL / RENAME_NOREPLACE
-    if (rename(parent.fd, path.basename(from), parent.fd, path.basename(to), flag) !== 0) {
-      if (koffi.errno() === koffi.os.errno.EEXIST) throw new Error(occupied);
-      throw new Error("Could not rename this item.");
-    }
-  } finally {
-    await parent.close();
+function sameEntry(a: Stats, b: Stats) {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+async function renameEntry(from: string, to: string, source: Stats) {
+  const target = await fs.lstat(to).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (target) {
+    // A case-insensitive alias resolves to the original spelling. A separate hard link does not.
+    if (from === to || from.toLowerCase() !== to.toLowerCase() || !sameEntry(source, target)
+      || await fs.realpath(to) !== from) throw new Error(occupied);
+    return fs.rename(from, to);
   }
+  if (source.isDirectory()) return fs.rename(from, to);
+
+  await fs.link(from, to);
+  const [linked, current] = await Promise.all([fs.lstat(to), fs.lstat(from)]);
+  if (!sameEntry(source, linked) || !sameEntry(source, current)) {
+    throw new Error("The file changed during rename. Check both names before trying again.");
+  }
+  await fs.unlink(from);
 }
 
 function failure(error: unknown): { ok: false; error: string } {
@@ -74,20 +81,20 @@ export async function manageWorkspaceFile(
 ): Promise<FileOperationResult> {
   try {
     const { action } = request;
-    const { file, directory } = await workspaceEntry(request.path, allowedRoots, action === "trash" || action === "rename");
+    const { file, stat } = await workspaceEntry(request.path, allowedRoots, action === "trash" || action === "rename");
     if (action === "trash") {
       await trash(file);
     } else if (action === "editor") {
       if (process.platform !== "darwin") throw new Error("Open in Editor requires macOS.");
-      const args = editorArgs(file, directory, await hasVisualStudioCode());
+      const args = editorArgs(file, stat.isDirectory(), await hasVisualStudioCode());
       if (!args) throw new Error("Opening a folder requires Visual Studio Code.");
       await open("/usr/bin/open", args);
     } else {
       if (!("name" in request) || !validName(request.name)) throw new Error("Enter a single file or folder name outside .git.");
       const rename = action === "rename";
-      if (!rename && !directory) throw new Error("Choose a folder.");
+      if (!rename && !stat.isDirectory()) throw new Error("Choose a folder.");
       const target = path.join(rename ? path.dirname(file) : file, request.name);
-      if (rename) await renameExclusive(file, target);
+      if (rename) await renameEntry(file, target, stat);
       else if (action === "new-folder") await fs.mkdir(target);
       else if (action === "new-file") await fs.writeFile(target, "", { flag: "wx" });
       else throw new Error("Unknown file operation.");
@@ -102,8 +109,8 @@ export async function manageWorkspaceFile(
 export async function importWorkspaceFiles(folder: string, sources: string[], allowedRoots: string[]) {
   const copies: Array<{ source: string; name: string; target: string; handle: fs.FileHandle }> = [];
   try {
-    const { file, directory } = await workspaceEntry(folder, allowedRoots, false);
-    if (!directory || !Array.isArray(sources) || !sources.length) throw new Error("Choose local files to import.");
+    const { file, stat } = await workspaceEntry(folder, allowedRoots, false);
+    if (!stat.isDirectory() || !Array.isArray(sources) || !sources.length) throw new Error("Choose local files to import.");
     // Reserve the entire selection before writing any data, including duplicate names in different folders.
     for (const source of sources) {
       if (typeof source !== "string" || !path.isAbsolute(source) || source.split("/").includes("..")
