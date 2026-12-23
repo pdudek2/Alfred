@@ -1,7 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { ChevronRight, X } from "lucide-react";
+import { dragContext } from "../context-drag";
 import { getDesktopWorkspaceApi } from "../desktop-api";
+import { droppedPathsText } from "../dropped-paths";
 import { fileName, filePathOf, type CsvViewState, type PanelFile } from "../page-panel-state";
 import { CodeView } from "./CodeView";
 import { csvRowText, parseCsv, type CsvTable } from "./csv-table";
@@ -88,10 +90,12 @@ export function CsvView({ file, folder, since, change, state, onStateChange, onP
       {!raw && table && (
         <footer className="csv-view-foot">
           <span className="csv-view-size">{sizeLabel(table)}</span>
-          <button type="button" title="Paste the file's path into the terminal" onClick={() => onPastePath(file.path)}>Paste path</button>
+          <button type="button" title="Paste the file's path into the terminal, or drag it to another one"
+            draggable onDragStart={event => dragContext(event, droppedPathsText([absolute]), { quote: false })} onClick={() => onPastePath(file.path)}>Paste path</button>
           {selected !== null && (
             <>
-              <button type="button" title="Paste the row into the terminal" onClick={() => onPasteText(csvRowText(relative, table, selected))}>
+              <button type="button" title="Paste the row into the terminal, or drag it to another one"
+                draggable onDragStart={event => dragContext(event, csvRowText(relative, table, selected))} onClick={() => onPasteText(csvRowText(relative, table, selected))}>
                 Paste row {selected + 1}
               </button>
               <button type="button" className="csv-view-clear" aria-label="Clear row selection" title="Clear row selection" onClick={(event) => {

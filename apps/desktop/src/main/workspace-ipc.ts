@@ -14,6 +14,7 @@ import {
   type WorkspaceQuickLookImageResult,
   type WorkspaceImageSiblingsResult,
   type WorkspaceReadFileResult,
+  type ContextMenuItem,
   type WorkspaceStateSetRequest,
   type WorkspaceStateSnapshot,
 } from "../shared/workspace-ipc.js";
@@ -39,6 +40,12 @@ export function folderDialogOptions({ workspaces, activeWorkspaceId }: Workspace
   const rootPath = workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.rootPath;
   // Without defaultPath Electron opens Downloads, and macOS no longer restores the last folder.
   return { properties: ["openDirectory"], ...(rootPath ? { defaultPath: path.dirname(rootPath) } : {}) };
+}
+
+function popup(sender: Electron.WebContents, menu: Menu, onClose: () => void) {
+  const window = BrowserWindow.fromWebContents(sender);
+  // The menu closes before its item's click runs; a pick made by then wins.
+  menu.popup({ ...(window ? { window } : {}), callback: () => setTimeout(onClose) });
 }
 
 export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPages, options: WorkspaceIpcOptions = {}): void {
@@ -195,11 +202,14 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
         { type: "separator" },
         item("Show in Finder", "reveal"),
       ]);
-      // The menu closes before its item's click runs; a pick made by then wins.
-      const window = BrowserWindow.fromWebContents(event.sender);
-      menu.popup({ ...(window ? { window } : {}), callback: () => setTimeout(() => resolve(null)) });
+      popup(event.sender, menu, () => resolve(null));
     });
   });
+  trustedIpc.handle(workspaceChannels.contextMenu, (event, items: ContextMenuItem[]) => new Promise<string | null>((resolve) => {
+    popup(event.sender, Menu.buildFromTemplate(items.map(item => item
+      ? { label: item.label, click: () => resolve(item.id) }
+      : { type: "separator" })), () => resolve(null));
+  }));
   trustedIpc.handle(workspaceChannels.revealPath, async (_event, request) => {
     const result = await resolveWorkspacePathForReveal(request, { allowedRoots: await allowedWorkspaceRoots(store, options) });
     if (result.ok) {

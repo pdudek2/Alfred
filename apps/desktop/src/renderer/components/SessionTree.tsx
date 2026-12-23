@@ -11,6 +11,7 @@ import { sessionAgeLabel } from "../session-time";
 import { isAgentTile, sessionTileKind } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
 import { agentPages } from "../page-panel-state";
+import { RowNameField } from "./RowNameField";
 import { SessionPeek } from "./SessionPeek";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 import "./session-tree.css";
@@ -38,6 +39,9 @@ const ACTION_GAP = 2;
 const PEEK_DELAY_MS = 500;
 const PEEK_LINGER_MS = 100;
 
+/** ⇧ click opens a session beside the current one, ⌥ click visits it and keeps the layout. */
+export type FocusSession = (sessionId: string, how?: "beside" | "visit") => void;
+
 type SessionTreeProps = {
   asleepCount: number;
   paneIds?: string[] | undefined;
@@ -48,10 +52,13 @@ type SessionTreeProps = {
   /** The active project's sessions on the deck. */
   sessions: readonly SessionTile[];
   workspaceLabel: string;
-  onFocusSession: (sessionId: string) => void;
+  onFocusSession: FocusSession;
   onNewWorker: (parentSessionId: string) => void;
   onOpenAsleep: () => void;
   onPinSession: (sessionId: string) => void;
+  onSessionMenu: (session: SessionTile) => void;
+  renamingId: string | null;
+  onRenamed: (title: string | null, returnFocus: boolean) => void;
   onToggleWorkers: (parentSessionId: string) => void;
 };
 
@@ -99,6 +106,9 @@ export function SessionTree({
   onNewWorker,
   onOpenAsleep,
   onPinSession,
+  onSessionMenu,
+  renamingId,
+  onRenamed,
   onToggleWorkers,
 }: SessionTreeProps) {
   const roots = sessionTree(sessions, now);
@@ -132,7 +142,7 @@ export function SessionTree({
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   const peekNode = peek ? findNode(roots, peek.sessionId) : undefined;
   const peekControl: PeekControl = { peekId, openPeekSessionId: peekNode ? peek!.sessionId : null, showPeek, hidePeek };
-  const rowProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
+  const rowProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onSessionMenu, renamingId, onRenamed, onToggleWorkers };
   if (roots.length === 0 && asleepCount === 0) return null;
   return (
     <div className="session-tree">
@@ -187,6 +197,9 @@ function TreeItem({
   onFocusSession,
   onNewWorker,
   onPinSession,
+  onSessionMenu,
+  renamingId,
+  onRenamed,
   onToggleWorkers,
 }: {
   node: TreeNode;
@@ -197,9 +210,12 @@ function TreeItem({
   now: number;
   peekControl: PeekControl;
   collapsedParentIds: ReadonlySet<string>;
-  onFocusSession: (sessionId: string) => void;
+  onFocusSession: FocusSession;
   onNewWorker: (parentSessionId: string) => void;
   onPinSession: (sessionId: string) => void;
+  onSessionMenu: (session: SessionTile) => void;
+  renamingId: string | null;
+  onRenamed: (title: string | null, returnFocus: boolean) => void;
   onToggleWorkers: (parentSessionId: string) => void;
 }) {
   const { session, status, workers } = node;
@@ -227,7 +243,7 @@ function TreeItem({
   // The title makes room for the row's actions on hover instead of running under them.
   const actionsWidth = (workers.length > 0 ? ICON_ACTION_WIDTH : 0) + (canPin ? PIN_ACTION_WIDTH : 0)
     + (canAddWorker ? ICON_ACTION_WIDTH : 0) + Math.max(0, actions - 1) * ACTION_GAP;
-  const childProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onToggleWorkers };
+  const childProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onSessionMenu, renamingId, onRenamed, onToggleWorkers };
 
   return (
     <li className={`session-tree-item${parentTitle === undefined ? "" : " is-worker"}`}>
@@ -237,6 +253,9 @@ function TreeItem({
         onMouseEnter={(event) => peekControl.showPeek(session.id, event.currentTarget, "after-delay")}
         onMouseLeave={() => peekControl.hidePeek("after-delay")}
       >
+        {renamingId === session.id && (
+          <RowNameField label={`Rename ${session.title}`} name={session.title} onDone={onRenamed} />
+        )}
         <button
           type="button"
           className="session-tree-row"
@@ -248,11 +267,20 @@ function TreeItem({
           data-session-id={session.id}
           aria-current={focused ? "true" : undefined}
           aria-describedby={describedBy || undefined}
-          onClick={() => onFocusSession(session.id)}
+          onClick={event => {
+            const how = event.altKey ? "visit" : event.shiftKey ? "beside" : undefined;
+            if (how) onFocusSession(session.id, how);
+            else onFocusSession(session.id);
+          }}
+          onContextMenu={event => {
+            event.preventDefault();
+            peekControl.hidePeek("now");
+            onSessionMenu(session);
+          }}
           // A row reached from the keyboard shows its card at once; one clicked already shows on hover.
           onPointerDown={() => { pressed.current = true; }}
           onFocus={(event) => {
-            if (!pressed.current) peekControl.showPeek(session.id, event.currentTarget.parentElement!, "now");
+            if (!pressed.current && !event.currentTarget.hasAttribute("data-located")) peekControl.showPeek(session.id, event.currentTarget.parentElement!, "now");
             pressed.current = false;
           }}
           onBlur={() => peekControl.hidePeek("now")}

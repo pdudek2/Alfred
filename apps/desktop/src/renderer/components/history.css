@@ -437,7 +437,9 @@
 
 .sessions-transcript__location button {
   flex: none;
-  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 26px;
   border: none;
   border-radius: 4px;
@@ -447,6 +449,8 @@
   font: inherit;
   cursor: pointer;
 }
+
+.sessions-transcript__location button:first-of-type { margin-left: auto; }
 
 .sessions-transcript__location button:hover {
   background: var(--surface-control);

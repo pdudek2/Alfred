@@ -20,6 +20,8 @@ import type { ProjectNavigatorWorkspace } from "./ProjectNavigator";
 import { shortenPath } from "../path-display";
 import { externalTerminalApp } from "./WorkspaceActionsMenu";
 import { trapDialogFocus } from "../dialog-focus";
+import { shortcutLabel, usePreferences } from "../preferences";
+import { visibleControl, type Cue } from "./ControlCue";
 
 type CommandPaletteItem = {
   id: string;
@@ -29,19 +31,33 @@ type CommandPaletteItem = {
   /** The key that runs it outside the palette, shown as quiet text beside the label. */
   shortcut?: string;
   disabled?: boolean;
+  /** Its control in the window, for Show me. */
+  place?: { at: string; detail: string; shortcut?: string };
   run: () => void;
 };
+
+const viewControl = (pinned: boolean) => pinned ? ".navigator-footer > button:not([aria-label])" : '.navigator-footer [aria-label="Views"]';
 
 /** "⌘⇧]" on a Mac, "Ctrl Shift ]" elsewhere, as the app labels its other shortcuts. */
 function shortcutKey(modifier: string, keys: string): string {
   return modifier === "Cmd" ? `⌘${keys.replace("Shift ", "⇧")}` : `Ctrl ${keys}`;
 }
 
+const quoted = (value: string) => JSON.stringify(value);
+const NEW_SESSION = { at: '.navigator-actions [aria-label="New session"]', detail: "Choose the project and the program, then type in its terminal." };
+const toolsTab = (tab: ":first-child" | ":last-child") => `.workbench-header [aria-label="Browse files"], .tools-tabs > ${tab}`;
+
 type CommandPaletteProps = {
+  onShow: (cue: Cue) => void;
+  onOpenGuide: () => void;
+  onOpenHistory: () => void;
+  onOpenFiles?: (() => void) | undefined;
+  onToggleSidebar: () => void;
+  sidebarHidden: boolean;
   activeWorkspaceId: string;
   allSessions: SessionTile[];
   layout?: PaneLayout | null;
-  split?: { arrange: (layout: PaneLayout) => void; start: () => void; anchor: SessionTile; picking: boolean; open: (id: string) => void } | undefined;
+  split?: { arrange: (layout: PaneLayout) => void; start: () => void; pick: () => void; anchor: SessionTile; picking: boolean; open: (id: string) => void } | undefined;
   now: number;
   query: string;
   reviewQueuePreview: AttentionProjection | null;
@@ -80,6 +96,7 @@ type CommandPaletteProps = {
 };
 
 export function CommandPalette({
+  onShow, onOpenGuide, onOpenHistory, onOpenFiles, onToggleSidebar, sidebarHidden,
   activeWorkspaceId,
   allSessions,
   split, layout,
@@ -118,6 +135,7 @@ export function CommandPalette({
   onRestartSession,
   onSelectWorkspace,
 }: CommandPaletteProps) {
+  const { prefs } = usePreferences();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const queryRef = useRef<string>(query);
@@ -174,6 +192,7 @@ export function CommandPalette({
         ...(launchBlocked && { detail: launchBlocked }),
         ...(activeWorkspaceAvailable ? { shortcut: shortcutKey(shortcutModifier, "T") } : {}),
         disabled: !activeWorkspaceAvailable,
+        place: NEW_SESSION,
         run: onAddManualSession,
       },
       {
@@ -181,6 +200,7 @@ export function CommandPalette({
         label: "New Codex session",
         ...(launchBlocked && { detail: launchBlocked }),
         disabled: !activeWorkspaceAvailable,
+        place: NEW_SESSION,
         run: () => onAddAgentSession("codex"),
       },
       {
@@ -188,6 +208,7 @@ export function CommandPalette({
         label: "New Claude session",
         ...(launchBlocked && { detail: launchBlocked }),
         disabled: !activeWorkspaceAvailable,
+        place: NEW_SESSION,
         run: () => onAddAgentSession("claude"),
       },
       ...(geminiAvailable ? [{
@@ -195,12 +216,14 @@ export function CommandPalette({
         label: "New Gemini session",
         ...(launchBlocked && { detail: launchBlocked }),
         disabled: !activeWorkspaceAvailable,
+        place: NEW_SESSION,
         run: () => onAddAgentSession("gemini"),
       }] : []),
       ...(onOpenPlan ? [{ id: "new-plan", label: "Plan with Alfred", run: onOpenPlan }] : []),
       {
         id: "add-project",
         label: "Add project…",
+        place: { at: ".project-navigator-add", detail: "Choose a folder to work in." },
         run: onAddProject,
       },
       {
@@ -227,6 +250,10 @@ export function CommandPalette({
         label: "Rename current project",
         detail: activeWorkspace ? `Current name: ${activeWorkspace.label}` : "No active project",
         disabled: !activeWorkspace,
+        ...(activeWorkspace && { place: {
+          at: `.project-navigator [aria-label=${quoted(activeWorkspace.label + " project")}]`,
+          detail: "Right-click a project to rename it, pin it or start a session in it.", shortcut: "Right-click",
+        } }),
         run: onRenameWorkspace,
       },
       {
@@ -252,6 +279,10 @@ export function CommandPalette({
             : workspace.gitBranch
               ? `${shortenPath(workspace.rootPath ?? "local project")} on ${workspace.gitBranch}`
               : shortenPath(workspace.rootPath ?? "local project"),
+        place: {
+          at: `.project-navigator [aria-label=${quoted(workspace.label + " project")}]`,
+          detail: "Click a project to work in it. Right-click it for more actions.",
+        },
         run: () => onSelectWorkspace(workspace.id),
       })),
       ...searchableSessions.map((session) => {
@@ -262,6 +293,10 @@ export function CommandPalette({
           id: `focus-session-${session.workspaceId}-${session.id}`,
           label: `Open ${session.title}`,
           detail: `${sessionStatusLabel(session, now)} in ${workspaceLabel}, ${shortenPath(location)}`,
+          place: {
+            at: `.session-tree-row[data-session-id=${quoted(session.id)}]`,
+            detail: "⇧ click opens a session beside your work. ⌥ click visits it without changing the layout.",
+          },
           run: () => onFocusSessionInWorkspace(session.workspaceId, session.id),
         };
       }),
@@ -270,31 +305,70 @@ export function CommandPalette({
         .map(s => ({
           id: "pin-session-" + s.id,
           label: layout && layout.ids.length > 1 ? (layout.pinned.includes(s.id) ? "Unpin " : "Pin ") + s.title : "Pin " + s.title + " under the focus",
+          place: {
+            at: `article[data-session-id=${quoted(s.id)}] .pane-pin`,
+            detail: "A pinned pane stays in place when you open another session.",
+          },
           run: () => onPinSession(s.id),
         })),
+      ...(split && !split.picking ? [{
+        id: "open-split",
+        label: layout && layout.ids.length > 1 ? "Arrange split terminals" : "Split terminal",
+        place: { at: ".terminal-split-action", detail: "Bring a running session beside this one, or start a new one there.", shortcut: "⇧ click a session" },
+        run: split.pick,
+      }] : []),
+      ...(onOpenFiles ? [{
+        id: "open-files",
+        label: "Open files",
+        ...(prefs.keys.files && { shortcut: shortcutLabel(prefs.keys.files) }),
+        place: { at: toolsTab(":first-child"), detail: "Browse the focused session’s folder. Right-click a file for more actions." },
+        run: onOpenFiles,
+      }] : []),
+      {
+        id: "open-history",
+        label: "History",
+        detail: "Read, copy and resume past sessions",
+        ...(prefs.keys.sessions && { shortcut: shortcutLabel(prefs.keys.sessions) }),
+        place: { at: viewControl(prefs.pin === "sessions"), detail: "Search past sessions, read them and pick one up again." },
+        run: onOpenHistory,
+      },
       {
         id: "open-analytics",
         label: "Analytics",
         detail: "Cost, tokens and how you work with agents",
+        place: { at: viewControl(prefs.pin === "analytics"), detail: "Views holds History and Analytics. Pin one to keep it at hand." },
         run: onOpenAnalytics,
       },
       {
         id: "open-settings",
         label: "Settings",
         detail: "Local Data & Privacy",
+        ...(prefs.keys.settings && { shortcut: shortcutLabel(prefs.keys.settings) }),
+        place: { at: '.navigator-footer [aria-label="Settings"]', detail: "Adjust the look, the terminal, shortcuts and saved data." },
         run: onOpenSettings,
       },
       {
         id: "open-context",
         label: "Details",
+        place: { at: toolsTab(":last-child"), detail: "What the focused session is doing, beside Files and Changes." },
         run: onOpenContext,
       },
+      {
+        id: "toggle-sidebar",
+        label: sidebarHidden ? "Show sidebar" : "Hide sidebar",
+        ...(prefs.keys.sidebar && { shortcut: shortcutLabel(prefs.keys.sidebar) }),
+        place: { at: sidebarHidden ? ".show-sidebar" : '[aria-label="Hide sidebar"]', detail: "Make room for terminals. Your projects stay as they are." },
+        run: onToggleSidebar,
+      },
+      { id: "open-guide", label: "Guide and shortcuts", detail: "Help with terminals, files and keys", run: onOpenGuide },
       {
         id: "open-needs-you",
         label: "Open Needs you",
         detail: reviewQueuePreview
           ? `${reviewQueuePreview.sessionTitle} in ${reviewQueuePreview.workspaceLabel}`
           : "No queued decisions",
+        ...(prefs.keys.visit && { shortcut: shortcutLabel(prefs.keys.visit) }),
+        place: { at: ".needs-you-trigger", detail: "Answer a waiting session, then go back to the same layout." },
         run: onOpenNeedsYou,
       },
       {
@@ -391,6 +465,13 @@ export function CommandPalette({
       onOpenNeedsYou,
       onOpenSettings,
       onOpenAnalytics,
+      onOpenGuide,
+      onOpenHistory,
+      onOpenFiles,
+      onToggleSidebar,
+      sidebarHidden,
+      prefs,
+      split,
       layout,
       onPinSession,
       onRestartSession,
@@ -454,6 +535,15 @@ export function CommandPalette({
       : addPane(base, choice.id === "beside-new" ? "" : choice.id.slice("beside-".length))
     : null;
 
+  const canShow = ({ place }: CommandPaletteItem) => place !== undefined
+    && (visibleControl(place.at) !== null || (sidebarHidden && /^\.(project-navigator|navigator-|session-tree)/.test(place.at)));
+  const show = (command: CommandPaletteItem) => {
+    if (!command.place || !canShow(command)) return;
+    const shortcut = command.place.shortcut ?? command.shortcut;
+    const cue = { label: command.label, at: command.place.at, detail: command.place.detail, ...(shortcut && { shortcut }) };
+    runAndClose(() => onShow(cue));
+  };
+
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Tab") {
       trapDialogFocus(event, panelRef.current);
@@ -477,6 +567,12 @@ export function CommandPalette({
       const nextId = enabledCommands[(currentIndex + delta + enabledCommands.length) % enabledCommands.length]?.id ?? null;
       setActiveCommandId(nextId);
       if (nextId) panelRef.current?.querySelector(`[data-command-id="${CSS.escape(nextId)}"]`)?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+
+    if (event.key === "Enter" && event.altKey) {
+      event.preventDefault();
+      if (choice) show(choice);
       return;
     }
 
@@ -535,23 +631,30 @@ export function CommandPalette({
                 {split?.picking && row.label !== "Swap panes" ? (arranging ? "Add a pane" : "Open beside " + split.anchor.title) : row.label}
               </div>
             ) : (
-              <button
-                key={row.command.id}
-                type="button"
-                className={row.command.id === activeCommandId ? "active" : ""}
-                role="option"
-                aria-selected={row.command.id === activeCommandId}
-                disabled={row.command.disabled}
-                data-command-id={row.command.id}
-                onClick={() => runAndClose(row.command.run)}
-                onFocus={() => setActiveCommandId(row.command.id)}
-                // Move, not enter: a list scrolling under a resting pointer must not take the highlight.
-                onMouseMove={() => setActiveCommandId(row.command.id)}
-              >
-                <span>{row.command.label}</span>
-                {row.command.detail && <small>{row.command.detail}</small>}
-                {row.command.shortcut && <kbd className="command-palette-shortcut">{row.command.shortcut}</kbd>}
-              </button>
+              <div key={row.command.id} className="command-palette-row" role="presentation">
+                <button
+                  type="button"
+                  className={row.command.id === activeCommandId ? "active" : ""}
+                  role="option"
+                  aria-selected={row.command.id === activeCommandId}
+                  disabled={row.command.disabled}
+                  data-command-id={row.command.id}
+                  onClick={() => runAndClose(row.command.run)}
+                  onFocus={() => setActiveCommandId(row.command.id)}
+                  // Move, not enter: a list scrolling under a resting pointer must not take the highlight.
+                  onMouseMove={() => setActiveCommandId(row.command.id)}
+                >
+                  <span>{row.command.label}</span>
+                  {row.command.detail && <small>{row.command.detail}</small>}
+                  {row.command.shortcut && <kbd className="command-palette-shortcut">{row.command.shortcut}</kbd>}
+                </button>
+                {row.command.id === activeCommandId && canShow(row.command) && (
+                  <button type="button" className="command-palette-show" tabIndex={-1} title={`Show where to find “${row.command.label}”`}
+                    onClick={() => show(row.command)}>
+                    Show me <kbd>⌥ Enter</kbd>
+                  </button>
+                )}
+              </div>
             ),
           )}
           {filteredCommands.length === 0 && (
@@ -627,7 +730,7 @@ function groupPaletteCommands(commands: CommandPaletteItem[], ranked: boolean): 
 
 function commandGroupLabel(commandId: string): string {
   if (commandId.startsWith("swap-pane-")) return "Swap panes";
-  if (commandId.startsWith("beside-")) return "Layout";
+  if (commandId.startsWith("beside-") || commandId === "open-split") return "Layout";
   if (
     commandId.includes("review") ||
     commandId === "open-needs-you"

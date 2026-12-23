@@ -79,6 +79,9 @@ export type FileOperation =
 export type FileOperationResult = { ok: true; path: string } | { ok: false; error: string };
 export type WorkspaceFileMenuChoice = FileOperation["action"] | "beside" | "close" | "open" | "paste" | "copy" | "copy-relative" | "reveal" | null;
 
+/** A native menu for a sidebar row; null separates groups. Answers the picked id, or null when dismissed. */
+export type ContextMenuItem = { id: string; label: string } | null;
+
 export type WorkspaceListingRequest = WorkspaceImageRequest & { showTechnical?: boolean };
 
 /** Sorted within each group. When both groups are present, Git entries occupy the first priorityCount positions. */
@@ -155,6 +158,7 @@ export type WorkspaceApi = {
   importFiles(folder: string, files?: File[]): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }>;
   manageFile(request: FileOperation): Promise<FileOperationResult>;
   fileMenu(request: WorkspaceFileMenuRequest): Promise<WorkspaceFileMenuChoice>;
+  contextMenu(items: ContextMenuItem[]): Promise<string | null>;
   imageSiblings(request: WorkspaceImageRequest): Promise<WorkspaceImageSiblingsResult>;
   revealPath(request: WorkspaceRevealPathRequest): Promise<WorkspaceRevealPathResult>;
   setWorkspaceState(request: WorkspaceStateSetRequest): Promise<WorkspaceStateSnapshot>;
@@ -181,6 +185,7 @@ export const workspaceChannels = {
   importFiles: "alfred:workspace:import-files",
   manageFile: "alfred:workspace:manage-file",
   fileMenu: "alfred:workspace:file-menu",
+  contextMenu: "alfred:workspace:context-menu",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",

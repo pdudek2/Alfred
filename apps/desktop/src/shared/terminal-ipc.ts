@@ -249,6 +249,8 @@ export type TerminalApi = {
   prepareLaunch(request: TerminalCreateRequest): Promise<TerminalPrepareLaunchResult>;
   create(request: TerminalCreateRequest): Promise<TerminalCreateResult>;
   pasteContext(request: TerminalPasteRequest): Promise<PreviewPasteOutcome>;
+  /** Takes back the last paste, while nothing has been typed since. */
+  undoPaste(request: { id: TerminalSessionId }): void;
   write(request: TerminalWriteRequest): void;
   resize(request: TerminalResizeRequest): void;
   kill(request: TerminalKillRequest): void;
@@ -268,6 +270,7 @@ export const terminalChannels = {
   prepareLaunch: "alfred:terminal:prepare-launch",
   create: "alfred:terminal:create",
   pasteContext: "alfred:terminal:paste-context",
+  undoPaste: "alfred:terminal:undo-paste",
   write: "alfred:terminal:write",
   resize: "alfred:terminal:resize",
   kill: "alfred:terminal:kill",

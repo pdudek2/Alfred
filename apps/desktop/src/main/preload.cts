@@ -16,6 +16,7 @@ const terminalChannels = {
   prepareLaunch: "alfred:terminal:prepare-launch",
   create: "alfred:terminal:create",
   pasteContext: "alfred:terminal:paste-context",
+  undoPaste: "alfred:terminal:undo-paste",
   write: "alfred:terminal:write",
   resize: "alfred:terminal:resize",
   kill: "alfred:terminal:kill",
@@ -87,6 +88,7 @@ const workspaceChannels = {
   importFiles: "alfred:workspace:import-files",
   manageFile: "alfred:workspace:manage-file",
   fileMenu: "alfred:workspace:file-menu",
+  contextMenu: "alfred:workspace:context-menu",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",
@@ -137,6 +139,7 @@ const terminal: TerminalApi = {
     ipcRenderer.invoke(terminalChannels.prepareLaunch, request) as ReturnType<TerminalApi["prepareLaunch"]>,
   create: (request) => ipcRenderer.invoke(terminalChannels.create, request) as ReturnType<TerminalApi["create"]>,
   pasteContext: (request) => ipcRenderer.invoke(terminalChannels.pasteContext, request) as ReturnType<TerminalApi["pasteContext"]>,
+  undoPaste: (request) => ipcRenderer.send(terminalChannels.undoPaste, request),
   write: (request) => {
     ipcRenderer.send(terminalChannels.write, request);
   },
@@ -231,6 +234,7 @@ const workspace: WorkspaceApi = {
   }) as ReturnType<WorkspaceApi["importFiles"]>,
   manageFile: (request) => ipcRenderer.invoke(workspaceChannels.manageFile, request) as ReturnType<WorkspaceApi["manageFile"]>,
   fileMenu: (request) => ipcRenderer.invoke(workspaceChannels.fileMenu, request) as ReturnType<WorkspaceApi["fileMenu"]>,
+  contextMenu: (items) => ipcRenderer.invoke(workspaceChannels.contextMenu, items) as ReturnType<WorkspaceApi["contextMenu"]>,
   imageSiblings: (request) =>
     ipcRenderer.invoke(workspaceChannels.imageSiblings, request) as ReturnType<WorkspaceApi["imageSiblings"]>,
   revealPath: (request) =>

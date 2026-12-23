@@ -87,6 +87,11 @@ function navigator(props: Partial<ProjectNavigatorProps> = {}) {
       workspaceActions={<button type="button">Project actions</button>}
       onAddWorkspace={vi.fn()}
       onFocusSession={vi.fn()}
+      onNewSession={vi.fn()}
+      onSessionMenu={vi.fn()}
+      renamingId={null}
+      onRename={vi.fn()}
+      onRenamed={vi.fn()}
       onNewWorker={vi.fn()}
       onOpenAsleep={vi.fn()}
       onOpenSettings={vi.fn()}
@@ -286,6 +291,9 @@ describe("ProjectNavigator", () => {
     expect(railRow("Workspace 4")).toHaveAttribute("aria-current", "location");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-current", "location");
+
+    view.rerender(navigator({ activeWorkspaceId: "W4", workspaces: all, renamingId: "W4" }));
+    expect(screen.getByRole("textbox", { name: "Project name" })).toHaveFocus();
   });
 
   it("omits the Sandboxes row when every project has a folder", () => {

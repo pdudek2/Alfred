@@ -48,6 +48,7 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     attachCustomKeyEventHandler = vi.fn();
     attachCustomWheelEventHandler = vi.fn();
+    onResize = vi.fn();
     buffer = {
       active: {
         baseY: 0,
@@ -405,6 +406,7 @@ function installDesktopBridge(
     });
   const terminal: TerminalApi = {
     pasteContext: vi.fn().mockResolvedValue("pasted"),
+    undoPaste: vi.fn(),
     create: createTerminal,
     forget: forgetTerminal,
     kill: killTerminal,
@@ -487,6 +489,7 @@ function installDesktopBridge(
       importFiles: vi.fn(),
       manageFile: vi.fn(),
       fileMenu: vi.fn().mockResolvedValue(null),
+      contextMenu: vi.fn().mockResolvedValue(null),
       imageSiblings: vi.fn().mockResolvedValue({ ok: true, images: [] }),
       revealPath,
       setWorkspaceState,
@@ -1428,7 +1431,7 @@ describe("App integration", () => {
     await submitCommandPalette(user, "rename current project");
 
     expect(screen.getByTestId("workbench-shell")).toHaveClass("surface-work");
-    expect(screen.getByRole("dialog", { name: "Rename project" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Project name" })).toHaveFocus();
   });
 
   it("renders the clean depth shell regions around the live terminal workbench", async () => {
@@ -4930,12 +4933,11 @@ describe("App integration", () => {
       }),
     );
     expect(screen.queryByRole("dialog", { name: "Project actions" })).not.toBeInTheDocument();
-    const renameDialog = screen.getByRole("dialog", { name: "Rename project" });
-    expect(renameDialog).toBeInTheDocument();
-    await user.clear(within(renameDialog).getByRole("textbox", { name: "Project name" }));
-    expect(within(renameDialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    const field = screen.getByRole("textbox", { name: "Project name" });
+    expect(field).toHaveFocus();
     setWorkspaceState.mockClear();
-    await user.type(within(renameDialog).getByRole("textbox", { name: "Project name" }), "Ops Console{Enter}");
+    await user.clear(field);
+    await user.type(field, "Ops Console{Enter}");
 
     expect(screen.getByRole("button", { name: "Project menu for Ops Console" })).toBeInTheDocument();
     await waitFor(() => {
@@ -4967,7 +4969,7 @@ describe("App integration", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Project menu for Alfred" }));
     await user.click(within(screen.getByRole("dialog", { name: "Project actions" })).getByRole("button", { name: /Rename project/i }));
-    const name = within(screen.getByRole("dialog", { name: "Rename project" })).getByRole("textbox", { name: "Project name" });
+    const name = screen.getByRole("textbox", { name: "Project name" });
     await user.clear(name);
     await user.type(name, "Draft for Alfred");
     setWorkspaceState.mockClear();
@@ -4975,7 +4977,6 @@ describe("App integration", () => {
     fireEvent.keyDown(window, { key: "2", metaKey: true });
 
     expect(await screen.findByRole("button", { name: "Project menu for Beta" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Rename project" })).not.toBeInTheDocument();
     expect(setWorkspaceState).not.toHaveBeenCalledWith(expect.objectContaining({
       workspaces: expect.arrayContaining([expect.objectContaining({ id: "B", label: "Draft for Alfred" })]),
     }));
@@ -7596,6 +7597,24 @@ showDetailsTab();
     await submitCommandPalette(user, "show focused session in finder");
 
     expect(revealPath).toHaveBeenCalledWith({ cwd: "/Users/sample/Desktop/Alfred", path: "." });
+  });
+
+  it("offers only the sidebar actions a session can take and copies its folder", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    installDesktopBridge(undefined, null, [liveSnapshot("one"), liveSnapshot("two")]);
+    const contextMenu = vi.mocked(window.alfredDesktop!.workspace!.contextMenu).mockResolvedValue("copy");
+    render(<App />);
+    await screen.findByRole("article", { name: /Codex · one/i });
+    const row = (id: string) => document.querySelector<HTMLElement>(`.session-tree-row[data-session-id="${id}"]`)!;
+    const offered = () => contextMenu.mock.lastCall![0].map(item => item?.id);
+
+    await user.pointer({ keys: "[MouseRight]", target: row("one") });
+    expect(offered()).toEqual(["worker", "copy", undefined, "rename", "close"]);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(liveSnapshot("one").cwd));
+
+    await user.pointer({ keys: "[MouseRight]", target: row("two") });
+    expect(offered()).toEqual(["worker", "copy", undefined, "visit", "beside", "below", undefined, "rename", "close"]);
   });
 
   it("hydrates the saved selected session", async () => {

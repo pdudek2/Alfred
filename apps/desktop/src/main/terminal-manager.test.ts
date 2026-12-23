@@ -3782,6 +3782,30 @@ describe("terminal-manager IPC", () => {
         expect(await paste("later")).toBe("ended");
       });
 
+      it("takes back a paste once, and only before anything is typed after it", async () => {
+        const { id, fire, pty } = await startTarget();
+        const paste = () => invoke(terminalChannels.pasteContext, { id, folder: "/repo", agentKind: "claude", text: "two\nlines" });
+        const undo = () => emit(terminalChannels.undoPaste, { id });
+        const undone = () => pty.writes.filter(data => data === "\x1f").length;
+        undo();
+        expect(undone()).toBe(0);
+        await paste();
+        undo();
+        undo();
+        expect(undone()).toBe(1);
+        expect(restartBlockers()).toEqual(["Manual terminal (your draft)"]);
+        emit(terminalChannels.write, { id, data: "\x1b[200~your own paste\x1b[201~" });
+        undo();
+        expect(undone()).toBe(2);
+        await paste();
+        emit(terminalChannels.write, { id, data: "x" });
+        undo();
+        await paste();
+        fire(id, { state: "needs-you" });
+        undo();
+        expect(undone()).toBe(2);
+      });
+
       it("is pasted and never submitted, beside a draft or not, and counts as a draft itself", async () => {
         vi.useFakeTimers();
         try {

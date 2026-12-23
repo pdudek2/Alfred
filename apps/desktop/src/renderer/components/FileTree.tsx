@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { VIEWABLE_FILE_PATH, type WorkspaceDirEntry, type WorkspaceFileMark } from "../../shared/workspace-ipc";
+import { dragContext } from "../context-drag";
 import { getDesktopWorkspaceApi } from "../desktop-api";
+import { droppedPathsText } from "../dropped-paths";
 import { childPath, foldersBetween, parentRowIndex, treeRows } from "../file-tree";
 import { TabMark } from "./PagePanel";
 
@@ -167,6 +169,8 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, show
               activate(index, event.shiftKey);
             }}
             data-import={dropTarget === row.path || undefined}
+            draggable
+            onDragStart={event => dragContext(event, droppedPathsText([row.path]), { quote: false })}
             onDragOver={event => {
               if (row.kind !== "dir" || !event.dataTransfer.types.includes("Files")) return;
               event.preventDefault();

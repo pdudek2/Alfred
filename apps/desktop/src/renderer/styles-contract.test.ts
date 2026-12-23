@@ -49,7 +49,7 @@ function isLiveShellSelector(selector: string): boolean {
 
   return [
     ".agent-space-shell", ".desktop-frame", ".mission-bar", ".desktop-alert-stack",
-    ".workspace-title", ".workspace-popover", ".workspace-rename-form", ".workspace-mission-form",
+    ".workspace-title", ".workspace-popover", ".workspace-mission-form",
     ".workspace-layout", ".navigator-", ".project-navigator", ".project-", ".free-chat-",
     ".alfred-mark", ".workbench-", ".work-surface-", ".chrome-menu", ".prepare-work-popover",
     ".desktop-save-", ".shell-action-", ".recovery-",
@@ -420,8 +420,8 @@ describe("renderer CSS contracts", () => {
       [".terminal-drop-overlay"],
       // The project menu is drawn as the Needs you panel, its fields as the New sheet's.
       [".workspace-popover"],
-      [".workspace-rename-form input", ".workspace-mission-form textarea"],
-      [".workspace-rename-form input:focus-visible", ".workspace-mission-form textarea:focus-visible"],
+      [".workspace-mission-form textarea"],
+      [".workspace-mission-form textarea:focus-visible"],
     ]));
     expect(materialShadows).toHaveLength(9);
     expect(oversizedRadii).toEqual([]);
@@ -971,7 +971,6 @@ describe("renderer CSS contracts", () => {
       [".renderer-crash-kicker", "font: 500 12px/16px var(--sans)"],
       [".workspace-popover button strong", "font: 500 13px/18px var(--sans)"],
       [".workspace-popover button small", "font: 400 12px/16px var(--sans)"],
-      [".workspace-rename-form label span", "font: 500 12px/16px var(--sans)"],
       [".workspace-mission-form label span", "font: 500 12px/16px var(--sans)"],
       [".command-palette-group", "font: 500 12px/16px var(--sans)"],
       [".command-palette-list button small", "font: 400 12px/16px var(--sans)"],
@@ -983,7 +982,6 @@ describe("renderer CSS contracts", () => {
     }
 
     for (const selector of [
-      ".workspace-rename-form > div button",
       ".workspace-mission-actions button",
       ".command-palette-list button",
     ]) {

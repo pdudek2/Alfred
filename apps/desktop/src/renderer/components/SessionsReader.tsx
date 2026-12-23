@@ -1,4 +1,4 @@
-import { Columns2, GitBranch } from "lucide-react";
+import { Check, Columns2, Copy, GitBranch } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { TranscriptBlock, TranscriptPage } from "../../shared/sessions-ipc";
 import { historyTimestamp, type HistoryRow } from "../history-presentation";
@@ -51,6 +51,8 @@ type SessionsReaderProps = {
   readerMode: "conversation" | "raw";
   canReadRaw: boolean;
   onLoadMore: () => void;
+  /** Copies the whole conversation, pages not loaded yet included. */
+  onCopyTranscript: () => Promise<boolean>;
   onRetryTranscript: () => void;
   onPrimaryAction: () => void;
   onBeside?: (() => void) | undefined;
@@ -74,6 +76,7 @@ export function SessionsReader({
   readerMode,
   canReadRaw,
   onLoadMore,
+  onCopyTranscript,
   onRetryTranscript,
   onPrimaryAction,
   onBeside,
@@ -203,6 +206,9 @@ export function SessionsReader({
                       <span>{branch}</span>
                     </span>
                   )}
+                  {status === "ready" && blocks.length > 0 && (
+                    <CopyTranscript key={`${selected.sessionKey}\n${readerMode}`} label={transcriptLabel} onCopy={onCopyTranscript} />
+                  )}
                   <button
                     ref={detailsTriggerRef}
                     type="button"
@@ -327,6 +333,32 @@ export function SessionsReader({
       </div>
     </main>
   );
+}
+
+function CopyTranscript({ label, onCopy }: { label: string; onCopy: () => Promise<boolean> }) {
+  const [state, setState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+  return (
+    <button
+      type="button"
+      disabled={state === "copying"}
+      onBlur={() => setState(current => current === "copying" ? current : "idle")}
+      onClick={() => {
+        setState("copying");
+        void onCopy().then(copied => setState(copied ? "copied" : "failed"));
+      }}
+    >
+      {state === "copied" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+      <span aria-live="polite">
+        {state === "copied" ? "Copied" : state === "failed" ? "Couldn’t copy" : state === "copying" ? "Copying…" : `Copy ${label.toLowerCase()}`}
+      </span>
+    </button>
+  );
+}
+
+export function transcriptText(blocks: TranscriptBlock[], program: string): string {
+  return blocks.map(block => block.kind === "message"
+    ? `${block.role === "assistant" ? program : block.role === "user" ? "You" : "System"}:\n${block.text.trim()}`
+    : block.text).join(blocks.some(block => block.kind === "terminal") ? "\n" : "\n\n");
 }
 
 function RunDetail({

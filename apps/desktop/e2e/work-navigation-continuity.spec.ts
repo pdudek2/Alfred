@@ -34,7 +34,7 @@ test("keeps New session and global session actions continuous across surfaces", 
   await page.getByRole("textbox", { name: "Search commands" }).fill("rename current project");
   await page.getByRole("option", { name: /Rename current project/ }).click();
   await expect(page.getByTestId("workbench-shell")).toHaveClass(/surface-work/);
-  await expect(page.getByRole("dialog", { name: "Rename project" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Project name" })).toBeFocused();
 
 });
 

@@ -25,6 +25,7 @@ import { SessionsNavigator } from "./SessionsNavigator";
 import "./history.css";
 import {
   SessionsReader,
+  transcriptText,
   type SessionsReaderEmptyState,
   type SessionsReaderStatus,
 } from "./SessionsReader";
@@ -417,6 +418,25 @@ export function SessionsSurface({
     }
   }, [onStateChange, selected, sessionsApi, state.readerMode, state.readerPages]);
 
+  const copyTranscript = async () => {
+    const program = selected && rowsByKey.get(selected.sessionKey)?.program;
+    if (!program) return false;
+    const pages = [...state.readerPages];
+    try {
+      for (let cursor = pages.at(-1)?.nextCursor; cursor && sessionsApi; cursor = pages.at(-1)?.nextCursor) {
+        pages.push(await sessionsApi.readTranscriptPage({
+          sessionKey: selected.contentSessionKey ?? selected.sessionKey,
+          cursor,
+          ...(state.readerMode === "raw" ? { mode: "raw" as const } : {}),
+        }));
+      }
+      await navigator.clipboard.writeText(transcriptText(pages.flatMap(page => page.blocks), program));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return (
     <section
       className="sessions-surface"
@@ -494,6 +514,7 @@ export function SessionsSurface({
         readerMode={state.readerMode}
         canReadRaw={Boolean(selected && (selected.source !== "managed" || selected.contentSessionKey))}
         onLoadMore={() => void loadMore()}
+        onCopyTranscript={copyTranscript}
         onRetryTranscript={() => {
           if (selected) void selectSession(selected);
         }}
