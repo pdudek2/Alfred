@@ -1,15 +1,19 @@
+import { Pin } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 export type ChromeMenuItem = {
   id: string;
   label: string;
   detail?: string;
+  icon?: ReactNode;
+  pin?: { label: string; pressed: boolean; run: () => void };
   disabled?: boolean;
   run: () => void;
 };
 
 type ChromeMenuProps = {
   children: ReactNode;
+  current?: boolean;
   items: ChromeMenuItem[];
   label: string;
   selectedItemId?: string;
@@ -32,7 +36,7 @@ function mergeTriggerRefs(
   };
 }
 
-export function ChromeMenu({ children, items, label, selectedItemId, title, triggerRef }: ChromeMenuProps) {
+export function ChromeMenu({ children, current, items, label, selectedItemId, title, triggerRef }: ChromeMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -43,7 +47,7 @@ export function ChromeMenu({ children, items, label, selectedItemId, title, trig
     const enabledItems = () =>
       Array.from(
         rootRef.current?.querySelectorAll<HTMLButtonElement>(
-          '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)',
+          '[role^="menuitem"]:not(:disabled)',
         ) ?? [],
       );
     const focusAt = (index: number) => {
@@ -105,11 +109,10 @@ export function ChromeMenu({ children, items, label, selectedItemId, title, trig
     };
   }, [open, selectedItemId]);
 
-  const runItem = (item: ChromeMenuItem) => {
-    if (item.disabled) return;
+  const pick = (run: () => void) => {
     setOpen(false);
     localTriggerRef.current?.focus();
-    item.run();
+    run();
   };
   const initialItemId = items.some((item) => item.id === selectedItemId && !item.disabled)
     ? selectedItemId
@@ -122,6 +125,7 @@ export function ChromeMenu({ children, items, label, selectedItemId, title, trig
         type="button"
         className="chrome-menu-trigger"
         aria-label={label}
+        aria-current={current ? "page" : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         title={title}
@@ -131,20 +135,41 @@ export function ChromeMenu({ children, items, label, selectedItemId, title, trig
       </button>
       {open && (
         <div className="chrome-menu-popover" role="menu" aria-label={title}>
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role={selectedItemId ? "menuitemradio" : "menuitem"}
-              aria-checked={selectedItemId ? item.id === selectedItemId : undefined}
-              disabled={item.disabled}
-              tabIndex={item.id === initialItemId ? 0 : -1}
-              onClick={() => runItem(item)}
-            >
-              <span>{item.label}</span>
-              {item.detail && <small>{item.detail}</small>}
-            </button>
-          ))}
+          {items.map((item) => {
+            const button = (
+              <button
+                key={item.id}
+                type="button"
+                role={selectedItemId ? "menuitemradio" : "menuitem"}
+                aria-checked={selectedItemId ? item.id === selectedItemId : undefined}
+                disabled={item.disabled}
+                tabIndex={item.id === initialItemId ? 0 : -1}
+                onClick={() => pick(item.run)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {item.detail && <small>{item.detail}</small>}
+              </button>
+            );
+            const { pin } = item;
+            return pin ? (
+              <div key={item.id} role="none" className="chrome-menu-row">
+                {button}
+                <button
+                  type="button"
+                  className="chrome-menu-pin"
+                  role="menuitemcheckbox"
+                  aria-checked={pin.pressed}
+                  aria-label={pin.label}
+                  title={pin.pressed ? pin.label.replace(/^P/, "Unp") : pin.label}
+                  tabIndex={-1}
+                  onClick={() => pick(pin.run)}
+                >
+                  <Pin size={14} aria-hidden="true" />
+                </button>
+              </div>
+            ) : button;
+          })}
         </div>
       )}
     </div>

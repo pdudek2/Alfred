@@ -54,7 +54,7 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   const search = page.getByRole("searchbox", {name: "Search sessions"});
   await search.fill("fixture 2");
   await page.getByRole("button", { name: "Views" }).click();
-  await page.getByRole("menuitem", { name: "Analytics", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Analytics/ }).click();
   const analytics = page.getByRole("region", { name: "Analytics" });
   await expect(analytics.getByRole("heading", { name: "Analytics", level: 1 })).toBeFocused();
   const limits = analytics.getByRole("region", { name: "Plan limits" });
@@ -132,7 +132,7 @@ test("Analytics reads the agent event log: cost per model, your replies and what
   await expect(analytics).toHaveCount(0);
 
   await page.getByRole("button", { name: "Views" }).click();
-  await page.getByRole("menuitem", { name: "Analytics", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Analytics/ }).click();
   await expect(analytics.getByRole("heading", { level: 1 })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(analytics.getByRole("button", { name: "Close Analytics" })).toBeFocused();

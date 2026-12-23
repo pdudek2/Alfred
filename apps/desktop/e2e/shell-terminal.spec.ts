@@ -165,9 +165,9 @@ test("proves the adaptive shell and preserves the first real xterm", async ({ ha
   expect(contextBounds).not.toBeNull();
   expect(terminalBounds).not.toBeNull();
   expect(terminalBounds!.width).toBeGreaterThanOrEqual(420);
-  // Details holds the right column: beside the terminal, inside the frame's 16px gutter.
-  expect(contextBounds!.width).toBeCloseTo(viewportWidth * 0.24, 0);
-  expect(contextBounds!.x + contextBounds!.width).toBeCloseTo(viewportWidth - 16, 0);
+  // Tools holds the right column: beside the terminal, 16px margins inside, flush with the window edge.
+  expect(contextBounds!.width).toBeCloseTo(viewportWidth * 0.24 + 32, 0);
+  expect(contextBounds!.x + contextBounds!.width).toBeCloseTo(viewportWidth, 0);
   expect(terminalBounds!.x + terminalBounds!.width).toBeLessThanOrEqual(contextBounds!.x);
 
   await selectSurface(page, "Settings");

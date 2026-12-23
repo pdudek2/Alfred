@@ -1,0 +1,55 @@
+/* The page sets --page-inset, so its header and content share one column. */
+.page-header {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  padding: 32px var(--page-inset) 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.mac-frame[data-sidebar-hidden] .page-header {
+  padding-left: max(98px, var(--page-inset));
+}
+
+.page-header button {
+  -webkit-app-region: no-drag;
+}
+
+.page-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.page-back:first-child { margin-left: -6px; }
+
+.page-back:hover {
+  background: var(--surface-control-hover);
+  color: var(--text-primary);
+}
+
+.page-header h1 {
+  margin: 0 auto 0 0;
+  color: var(--text-primary);
+  font: 550 24px/30px var(--sans);
+  letter-spacing: -0.035em;
+}
+
+.page-back:focus-visible,
+.page-header h1:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

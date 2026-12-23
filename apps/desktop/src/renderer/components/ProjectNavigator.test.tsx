@@ -434,7 +434,8 @@ describe("ProjectNavigator", () => {
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(onSelectSurface).toHaveBeenCalledWith("sessions");
     await user.click(views);
-    await user.click(screen.getByRole("menuitem", { name: "Pin Analytics" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Pin History" })).toBeChecked();
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Pin Analytics" }));
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Analytics" }));
     expect(onSelectSurface).toHaveBeenCalledWith("analytics");
@@ -443,6 +444,12 @@ describe("ProjectNavigator", () => {
     expect(screen.getByRole("button", { name: "Analytics" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Pin Analytics" }));
+    cleanup();
+    render(<WithPreferences />);
+    expect(screen.queryByRole("button", { name: "Analytics" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
   });
 
   it("marks no project as current on History", () => {

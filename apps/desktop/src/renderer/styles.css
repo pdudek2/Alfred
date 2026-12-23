@@ -3,19 +3,20 @@
   --signal: #E29B6E;
 
   --surface-terminal: #101010;
-  --surface-canvas: #060607;
-  --surface-panel: #0E0E10;
-  --surface-raised: #151518;
+  --surface-canvas: #101011;
+  --surface-side: #171719;
+  --surface-panel: #222224;
+  --surface-raised: #1B1B1D;
   --surface-chrome: #131315;
   --surface-active-pane: #2A2A2E;
-  --surface-control: #151518;
-  --surface-control-hover: #1C1C20;
+  --surface-control: #1F1F21;
+  --surface-control-hover: #2A2A2C;
 
   --text-primary: #F0F0F2;
   --text-secondary: #CACACF;
-  --text-muted: #96969E;
+  --text-muted: #A3A4AA;
   --icon-muted: #ACACB3;
-  --text-faint: #8A8A93;
+  --text-faint: #929399;
 
   --border: rgba(255, 255, 255, 0.05);
   --border-strong: rgba(255, 255, 255, 0.082);
@@ -387,7 +388,7 @@ button {
 
 .workspace-popover > button:hover,
 .workspace-popover > button:focus-visible {
-  background: var(--surface-control);
+  background: var(--surface-control-hover);
 }
 
 .workspace-popover > button:disabled {
@@ -533,12 +534,9 @@ button {
   padding: 0;
 }
 
-.workspace-layout.surface-work.context-visible {
-  padding-right: 16px;
-}
-
 .workspace-layout.surface-work .context-column {
-  padding-bottom: 16px;
+  padding: 0 16px 16px;
+  border-left: 1px solid var(--border);
 }
 
 /* The panel beside the terminal takes Details' column, flush against the terminal and the window edge. Until the user
@@ -550,8 +548,7 @@ button {
 
 /* With room for three columns (THREE_COLUMN_QUERY) Tools stays at the window edge, past the panel's edge line. */
 .workspace-layout.surface-work.page-visible.context-visible {
-  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, min(1400px, max(360px, 100% - 1021px)))) 336px;
-  column-gap: 0;
+  grid-template-columns: minmax(420px, 1fr) minmax(0, var(--page-width, min(1400px, max(360px, 100% - 1037px)))) 352px;
 }
 
 /* Tools comes before the panel in the page, so both name their row or the panel drops below. */
@@ -562,8 +559,6 @@ button {
 .workspace-layout.surface-work.page-visible.context-visible .context-column {
   grid-row: 1;
   grid-column: 3;
-  padding-left: 16px;
-  border-left: 1px solid var(--border);
 }
 
 .workspace-layout.surface-work.pane-columns {
@@ -572,7 +567,6 @@ button {
 
 @container pane-space (width < 1045px) {
   .pane-columns > .orchestrator-surface { grid-column: 1 / -1; }
-  .pane-columns.context-visible > .orchestrator-surface { margin-right: -16px; }
   .pane-columns [data-pane].selected { anchor-name: --focused-terminal; }
   .pane-columns:not(.comparing) > :is(.context-column, .page-column) {
     position-anchor: --focused-terminal;
@@ -581,7 +575,6 @@ button {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 5;
-    background: var(--surface-canvas);
     border-left: 1px solid var(--border);
   }
   .pane-columns:not(.comparing):has(:is([data-pane="right"], [data-pane="fourth"], [data-count="3"] > [data-pane="third"]).selected) > :is(.context-column, .page-column) {
@@ -611,7 +604,6 @@ button {
   padding: 8px 12px;
   width: min(400px, 50%);
   z-index: 7;
-  background: var(--surface-canvas);
   border-left: 1px solid var(--border);
 }
 
@@ -730,15 +722,42 @@ header .needs-you-trigger:focus-visible,
 
 .navigator-footer .chrome-menu-popover {
   inset: auto auto calc(100% + 10px) 0;
-  width: 210px;
+  width: 250px;
   padding: 5px;
-  background: var(--surface-control-hover);
+  background: var(--surface-panel);
   border-radius: 10px;
 }
 
-.navigator-footer .chrome-menu-popover button { justify-content: flex-start; }
-.navigator-footer .chrome-menu-popover button:last-child { color: var(--text-muted); }
-.navigator-footer .chrome-menu-popover button:hover { background: var(--border-strong); }
+.navigator-footer .chrome-menu-row {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+  border-radius: 6px;
+}
+.navigator-footer .chrome-menu-row:is(:hover, :focus-within) { background: var(--surface-control-hover); }
+
+.navigator-footer .chrome-menu-popover .chrome-menu-row > [role="menuitem"] {
+  flex: 1;
+  height: auto;
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 9px;
+  background: transparent;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.navigator-footer .chrome-menu-row > [role="menuitem"] svg { grid-row: 1 / 3; }
+.navigator-footer .chrome-menu-row small { color: var(--text-muted); font: 400 12px/16px var(--sans); }
+
+.navigator-footer .chrome-menu-popover .chrome-menu-pin {
+  flex: none;
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.navigator-footer .chrome-menu-popover .chrome-menu-pin:hover { background: var(--border-strong); }
+.navigator-footer .chrome-menu-pin[aria-checked="true"] svg { color: var(--text-primary); fill: currentColor; }
 
 .project-navigator-header {
   flex: none;
@@ -1415,7 +1434,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 .chrome-menu-popover button:hover,
 .chrome-menu-popover button:focus-visible {
   border-color: var(--border-strong);
-  background: var(--surface-control);
+  background: var(--surface-control-hover);
   color: var(--text-primary);
 }
 
@@ -2264,7 +2283,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 .session-meta-menu .chrome-menu-popover button:hover,
 .session-meta-menu .chrome-menu-popover button:focus-visible {
   border-color: transparent;
-  background: var(--surface-control);
+  background: var(--surface-control-hover);
   color: var(--text-primary);
 }
 
@@ -2740,15 +2759,14 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   }
 }
 
-/* Details is the right column: one width, no panel of its own. */
-.workspace-layout.context-visible,
-.workspace-layout.surface-sessions.context-visible {
-  grid-template-columns: minmax(420px, 1fr) clamp(260px, 24vw, 320px);
-  column-gap: 16px;
+/* Tools is the right column: one width, flush against the terminal and the window edge like the page panel. */
+.workspace-layout.context-visible {
+  grid-template-columns: minmax(420px, 1fr) clamp(292px, 24vw + 32px, 352px);
 }
 
 .context-column {
   grid-column: 2;
+  background: var(--surface-side);
   min-width: 0;
   min-height: 0;
   display: block;
@@ -2868,9 +2886,3 @@ button.details-file-row:focus-visible { outline: 2px solid var(--focus-border); 
 }
 .context-drawer .agent-staged-edit-actions button:disabled { cursor: wait; opacity: 0.55; }
 .context-drawer :is(.agent-staged-editor, .agent-staged-edit-actions) button:not(:disabled):hover { background: var(--surface-control-hover); color: var(--text-primary); }
-
-@media (prefers-reduced-transparency: reduce) {
-  .context-drawer {
-    background: var(--surface-canvas);
-  }
-}

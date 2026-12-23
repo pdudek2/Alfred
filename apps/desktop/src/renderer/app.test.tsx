@@ -8618,7 +8618,8 @@ showDetailsTab();
     await selectSurface(user, "Settings");
     expect(screen.queryByRole("region", { name: "History" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "History" })).not.toHaveAttribute("aria-current");
-    expect(screen.getByTestId("workbench-header")).toHaveTextContent("Settings");
+    expect(screen.queryByTestId("workbench-header")).toBeNull();
+    expect(screen.getByRole("button", { name: "Close Settings" })).toBeVisible();
 
     await selectSurface(user, "History");
     expect(screen.queryByRole("region", { name: "Settings" })).not.toBeInTheDocument();

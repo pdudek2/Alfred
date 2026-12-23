@@ -103,7 +103,7 @@ test("proves the project-first shell without replacing xterm", async ({ harness 
     (node) => node.getBoundingClientRect().width,
   );
   expect(gridWithContext.width).toBeGreaterThanOrEqual(420);
-  expect(contextWidth).toBe(320);
+  expect(contextWidth).toBe(352);
   const trigger = navigator.getByRole("button", { name: "Settings", exact: true });
   await trigger.focus();
   await page.keyboard.press("ControlOrMeta+i");

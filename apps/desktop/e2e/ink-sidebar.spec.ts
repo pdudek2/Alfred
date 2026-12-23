@@ -151,7 +151,7 @@ test("keeps the active pane, both project trees and a long approval in sync", as
   await button("Back to workspace").click();
   await setWindowSize(app, page, 1120, 720);
   await button("Views").click();
-  await page.getByRole("menuitem", { name: "Pin Analytics" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Pin Analytics" }).click();
   await button("Analytics").click();
   await expect(page.getByRole("region", { name: "Analytics" })).toBeVisible();
   await button("Settings").click();
@@ -182,7 +182,7 @@ test("keeps live terminals across text changes and remembers preferences on laun
   await page.keyboard.type("echo unfinished");
   await expect(panes.filter({hasText:"unfinished"})).toHaveCount(1);
   await button("Views").click();
-  await page.getByRole("menuitem", {name:"Pin Analytics"}).click();
+  await page.getByRole("menuitemcheckbox", {name:"Pin Analytics"}).click();
   await button("Settings").click();
   await button("Solid").click();
   await button("Compact").click();
