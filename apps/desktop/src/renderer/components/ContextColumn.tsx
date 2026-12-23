@@ -6,8 +6,7 @@ import { getDesktopWorkspaceApi } from "../desktop-api";
 import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
-import { FileTree } from "./FileTree";
-import { FilesFilter } from "./FilesFilter";
+import { FilesFilter, type FilesFilterProps } from "./FilesFilter";
 import "./tools-column.css";
 
 export type ToolsTab = "files" | "changes" | "details";
@@ -28,8 +27,10 @@ export type ContextColumnProps = {
     changedFiles: readonly TerminalFileChange[];
     /** The file showing in the panel beside the terminal. */
     activePath: string | null;
-    onOpen: (path: string) => void;
+    onOpen: FilesFilterProps["onOpen"];
+    beside?: FilesFilterProps["beside"];
     onPastePath: (path: string) => void;
+    onPathChange: (path: string, next: string | null) => void;
   } | null;
   timelineProps: AgentTimelinePanelProps;
 };
@@ -56,6 +57,7 @@ export function ContextColumn({
   const shortcut = (key: string) => (shortcutModifier === "Cmd" ? "⌘" : "Ctrl ") + key.toUpperCase();
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
+  const [showTechnical, setShowTechnical] = useState(false);
   const [collapseRequest, setCollapseRequest] = useState(0);
   const filterRef = useRef<HTMLInputElement | null>(null);
   const handledFilterKeyRef = useRef(filterFocusKey);
@@ -147,9 +149,14 @@ export function ContextColumn({
                 inputRef={filterRef}
                 onOpen={session.onOpen}
                 onPastePath={session.onPastePath}
-              >
-                <FileTree folder={session.folder} activePath={session.activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={session.onOpen} onPastePath={session.onPastePath} />
-              </FilesFilter>
+                activePath={session.activePath}
+                beside={session.beside}
+                collapseRequest={collapseRequest}
+                showTechnical={showTechnical}
+                onToggleTechnical={() => setShowTechnical(value => !value)}
+                onPathChange={session.onPathChange}
+                onRefresh={() => setFilesRevision(value => value + 1)}
+              />
             )
             : <p className="tools-empty">No session is focused</p>)}
           {tab === "changes" && (session

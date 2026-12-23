@@ -13,7 +13,7 @@ import {
 import { CommandPalette } from "./components/CommandPalette";
 import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
-import { closeTab, filePathOf, hidePanel, openTab, pagePanelView, panelKey, showPanel, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
+import { closeTab, filePathOf, hidePanel, movePanelTab, openTab, pagePanelView, panelKey, showPanel, tabKey, updatePanelPaths, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
 import { droppedPathsText } from "./dropped-paths";
 import { sessionTileKind, tileKindMeta } from "./tile-kind";
 import { sessionFolder } from "./workspace-path-matching";
@@ -233,7 +233,8 @@ export function App() {
   const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
   const [pointNotes, setPointNotes] = useState<Record<string, PreviewPointNote>>({});
-  const [comparison, setComparison] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<{ key: string; reference?: string } | null>(null);
+  const [besidePicker, setBesidePicker] = useState<string | null>(null);
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionDraftsByWorkspace, setNewSessionDraftsByWorkspace] = useState<Record<string, string>>({});
@@ -396,7 +397,9 @@ export function App() {
   const activePage = pageView.active;
   const pageInColumn = activePage !== null && activeInspectedSession !== null;
   const canCompare = pageInColumn && previewVisible;
-  const comparisonOpen = canCompare && comparison === pageKey;
+  const reference = comparison?.reference ? pageView.tabs.find(tab => tabKey(tab) === comparison.reference) : undefined;
+  const comparisonOpen = comparison?.key === pageKey && pageInColumn
+    && (comparison.reference ? !!reference && reference !== activePage : canCompare);
   if (comparison && !comparisonOpen) setComparison(null);
   const comparing = comparisonOpen && !newSessionOpen;
   const toolsBeside = threeColumns && !comparing;
@@ -409,6 +412,8 @@ export function App() {
   const toolsOver = !toolsBeside && columnOpen && (toolsOverByWorkspace[activeWorkspace.id] ?? false);
   const detailsVisible = !comparing && (toolsBeside || !columnOpen || toolsOver) && activeContextDrawerOpen && activeSurface === "work" && activeInspectedSession !== null;
   const activeToolsTab = toolsTabs[activeWorkspace.id] ?? "files";
+  const canPair = pageInColumn && !comparisonOpen;
+  if (besidePicker && (besidePicker !== pageKey || !detailsVisible || activeToolsTab !== "files" || !canPair)) setBesidePicker(null);
   // The tree highlights the tab the panel shows, or showed before Tools took its place.
   const panelFile = activeInspectedSession
     ? pagePanelView(activeInspectedSession.changedFiles, sessionFolder(activeInspectedSession), { ...pageState, hidden: false }).active
@@ -888,9 +893,31 @@ export function App() {
     if (!session) return;
     const key = panelKey(session);
     setPagePanelStates((current) => ({ ...current, [key]: openTab(current[key], session.changedFiles, tab) }));
-    if (comparison !== key) putPreviewBehind(session.workspaceId, true);
+    if (comparison?.key !== key) putPreviewBehind(session.workspaceId, true);
     coverWithTools(session.workspaceId, false);
   }, [comparison, coverWithTools, putPreviewBehind]);
+
+  const openTabBeside = (tab: PanelTab) => {
+    if (!activePage || !pageSession || tabKey(tab) === tabKey(activePage)) return;
+    setPagePanelStates(current => {
+      const next = openTab(current[pageKey], pageSession.changedFiles, tab);
+      return { ...current, [pageKey]: openTab(next, pageSession.changedFiles, activePage) };
+    });
+    coverWithTools(pageSession.workspaceId, false);
+    setComparison({ key: pageKey, reference: tabKey(tab) });
+  };
+
+  const handleFilePathChange = (from: string, to: string | null) => {
+    setPagePanelStates(current => {
+      const updated = { ...current };
+      for (const session of terminalSessions) {
+        const key = panelKey(session);
+        const next = updatePanelPaths(current[key], session.changedFiles, sessionFolder(session), from, to);
+        if (next) updated[key] = next;
+      }
+      return updated;
+    });
+  };
 
   const handleOpenFile = useCallback((sessionId: string, file: PanelFile) => {
     handleOpenTab(sessionId, { ...file, view: "file" });
@@ -2706,19 +2733,30 @@ export function App() {
   }, [activeWorkspaceId, closedWorkspaces, workspaces]);
 
   const workSurfaceHidden = activeSurface !== "work";
-  const pagePanel = activePage && pageSession ? (
+  const renderPanel = (shown: PanelTab, secondary: boolean) => pageSession ? (
     <PagePanel
-      key={pageKey}
+      key={secondary ? pageKey + "-reference" : pageKey}
       hidden={previewInColumn && !comparing}
-      onOpenFile={pageInColumn ? handleFilterFiles : undefined}
+      onOpenFile={pageInColumn && !secondary ? handleFilterFiles : undefined}
       agentLabel={tileKindMeta(sessionTileKind(pageSession)).label}
       folder={sessionFolder(pageSession)}
       now={now}
       since={pageSession.createdAt}
-      tabs={pageView.tabs}
-      active={activePage}
+      tabs={secondary ? [shown] : pageView.tabs.filter(tab => !comparing || tab !== reference)}
+      active={shown}
       changedFiles={pageSession.changedFiles}
-      onSelect={(tab) => handleOpenTab(pageSession.id, tab)}
+      onBeside={canPair ? tab => {
+        if (tab !== activePage) openTabBeside(tab);
+        else {
+          handleFilterFiles();
+          setBesidePicker(pageKey);
+        }
+      } : undefined}
+      onMove={(from, onto) => {
+        const order = movePanelTab(pageView.tabs, from, onto);
+        setPagePanelStates(current => ({ ...current, [pageKey]: { ...current[pageKey], order } }));
+      }}
+      onSelect={(tab) => secondary ? openTabBeside(tab) : handleOpenTab(pageSession.id, tab)}
       onCloseTab={(tab) => {
         handleCloseTab(pageSession.id, tab);
         if (!pageInColumn) returnToTerminal();
@@ -2726,7 +2764,7 @@ export function App() {
       onPastePath={(path) => void pasteContext(pageSession, droppedPathsText([path]))}
       onPasteText={(text) => void pasteContext(pageSession, text)}
       onFocusTerminal={returnToTerminal}
-      tools={pageInColumn && !toolsBeside ? {
+      tools={pageInColumn && !secondary && !toolsBeside ? {
         changes: pageSession.changedFiles?.length ?? 0,
         onShow: () => {
           setToolsTabs((current) => ({ ...current, [activeWorkspace.id]: "changes" }));
@@ -2737,8 +2775,9 @@ export function App() {
       } : undefined}
     />
   ) : null;
+  const pagePanel = activePage && renderPanel(activePage, false);
   const pointSession = activeSelectedSession && !isShellSession(activeSelectedSession) ? activeSelectedSession : null;
-  const previewPanel = activePreviewDockOpen || comparisonOpen ? (
+  const previewPanel = activePreviewDockOpen || (comparisonOpen && !reference) ? (
     <WorkspacePreviewPanel
       key={activeWorkspace.id}
       pointNote={pointNotes[activeWorkspace.id] ?? null}
@@ -2757,7 +2796,7 @@ export function App() {
         if (target.id === activeSelectedSession?.id) focusPane(target);
         else showSession(target);
       }}
-      behind={!previewInFront && !comparing}
+      behind={comparing ? !!reference : !previewInFront}
       candidates={activePreviewCandidates}
       refreshKey={activePreviewRefreshKey}
       selectedUrl={activeSelectedPreviewUrl}
@@ -2918,7 +2957,7 @@ export function App() {
             onBackToTerminal={comparing ? returnToTerminal : undefined}
             onCompare={canCompare && !newSessionOpen && !toolsOver ? () => {
               coverWithTools(activeWorkspace.id, false);
-              setComparison(pageKey);
+              setComparison({ key: pageKey });
             } : undefined}
             onReturn={visiting ? returnToWorkspace : undefined}
             needsYouButton={headerNeedsYou}
@@ -3221,11 +3260,19 @@ export function App() {
               changedFiles: activeInspectedSession.changedFiles ?? [],
               // The tree names files the way the session's folder is named, /private/var or /var.
               activePath: panelFile ? `${sessionFolder(activeInspectedSession).startsWith("/private/") ? "/private" : ""}${filePathOf(panelFile)}` : null,
-              onOpen: (path: string) => handleOpenTab(activeInspectedSession.id, {
-                view: VIEWABLE_FILE_PATH.test(path) ? "file" : "code",
-                path,
-                cwd: sessionFolder(activeInspectedSession),
+              ...(canPair && {
+                beside: { picking: besidePicker === pageKey, toggle: () => setBesidePicker(besidePicker ? null : pageKey) },
               }),
+              onOpen: (path: string, beside?: boolean) => {
+                const tab: PanelTab = {
+                  view: VIEWABLE_FILE_PATH.test(path) ? "file" : "code",
+                  path,
+                  cwd: sessionFolder(activeInspectedSession),
+                };
+                if (canPair && (beside || besidePicker === pageKey)) openTabBeside(tab);
+                else handleOpenTab(activeInspectedSession.id, tab);
+              },
+              onPathChange: handleFilePathChange,
               onPastePath: (path: string) => void pasteContext(activeInspectedSession, droppedPathsText([path])),
             } : null}
             timelineProps={{
@@ -3257,6 +3304,7 @@ export function App() {
                 onReset={handlePageWidthReset}
               />}
               {activeInspectedSession && previewPanel}
+              {comparing && reference && renderPanel(reference, true)}
               {pagePanel}
             </div>
           )}

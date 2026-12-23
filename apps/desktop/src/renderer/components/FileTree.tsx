@@ -15,28 +15,36 @@ export type FileTreeProps = {
   /** Changes when the agent edits files, so the tree and its marks are read again. */
   refreshKey: string;
   collapseRequest: number;
-  onOpen: (path: string) => void;
-  onPastePath: (path: string) => void;
+  showTechnical: boolean;
+  onOpen: (path: string, beside?: boolean) => void;
+  onImport: (folder: string, files: File[]) => void;
+  onMenu: (path: string, kind: "file" | "dir") => void;
 };
 
 /** The session's folder as a tree, read a folder at a time as it opens, with git's marks. */
-export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOpen, onPastePath }: FileTreeProps) {
+export function FileTree({ folder, activePath, refreshKey, collapseRequest, showTechnical, onOpen, onMenu, onImport }: FileTreeProps) {
   // Each folder keeps what was open in it, so switching sessions and back finds the tree as it was.
   const listings = useRef(new Map<string, Listing>());
   const listingFor = useCallback((root: string) => {
-    let listing = listings.current.get(root);
-    if (!listing) listings.current.set(root, listing = { children: {}, truncated: {}, expanded: new Set() });
+    const key = String(showTechnical) + root;
+    let listing = listings.current.get(key);
+    if (!listing) {
+      const expanded = listings.current.get(String(!showTechnical) + root)?.expanded ?? new Set<string>();
+      listing = { children: {}, truncated: {}, expanded };
+      listings.current.set(key, listing);
+    }
     return listing;
-  }, []);
+  }, [showTechnical]);
   const [, setVersion] = useState(0);
   const redraw = useCallback(() => setVersion((version) => version + 1), []);
   const [marks, setMarks] = useState<{ folder: string; marks: Record<string, WorkspaceFileMark> }>({ folder: "", marks: {} });
   const [error, setError] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async (root: string, dir: string): Promise<void> => {
-    const result = await getDesktopWorkspaceApi()?.listDir({ path: dir }).catch(() => null);
+    const result = await getDesktopWorkspaceApi()?.listDir({ path: dir, showTechnical }).catch(() => null);
     const listing = listingFor(root);
     if (!result?.ok) {
       if (dir === root) setError(result?.error ?? "This folder cannot be read.");
@@ -52,7 +60,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
     redraw();
     // A folder holding one folder shows as one row, so that folder is read too.
     if (result.entries.length === 1 && result.entries[0]!.kind === "dir") await load(root, childPath(dir, result.entries[0]!.name));
-  }, [listingFor, redraw]);
+  }, [listingFor, redraw, showTechnical]);
 
   const refresh = useCallback((root: string) => {
     const listing = listingFor(root);
@@ -104,11 +112,11 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
     if (next && !listing.children[path]) void load(folder, path);
   };
 
-  const activate = (index: number) => {
+  const activate = (index: number, beside: boolean) => {
     const row = rows[index];
     if (!row) return;
     if (row.kind === "dir") toggle(row.path);
-    else onOpen(row.path);
+    else onOpen(row.path, beside);
   };
 
   const focusRow = (index: number) => {
@@ -128,7 +136,7 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
       End: () => focusRow(rows.length - 1),
       ArrowRight: () => (row.kind === "dir" && !row.expanded ? toggle(row.path, true) : row.kind === "dir" ? focusRow(focusedIndex + 1) : undefined),
       ArrowLeft: () => (row.kind === "dir" && row.expanded ? toggle(row.path, false) : focusRow(parentRowIndex(rows, focusedIndex))),
-      Enter: () => activate(focusedIndex),
+      Enter: () => activate(focusedIndex, event.shiftKey),
     } as Record<string, () => void>)[event.key];
     if (!handled) return;
     event.preventDefault();
@@ -154,14 +162,31 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
             className="file-tree-row"
             style={{ paddingLeft: 8 + row.depth * 16 }}
             title={relativePath(folder, row.path)}
-            onClick={() => {
+            onClick={event => {
               setFocusedPath(row.path);
-              activate(index);
+              activate(index, event.shiftKey);
+            }}
+            data-import={dropTarget === row.path || undefined}
+            onDragOver={event => {
+              if (row.kind !== "dir" || !event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+              setDropTarget(row.path);
+            }}
+            onDragLeave={event => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+            }}
+            onDrop={event => {
+              setDropTarget(null);
+              if (row.kind !== "dir" || !event.dataTransfer.files.length) return;
+              event.preventDefault();
+              onImport(row.path, Array.from(event.dataTransfer.files));
             }}
             onContextMenu={(event) => {
               event.preventDefault();
               setFocusedPath(row.path);
-              showFileMenu({ folder, path: row.path, kind: row.kind, onOpen, onPastePath });
+              event.stopPropagation();
+              onMenu(row.path, row.kind);
             }}
           >
             {row.kind === "dir"
@@ -179,20 +204,4 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, onOp
 
 function relativePath(folder: string, path: string): string {
   return path.slice(folder.replace(/\/+$/, "").length + 1);
-}
-
-/** A file's native menu, from the tree or the filter; the context-menu key and Shift F10 open it too. */
-export function showFileMenu({ folder, path, kind, onOpen, onPastePath }: {
-  folder: string;
-  path: string;
-  kind: "file" | "dir";
-  onOpen: (path: string) => void;
-  onPastePath: (path: string) => void;
-}): void {
-  void getDesktopWorkspaceApi()?.fileMenu({ kind }).catch(() => null).then((choice) => {
-    if (choice === "open") onOpen(path);
-    else if (choice === "paste") onPastePath(path);
-    else if (choice === "copy" || choice === "copy-relative") void navigator.clipboard?.writeText(choice === "copy" ? path : relativePath(folder, path));
-    else if (choice === "reveal") void getDesktopWorkspaceApi()?.revealPath({ path });
-  });
 }

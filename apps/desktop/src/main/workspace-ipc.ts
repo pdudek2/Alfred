@@ -17,6 +17,7 @@ import {
   type WorkspaceStateSetRequest,
   type WorkspaceStateSnapshot,
 } from "../shared/workspace-ipc.js";
+import { hasVisualStudioCode, importWorkspaceFiles, manageWorkspaceFile } from "./workspace-files.js";
 import { openExternalUrl } from "./external-url.js";
 import { openExternalTerminal } from "./external-terminal.js";
 import type { WorkspaceStore } from "./workspace-store.js";
@@ -157,21 +158,48 @@ export function registerWorkspaceIpc(store: WorkspaceStore, agentPages: AgentPag
       return { ok: false, error: "Folder does not exist." };
     }
   });
-  trustedIpc.handle(workspaceChannels.fileMenu, (event, request) => new Promise<WorkspaceFileMenuChoice>((resolve) => {
-    const file = (request as { kind?: unknown } | null)?.kind !== "dir";
-    const item = (label: string, choice: WorkspaceFileMenuChoice) => ({ label, click: () => resolve(choice) });
-    const menu = Menu.buildFromTemplate([
-      ...(file ? [item("Open", "open"), { type: "separator" as const }] : []),
-      item("Paste Path into Terminal", "paste"),
-      item("Copy Path", "copy"),
-      item("Copy Relative Path", "copy-relative"),
-      { type: "separator" },
-      item("Show in Finder", "reveal"),
-    ]);
-    // The menu closes before its item's click runs; a pick made by then wins.
-    const window = BrowserWindow.fromWebContents(event.sender);
-    menu.popup({ ...(window ? { window } : {}), callback: () => setTimeout(() => resolve(null)) });
-  }));
+  trustedIpc.handle(workspaceChannels.importFiles, async (event, request) => {
+    let paths = request?.paths;
+    if (paths === undefined) {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const options: OpenDialogOptions = { title: "Import local files", properties: ["openFile", "multiSelections", "noResolveAliases"] };
+      const selection = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
+      if (selection.canceled) return { ok: true, paths: [] };
+      paths = selection.filePaths;
+    }
+    return importWorkspaceFiles(request?.folder, paths, await allowedWorkspaceRoots(store, options));
+  });
+  trustedIpc.handle(workspaceChannels.manageFile, async (_event, request) =>
+    manageWorkspaceFile(request, await allowedWorkspaceRoots(store, options), path => shell.trashItem(path)),
+  );
+  trustedIpc.handle(workspaceChannels.fileMenu, async (event, request) => {
+    const kind = request?.kind;
+    const canEdit = kind === "file" || (kind !== "tab" && await hasVisualStudioCode());
+    return new Promise<WorkspaceFileMenuChoice>((resolve) => {
+      const item = (label: string, choice: WorkspaceFileMenuChoice) => ({ label, click: () => resolve(choice) });
+      const menu = Menu.buildFromTemplate(kind === "tab" ? [
+        ...(request.canPair ? [item("Open beside", "beside")] : []),
+        item("Copy path", "copy"),
+        { type: "separator" },
+        item("Close tab", "close"),
+      ] : [
+        ...(kind === "file" ? [item("Open", "open")] : []),
+        ...(canEdit ? [item("Open in Editor", "editor"), { type: "separator" as const }] : []),
+        item("New File", "new-file"),
+        item("New Folder", "new-folder"),
+        ...(kind === "root" ? [] : [item("Rename", "rename"), item("Move to Trash", "trash")]),
+        { type: "separator" },
+        item("Paste Path into Terminal", "paste"),
+        item("Copy Path", "copy"),
+        item("Copy Relative Path", "copy-relative"),
+        { type: "separator" },
+        item("Show in Finder", "reveal"),
+      ]);
+      // The menu closes before its item's click runs; a pick made by then wins.
+      const window = BrowserWindow.fromWebContents(event.sender);
+      menu.popup({ ...(window ? { window } : {}), callback: () => setTimeout(() => resolve(null)) });
+    });
+  });
   trustedIpc.handle(workspaceChannels.revealPath, async (_event, request) => {
     const result = await resolveWorkspacePathForReveal(request, { allowedRoots: await allowedWorkspaceRoots(store, options) });
     if (result.ok) {

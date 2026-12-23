@@ -1,5 +1,5 @@
 import type { TerminalFileChange } from "../shared/terminal-ipc";
-import { PAGE_PATH } from "../shared/workspace-ipc";
+import { PAGE_PATH, VIEWABLE_FILE_PATH } from "../shared/workspace-ipc";
 import { sessionFolder } from "./workspace-path-matching";
 import type { SessionTile } from "./session-state";
 
@@ -22,6 +22,7 @@ export function panelKey(session: Pick<SessionTile, "id" | "workspaceId" | "cwd"
  */
 export type PagePanelState = {
   opened?: PanelTab[];
+  order?: string[];
   closedPages?: Record<string, string>;
   active?: { key: string; lastEdit: string };
   hidden?: boolean;
@@ -71,6 +72,10 @@ export function pagePanelView(
     .map((page) => ({ view: "page" as const, path: page.path, cwd: folder }))
     .sort((a, b) => fileName(a.path).localeCompare(fileName(b.path)));
   const tabs = [...pageTabs, ...(state?.opened ?? [])];
+  if (state?.order) {
+    const rank = new Map(state.order.map((key, index) => [key, index]));
+    tabs.sort((a, b) => (rank.get(tabKey(a)) ?? rank.size) - (rank.get(tabKey(b)) ?? rank.size));
+  }
   if (state?.hidden) return { tabs, active: null };
   const lastPage = pages.at(-1);
   const lastPageTab = pageTabs.find((tab) => tab.path === lastPage?.path) ?? null;
@@ -94,6 +99,7 @@ export function openTab(state: PagePanelState | undefined, files: readonly Termi
   }
   return {
     opened,
+    ...(state?.order && { order: state.order }),
     closedPages,
     active: { key, lastEdit: lastPageEdit(agentPages(files)) },
   };
@@ -110,6 +116,7 @@ export function closeTab(
   const { tabs, active } = pagePanelView(files, folder, { ...state, hidden: false });
   const page = tab.view === "page" ? agentPages(files).find((item) => item.path === tab.path) : undefined;
   const next: PagePanelState = {
+    ...(state?.order && { order: state.order.filter(item => item !== key) }),
     opened: (state?.opened ?? []).filter((item) => tabKey(item) !== key),
     closedPages: page ? { ...state?.closedPages, [page.path]: pageEdit(page) } : { ...state?.closedPages },
   };
@@ -118,6 +125,46 @@ export function closeTab(
   const index = tabs.findIndex((item) => tabKey(item) === key);
   const shown = active && tabKey(active) !== key ? active : remaining[Math.min(Math.max(index, 0), remaining.length - 1)]!;
   return { ...next, active: { key: tabKey(shown), lastEdit: lastPageEdit(agentPages(files)) }, ...(state?.hidden ? { hidden: true } : {}) };
+}
+
+export function movePanelTab(tabs: readonly PanelTab[], from: string, onto: string): string[] {
+  const order = tabs.map(tabKey);
+  const start = order.indexOf(from);
+  const end = order.indexOf(onto);
+  if (start >= 0 && end >= 0) {
+    order.splice(start, 1);
+    order.splice(end, 0, from);
+  }
+  return order;
+}
+
+export function updatePanelPaths(
+  state: PagePanelState | undefined, files: readonly TerminalFileChange[] | undefined, folder: string,
+  from: string, to: string | null,
+): PagePanelState | undefined {
+  const { tabs, active } = pagePanelView(files, folder, { ...state, hidden: false });
+  const source = filePathOf({ path: from, cwd: folder });
+  const affected = tabs.filter(tab => filePathOf(tab) === source || filePathOf(tab).startsWith(source + "/"));
+  if (!affected.length) return state;
+  let next = state;
+  for (const tab of affected) {
+    if (!to || tab.view === "page") next = closeTab(next, files, folder, tab);
+  }
+  if (!to) return next;
+  const moved = (tab: PanelTab): PanelTab => {
+    if (!affected.includes(tab)) return tab;
+    const path = to + filePathOf(tab).slice(source.length);
+    return { ...tab, path, view: VIEWABLE_FILE_PATH.test(path) ? "file" : "code" };
+  };
+  const opened = new Map(tabs.filter(tab => tab.view !== "page" || affected.includes(tab)).map(tab => {
+    const item = moved(tab);
+    return [tabKey(item), item];
+  }));
+  return {
+    ...next, opened: [...opened.values()], hidden: !!state?.hidden,
+    ...(state?.order && { order: tabs.map(tab => tabKey(moved(tab))) }),
+    ...(active && { active: { key: tabKey(moved(active)), lastEdit: lastPageEdit(agentPages(files)) } }),
+  };
 }
 
 export function hidePanel(state: PagePanelState | undefined): PagePanelState {

@@ -11,6 +11,8 @@ import { CSV_VIEW_START, CsvView } from "./CsvView";
 import { FileView } from "./FileView";
 import "./page-panel.css";
 
+const TAB_DRAG = "application/x-alfred-file-tab";
+
 type PageContent = { path: string; url: string; modifiedAt: number } | { path: string; url: null };
 
 export type PagePanelProps = {
@@ -21,6 +23,8 @@ export type PagePanelProps = {
   active: PanelTab;
   changedFiles: TerminalFileChange[] | undefined;
   onSelect: (tab: PanelTab) => void;
+  onBeside?: ((tab: PanelTab) => void) | undefined;
+  onMove: (from: string, onto: string) => void;
   onOpenFile?: (() => void) | undefined;
   hidden?: boolean;
   onCloseTab: (tab: PanelTab) => void;
@@ -54,7 +58,7 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
-export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, hidden, onOpenFile, onCloseTab, onFocusTerminal, onPastePath, onPasteText, onSelect }: PagePanelProps) {
+export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, hidden, onBeside, onMove, onOpenFile, onCloseTab, onFocusTerminal, onPastePath, onPasteText, onSelect }: PagePanelProps) {
   const { prefs } = usePreferences();
   const [content, setContent] = useState<PageContent | null>(null);
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
@@ -78,9 +82,23 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
 
   const shown = page && content?.path === pagePath ? content : null;
   const activeKey = tabKey(active);
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  const menu = async (tab: PanelTab) => {
+    const choice = await getDesktopWorkspaceApi()?.fileMenu({ kind: "tab", canPair: !!onBeside }).catch(() => null);
+    if (choice === "beside") onBeside?.(tab);
+    else if (choice === "copy") await navigator.clipboard.writeText(filePathOf(tab));
+    else if (choice === "close") onCloseTab(tab);
+  };
   const selectedTab = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!hidden) selectedTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const slot = selectedTab.current;
+    if (hidden || !slot?.parentElement) return;
+    const reveal = () => slot.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(slot.parentElement);
+    return () => observer.disconnect();
   }, [activeKey, hidden]);
   const codeChange = active.view === "code" ? change(active) : undefined;
 
@@ -88,10 +106,29 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
     <section className="page-panel" hidden={hidden} aria-label={`${active.view === "page" ? "Page" : active.view === "code" ? "Code" : "File"} ${fileName(active.path)}`}>
       <header className="page-panel-top">
         <div className="page-panel-tabs" role="tablist" aria-label="Pages and files">
-          {tabs.map((tab) => {
+          {tabs.map((tab, index) => {
             const selected = tabKey(tab) === activeKey;
             return (
-              <div key={tabKey(tab)} ref={selected ? selectedTab : null} className="page-panel-tab-slot" role="presentation" data-selected={selected}>
+              <div key={tabKey(tab)} ref={selected ? selectedTab : null} className="page-panel-tab-slot" role="presentation" data-selected={selected}
+                data-insert={drag?.over === index && drag.from !== index ? drag.from < index ? "after" : "before" : undefined}
+                onContextMenu={event => {
+                  event.preventDefault();
+                  void menu(tab);
+                }}
+                onDragOver={event => {
+                  if (!drag || !event.dataTransfer.types.includes(TAB_DRAG)) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  if (drag.over !== index) setDrag({ ...drag, over: index });
+                }}
+                onDrop={event => {
+                  if (!drag) return;
+                  event.preventDefault();
+                  const from = event.dataTransfer.getData(TAB_DRAG);
+                  if (from && from !== tabKey(tab)) onMove(from, tabKey(tab));
+                  setDrag(null);
+                }}
+              >
                 <button
                   type="button"
                   role="tab"
@@ -99,7 +136,14 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
                   aria-keyshortcuts="Delete"
                   className="page-panel-tab"
                   title={tab.path}
-                  onClick={() => onSelect(tab)}
+                  draggable={tabs.length > 1}
+                  onDragStart={event => {
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData(TAB_DRAG, tabKey(tab));
+                    setDrag({ from: index, over: index });
+                  }}
+                  onDragEnd={() => setDrag(null)}
+                  onClick={event => event.shiftKey && onBeside && !selected ? onBeside(tab) : onSelect(tab)}
                   onKeyDown={(event) => {
                     if (event.key === "Delete" || event.key === "Backspace") onCloseTab(tab);
                   }}
