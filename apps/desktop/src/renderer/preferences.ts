@@ -22,7 +22,7 @@ export type Preferences = {
   compact: boolean;
   preview: boolean;
   restore: boolean;
-  pin: "sessions" | "analytics";
+  pin: "sessions" | "analytics" | null;
   projects: string[];
   keys: typeof defaultKeys;
   toolsTabs: Record<string, ToolsTab>;
@@ -70,7 +70,7 @@ export function parsePreferences(value: unknown): Preferences {
   if (raw.wide && typeof raw.wide === "object") {
     prefs.wide = Object.fromEntries(Object.entries(raw.wide).filter(([, value]) => typeof value === "boolean"));
   }
-  if (raw.pin === "analytics") prefs.pin = raw.pin;
+  if (raw.pin === "analytics" || raw.pin === null) prefs.pin = raw.pin;
   if (Array.isArray(raw.projects)) prefs.projects = raw.projects.filter(id => typeof id === "string");
   if (typeof raw.size === "number" && Number.isInteger(raw.size) && raw.size >= 11 && raw.size <= 20) prefs.size = raw.size;
   if (raw.face && Object.hasOwn(faces, raw.face)) prefs.face = raw.face;

@@ -138,8 +138,8 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
   // Settings uses the New sheet's 30 px buttons.
   await expectMinimumHeight(privacy.getByRole("button", { name: "Keep recent" }), 30);
   expect(await collectControlOverflowEvidence(page, {
-    controlSelector: ".settings-page button:not(:disabled)",
-    verticalScrollOwners: [{ id: "settings-page", label: "Settings page", selector: ".settings-page" }],
+    controlSelector: ".settings-content button:not(:disabled)",
+    verticalScrollOwners: [{ id: "settings-content", label: "Settings content", selector: ".settings-content" }],
   })).toEqual([]);
 
   await selectSurface(page, "History");

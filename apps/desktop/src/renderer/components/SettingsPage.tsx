@@ -7,9 +7,11 @@ import type {
   DesktopStateClearSavedTerminalDataResult,
   DesktopStateRevealFileResult,
 } from "../../shared/desktop-state-ipc";
+import { PageHeader } from "./PageHeader";
 import "./settings-page.css";
 
 export type SettingsPageProps = {
+  sidebarControls?: ReactNode;
   gemini: boolean;
   deepSeek: boolean;
   saveStatus: DesktopSaveStatus;
@@ -23,6 +25,7 @@ export type SettingsPageProps = {
 
 /** Settings is a surface beside Deck and History; Escape leaves it as it leaves History. */
 export function SettingsPage({
+  sidebarControls,
   gemini,
   deepSeek,
   saveStatus,
@@ -94,13 +97,13 @@ export function SettingsPage({
         else onLeave();
       }}
     >
-      <header className="settings-header">
-        <h1 ref={headingRef} tabIndex={-1}>Settings</h1>
+      <PageHeader title="Settings" headingRef={headingRef} onLeave={onLeave} sidebarControls={sidebarControls}>
         <Choice label="Settings category" options={sections} value={section} onChange={choice => {
           setClearArmed(false);
           setSection(choice);
         }} />
-      </header>
+      </PageHeader>
+      <div className="settings-content">
       {error && <div role="alert" className="settings-notice error">
         Preferences could not be saved. Changes apply to this window only.
         <button className="settings-button" onClick={() => update({})}>Retry</button>
@@ -185,6 +188,7 @@ export function SettingsPage({
           </div>
         )}
       </section>}
+      </div>
     </section>
   );
 }

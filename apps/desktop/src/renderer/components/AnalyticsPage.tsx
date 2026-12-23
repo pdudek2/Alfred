@@ -1,4 +1,3 @@
-import { ArrowLeft } from "lucide-react";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AGENT_LABELS } from "../../shared/agent-command";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../../shared/analytics-ipc";
 import { dayLabel } from "../session-time";
 import { TileKindIcon } from "../tile-kind-icon";
+import { PageHeader } from "./PageHeader";
 import "./analytics.css";
 
 type AnalyticsPageProps = {
@@ -110,17 +110,12 @@ export function AnalyticsPage({ api, onLeave, sidebarControls, projects, view, s
         onLeave();
       }}
     >
-      <header className="analytics-header">
-        {sidebarControls}
-        <button type="button" className="analytics-back" onClick={onLeave} aria-label="Close Analytics" title="Back to workspace">
-          <ArrowLeft size={17} aria-hidden="true" />
-        </button>
-        <h1 ref={headingRef} tabIndex={-1}>Analytics</h1>
+      <PageHeader title="Analytics" headingRef={headingRef} onLeave={onLeave} sidebarControls={sidebarControls}>
         <Segmented label="Analytics view" options={VIEWS} value={tab} onChange={tab => {
           scroll.current = 0;
           update({ tab, scrollTop: 0 });
         }} />
-      </header>
+      </PageHeader>
       <div className="analytics-content" ref={contentRef}>
         <div className="analytics-controls">
           <select aria-label="Analytics project" value={projectId} onChange={event => changeScope({ projectId: event.target.value })}>

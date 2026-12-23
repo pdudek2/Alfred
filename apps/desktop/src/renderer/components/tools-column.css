@@ -166,7 +166,7 @@
   justify-content: space-between;
   flex: none;
   padding: 5px 0;
-  background: var(--surface-canvas);
+  background: var(--surface-side);
   border-top: 1px solid var(--border);
 }
 

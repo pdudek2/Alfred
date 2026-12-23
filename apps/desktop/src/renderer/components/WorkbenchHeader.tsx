@@ -70,14 +70,13 @@ export function WorkbenchHeader({
   onSwap, multiple, stacked, onRotate,
 }: WorkbenchHeaderProps) {
   const { prefs } = usePreferences();
-  if (activeSurface === "analytics" || activeSurface === "sessions") return null;
-  const onDeck = activeSurface === "work";
-  const session = onDeck ? selectedSession : null;
+  if (activeSurface !== "work") return null;
+  const session = selectedSession;
   const kind = session && sessionTileKind(session);
   const state = session ? sessionState(session, "ready", now) : null;
 
   return (
-    <header className={`workbench-header${multiple && onDeck && !onBackToTerminal ? " has-pair" : ""}`} data-testid="workbench-header">
+    <header className={`workbench-header${multiple && !onBackToTerminal ? " has-pair" : ""}`} data-testid="workbench-header">
       {onShowSidebar && <ShowSidebarButton onClick={onShowSidebar} />}
       {onBackToTerminal ? (
         <button type="button" className="visit-back" onClick={onBackToTerminal}>
@@ -92,7 +91,7 @@ export function WorkbenchHeader({
         </button>
       )}
       {needsYouButton}
-      <nav className={multiple && onDeck && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
+      <nav className={multiple && !onBackToTerminal ? "visually-hidden" : "workbench-breadcrumb"} aria-label="Breadcrumb">
         {session && kind && state ? (
           <>
             <span className={`session-meta-kind kind-${kind}`} title={tileKindMeta(kind).label}>
@@ -107,14 +106,14 @@ export function WorkbenchHeader({
             </span>
           </>
         ) : (
-          <span className="workbench-breadcrumb-current" title={onDeck ? projectDetail : undefined}>
-            <span className="workbench-surface-title">{onDeck ? projectLabel : "Settings"}</span>
+          <span className="workbench-breadcrumb-current" title={projectDetail}>
+            <span className="workbench-surface-title">{projectLabel}</span>
           </span>
         )}
       </nav>
-      {onDeck && <div className="workbench-session-meta" ref={sessionMetaRef} />}
+      <div className="workbench-session-meta" ref={sessionMetaRef} />
       {!onBackToTerminal && <div className="workbench-actions">
-        {onDeck && (previewAvailable || openFiles) && (
+        {(previewAvailable || openFiles) && (
           <>
             {openFiles && (() => {
               const label = `${filesOpen ? "Hide" : "Show"} open files, ${fileName(openFiles.active.path)}${openFiles.more > 0 ? ` and ${openFiles.more} more` : ""}`;
@@ -154,23 +153,23 @@ export function WorkbenchHeader({
             <span className="workbench-divider" aria-hidden="true" />
           </>
         )}
-        {onDeck && onBrowseFiles && !openFiles && (
+        {onBrowseFiles && !openFiles && (
           <button type="button" aria-label="Browse files" title="Browse files" onClick={onBrowseFiles}>
             <FolderOpen size={15} /> Files
           </button>
         )}
-        {onDeck && onRotate && (
+        {onRotate && (
           <button type="button" className="workbench-preview-toggle" onClick={onRotate}
             title={stacked ? "Arrange side by side" : "Stack vertically"} aria-label={stacked ? "Arrange side by side" : "Stack vertically"}>
             {stacked ? <Columns2 size={15} /> : <Rows2 size={15} />}
           </button>
         )}
-        {onDeck && onSwap && (
+        {onSwap && (
           <button type="button" className="workbench-preview-toggle" aria-label="Swap panes" title="Swap panes" onClick={onSwap}>
             <ArrowLeftRight size={15} />
           </button>
         )}
-        {onDeck && onSplit && (
+        {onSplit && (
           <button type="button" className="workbench-preview-toggle terminal-split-action" aria-label={multiple ? "Layout" : "Split terminal"}
             title={multiple ? "Arrange terminals" : "Open a running terminal or start a new one beside this one"} onClick={onSplit}>
             {multiple ? <LayoutGrid size={14} /> : <Columns2 size={14} />}<span>{multiple ? "Layout" : "Split"}</span>

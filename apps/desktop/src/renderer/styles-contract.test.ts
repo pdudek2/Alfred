@@ -270,17 +270,18 @@ describe("renderer CSS contracts", () => {
     const expectedTokens = {
       "--signal": "#E29B6E",
       "--surface-terminal": "#101010",
-      "--surface-canvas": "#060607",
-      "--surface-panel": "#0E0E10",
-      "--surface-raised": "#151518",
+      "--surface-canvas": "#101011",
+      "--surface-side": "#171719",
+      "--surface-panel": "#222224",
+      "--surface-raised": "#1B1B1D",
       "--surface-chrome": "#131315",
       "--surface-active-pane": "#2A2A2E",
-      "--surface-control": "#151518",
-      "--surface-control-hover": "#1C1C20",
+      "--surface-control": "#1F1F21",
+      "--surface-control-hover": "#2A2A2C",
       "--text-primary": "#F0F0F2",
       "--text-secondary": "#CACACF",
-      "--text-muted": "#96969E",
-      "--text-faint": "#8A8A93",
+      "--text-muted": "#A3A4AA",
+      "--text-faint": "#929399",
       "--border": "rgba(255, 255, 255, 0.05)",
       "--border-strong": "rgba(255, 255, 255, 0.082)",
     };
@@ -294,6 +295,7 @@ describe("renderer CSS contracts", () => {
     expect(root).toContain("--radius-control: 10px");
     expect(root).toContain("--radius-panel: 14px");
     expect(contrastRatio(rootToken("--text-muted"), rootToken("--surface-canvas"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(rootToken("--text-faint"), rootToken("--surface-side"))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(rootToken("--text-muted"), rootToken("--surface-panel"))).toBeGreaterThanOrEqual(4.5);
     // Faint hints sit on raised and hovered controls too.
     expect(contrastRatio(rootToken("--text-faint"), rootToken("--surface-control-hover"))).toBeGreaterThanOrEqual(4.5);
@@ -614,9 +616,6 @@ describe("renderer CSS contracts", () => {
     expect(tokenDefinitionCount("--text-muted")).toBe(1);
     expect(tokenDefinitionCount("--text-faint")).toBe(1);
 
-    expect(rootToken("--surface-chrome")).toBe("#131315");
-    expect(rootToken("--surface-control")).toBe("#151518");
-    expect(rootToken("--surface-control-hover")).toBe("#1C1C20");
     expect(styles).not.toMatch(/--flat-/);
     expect(styles).not.toMatch(/--proto-/);
     expect(styles).not.toMatch(/ALFRED CLEAN FLAT v4/);
@@ -812,12 +811,13 @@ describe("renderer CSS contracts", () => {
 
   it("keeps Settings tabs aligned with flat rows on the canvas", () => {
     const page = singleTopLevelRuleBodyIn(settingsStyles, ".settings-page");
+    const content = singleTopLevelRuleBodyIn(settingsStyles, ".settings-content");
     const rows = singleTopLevelRuleBodyIn(settingsStyles, ".settings-row");
 
     // Rows divided by hairlines on the canvas, no panel and no nested cards.
-    expect(page).toContain("overflow-y: auto");
-    expect(page).not.toContain("background");
-    expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-page > *")).toContain("max-width: 760px");
+    expect(page).toContain("--page-inset: max(40px, (100% - 760px) / 2)");
+    expect(content).toContain("overflow: hidden auto");
+    expect(page + content).not.toContain("background");
     expect(rows).toContain("border-bottom: 1px solid var(--border)");
     expect(rows).not.toContain("background");
     expect(singleTopLevelRuleBodyIn(settingsStyles, ".settings-segmented")).toContain("background: var(--surface-control)");

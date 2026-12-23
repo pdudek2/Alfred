@@ -3301,6 +3301,7 @@ export function App() {
             {activeSurface === "settings" && (
               <div className="surface-panel active">
                 <SettingsPage
+                  sidebarControls={sidebarControls}
                   gemini={geminiAvailable}
                   deepSeek={deepSeekAvailable}
                   saveStatus={desktopSaveStatus}

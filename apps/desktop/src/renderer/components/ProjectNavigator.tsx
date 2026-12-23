@@ -66,27 +66,34 @@ export type ProjectNavigatorProps = {
 };
 
 const VIEWS = [
-  { id: "sessions", label: "History", icon: History },
-  { id: "analytics", label: "Analytics", icon: ChartNoAxesColumn },
+  { id: "sessions", label: "History", detail: "Find and resume sessions", icon: History },
+  { id: "analytics", label: "Analytics", detail: "Usage, costs and workflow", icon: ChartNoAxesColumn },
 ] as const;
 
 function ViewSwitcher({ activeSurface, onSelectSurface, onOpenSettings }: Pick<ProjectNavigatorProps, "activeSurface" | "onSelectSurface" | "onOpenSettings">) {
   const { prefs, update } = usePreferences();
-  const shortcut = VIEWS.find(view => view.id === prefs.pin) ?? VIEWS[0];
-  const items = [
-    ...VIEWS.map(view => ({ id: view.id, label: view.label, run: () => onSelectSurface(view.id) })),
-    ...VIEWS.filter(view => view !== shortcut).map(view => ({
-      id: "pin-" + view.id, label: "Pin " + view.label, run: () => update({ pin: view.id }),
-    })),
-  ];
+  const shortcut = VIEWS.find(view => view.id === prefs.pin);
+  const items = VIEWS.map(({ icon: Icon, ...view }) => ({
+    ...view,
+    icon: <Icon size={17} />,
+    run: () => onSelectSurface(view.id),
+    pin: {
+      label: "Pin " + view.label,
+      pressed: view.id === prefs.pin,
+      run: () => update({ pin: view.id === prefs.pin ? null : view.id }),
+    },
+  }));
   return (
     <footer className="navigator-footer">
-      <ChromeMenu label="Views" title="Views" items={items}>
+      <ChromeMenu label="Views" title="Views" items={items}
+        current={activeSurface !== prefs.pin && VIEWS.some(view => view.id === activeSurface)}>
         <LayoutGrid size={15} /> Views <ChevronUp size={11} />
       </ChromeMenu>
-      <button type="button" aria-current={activeSurface === shortcut.id ? "page" : undefined} onClick={() => onSelectSurface(shortcut.id)}>
-        <shortcut.icon size={15} /> {shortcut.label}
-      </button>
+      {shortcut && (
+        <button type="button" aria-current={activeSurface === shortcut.id ? "page" : undefined} onClick={() => onSelectSurface(shortcut.id)}>
+          <shortcut.icon size={15} /> {shortcut.label}
+        </button>
+      )}
       <button type="button" aria-label="Settings" title="Settings" aria-current={activeSurface === "settings" ? "page" : undefined} onClick={onOpenSettings}>
         <Settings2 size={16} />
       </button>

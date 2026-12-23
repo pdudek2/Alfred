@@ -142,7 +142,7 @@ const overlayProbes: Record<"command-palette" | "settings", CssOwnerProbe[]> = {
       properties: ["display", "width", "max-height", "overflow", "background-color", "border-radius"] },
   ],
   settings: [
-    { name: "settings-page", selector: ".settings-page", required: true,
+    { name: "settings-content", selector: ".settings-content", required: true,
       properties: ["display", "min-height", "overflow-x", "overflow-y", "padding", "background-color"] },
     { name: "settings-section", selector: ".settings-section", required: true, properties: ["max-width"] },
     {
@@ -465,10 +465,10 @@ test("captures deterministic CSS ownership evidence across core states and overl
   expect(
     afterContext.workspaceGridColumns.trim().split(/\s+/),
   ).toHaveLength(2);
-  // Details holds the right column: 320px wide, inside the frame's 16px gutter.
+  // Tools holds the right column: 320px of content inside 16px margins, flush with the window edge.
   expect(afterContext.context.position).toBe("static");
-  expect(afterContext.context.rightGap).toBeCloseTo(16, 0);
-  expect(afterContext.context.width).toBeCloseTo(320, 0);
+  expect(afterContext.context.rightGap).toBeCloseTo(0, 0);
+  expect(afterContext.context.width).toBeCloseTo(352, 0);
   expect(afterContext.context.overlapWithTerminal).toBeLessThanOrEqual(0);
   await expect(page.getByLabel("Project preview")).toHaveCount(0);
   await proveFirstXtermIdentity(page, hostHandle, screenHandle, "Details");
@@ -510,8 +510,8 @@ test("captures deterministic CSS ownership evidence across core states and overl
   expect(narrowContextGeometry.workspaceGridColumns.trim().split(/\s+/)).toHaveLength(2);
   // The rail no longer collapses, and Details stays a column beside the terminal instead of covering it.
   expect(narrowContextGeometry.context.position).toBe("static");
-  expect(narrowContextGeometry.context.rightGap).toBeCloseTo(16, 0);
-  expect(narrowContextGeometry.context.width).toBeCloseTo(1120 * 0.24, 0);
+  expect(narrowContextGeometry.context.rightGap).toBeCloseTo(0, 0);
+  expect(narrowContextGeometry.context.width).toBeCloseTo(1120 * 0.24 + 32, 0);
   expect(narrowContextGeometry.context.overlapWithTerminal).toBeLessThanOrEqual(0);
   const narrowContextEvidence = await capture("context-narrow", [...frameProbes, ...terminalProbes, ...contextProbes]);
   expect(narrowContextEvidence.documentOverflowX, "Narrow Context must not create horizontal document overflow")
@@ -587,11 +587,11 @@ test("captures deterministic CSS ownership evidence across core states and overl
     expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(30);
   }
   expect(await collectControlOverflowEvidence(page, {
-    controlSelector: ".settings-page button:not(:disabled)",
+    controlSelector: ".settings-content button:not(:disabled)",
     verticalScrollOwners: [{
-      id: "settings-page",
-      label: "Settings page",
-      selector: ".settings-page",
+      id: "settings-content",
+      label: "Settings content",
+      selector: ".settings-content",
     }],
   }), "Narrow Settings controls must remain within their scroll owner").toEqual([]);
   await selectSurface(page, "Work");
@@ -620,11 +620,11 @@ test("captures deterministic CSS ownership evidence across core states and overl
     expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(30);
   }
   expect(await collectControlOverflowEvidence(page, {
-    controlSelector: ".settings-page button:not(:disabled)",
+    controlSelector: ".settings-content button:not(:disabled)",
     verticalScrollOwners: [{
-      id: "settings-page",
-      label: "Settings page",
-      selector: ".settings-page",
+      id: "settings-content",
+      label: "Settings content",
+      selector: ".settings-content",
     }],
   }), "Wide Settings controls must remain within their scroll owner").toEqual([]);
   await selectSurface(page, "Work");
