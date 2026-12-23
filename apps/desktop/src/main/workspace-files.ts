@@ -5,6 +5,19 @@ import { promisify } from "node:util";
 import type { FileOperation, FileOperationResult } from "../shared/workspace-ipc.js";
 import { canonicalWorkspacePath } from "./workspace-path.js";
 
+const open = promisify(execFile);
+const codeBundle = "com.microsoft.VSCode";
+
+export async function hasVisualStudioCode() {
+  // With no file to reveal, Launch Services only checks the application registration.
+  return process.platform === "darwin" && await open("/usr/bin/open", ["-R", "-b", codeBundle]).then(() => true, () => false);
+}
+
+export function editorArgs(file: string, directory: boolean, hasCode: boolean) {
+  if (hasCode) return ["-b", codeBundle, file];
+  return directory ? null : ["-t", file];
+}
+
 const occupied = "That name is already in use.";
 const protectedPath = "This location is protected.";
 const contains = (root: string, file: string) => file === root || file.startsWith(root + path.sep);
@@ -66,7 +79,9 @@ export async function manageWorkspaceFile(
       await trash(file);
     } else if (action === "editor") {
       if (process.platform !== "darwin") throw new Error("Open in Editor requires macOS.");
-      await promisify(execFile)("/usr/bin/open", ["-b", "com.apple.TextEdit", file]);
+      const args = editorArgs(file, directory, await hasVisualStudioCode());
+      if (!args) throw new Error("Opening a folder requires Visual Studio Code.");
+      await open("/usr/bin/open", args);
     } else {
       if (!("name" in request) || !validName(request.name)) throw new Error("Enter a single file or folder name outside .git.");
       const rename = action === "rename";

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileOperation } from "../shared/workspace-ipc.js";
-import { importWorkspaceFiles, manageWorkspaceFile } from "./workspace-files.js";
+import { editorArgs, importWorkspaceFiles, manageWorkspaceFile } from "./workspace-files.js";
 
 describe("workspace files", () => {
   let base: string;
@@ -18,6 +18,17 @@ describe("workspace files", () => {
     trash.mockReset();
   });
   afterEach(async () => fs.rm(base, { recursive: true, force: true }));
+
+  it("targets a text editor even for executable names and only offers folders to VS Code", () => {
+    for (const name of ["run.command", "install me.sh", "Tool.app"]) {
+      const file = path.join(root, name);
+      expect(editorArgs(file, false, true)).toEqual(["-b", "com.microsoft.VSCode", file]);
+      expect(editorArgs(file, false, false)).toEqual(["-t", file]);
+    }
+    const bundle = path.join(root, "Tool.app");
+    expect(editorArgs(bundle, true, true)).toEqual(["-b", "com.microsoft.VSCode", bundle]);
+    expect(editorArgs(bundle, true, false)).toBeNull();
+  });
 
   it("creates and renames files and folders without replacing a concurrent winner", async () => {
     const docs = path.join(root, "docs");
