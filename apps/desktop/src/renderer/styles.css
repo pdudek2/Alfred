@@ -2033,8 +2033,8 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   color: var(--text-muted);
 }
 
-.terminal-tile[data-receive]::after,
-[data-receive]:is(.session-tree-row, [role="tab"])::after {
+/* A session that text is carried over, naming where it would land. */
+[data-receive]::after {
   content: attr(data-receive);
   position: absolute;
   z-index: 4;
