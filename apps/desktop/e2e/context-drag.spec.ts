@@ -28,16 +28,18 @@ test("carries selected text, a path and a table row to another terminal and take
   const button = (name: string) => page.getByRole("button", { name, exact: true });
 
   await expect(alpha).toHaveClass(/\bready\b/);
-  await alpha.locator(".xterm-screen").click();
-  await page.keyboard.type("echo car''rots");
-  await page.keyboard.press("Enter");
-  await expect(alpha).toContainText("carrots");
   await button("Fixture Beta project").click();
   await addManualTerminal(page);
   await expect(beta).toHaveClass(/\bready\b/);
   await button("Split terminal").click();
   await page.getByRole("option", { name: /Fixture Alpha/ }).click();
   await expect(input(alpha)).toBeFocused();
+  // Text printed before the split moves to other rows once the terminal takes its new width.
+  await expect.poll(() => alpha.evaluate((tile) =>
+    tile.querySelector(".xterm-screen")!.getBoundingClientRect().right <= tile.getBoundingClientRect().right)).toBe(true);
+  await page.keyboard.type("echo car''rots");
+  await page.keyboard.press("Enter");
+  await expect(alpha).toContainText("carrots");
 
   const selected = alpha.locator(".xterm-selection > div");
   const line = await wordCenter(alpha, "carrots");
