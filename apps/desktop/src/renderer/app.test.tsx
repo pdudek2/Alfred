@@ -48,6 +48,7 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     attachCustomKeyEventHandler = vi.fn();
     attachCustomWheelEventHandler = vi.fn();
+    onResize = vi.fn();
     buffer = {
       active: {
         baseY: 0,
