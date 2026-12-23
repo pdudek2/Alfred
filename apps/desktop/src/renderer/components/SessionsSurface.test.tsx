@@ -612,6 +612,24 @@ describe("SessionsSurface", () => {
     expect(sessionsApi.readTranscriptPage).toHaveBeenCalledTimes(2);
   });
 
+  it("copies the whole conversation, pages not loaded yet included", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const sessionsApi = createSessionsApi();
+    vi.mocked(sessionsApi.readTranscriptPage)
+      .mockResolvedValueOnce(transcriptPage("external-codex:content-0",
+        [{ id: "1", kind: "message", role: "user", text: "Check the range" }], { nextCursor: "two" }))
+      .mockResolvedValueOnce(transcriptPage("external-codex:content-0",
+        [{ id: "2", kind: "message", role: "assistant", text: "It is 4 to 8.\n" }]));
+    renderSurface({ externalSessions: [externalSession(0)], sessionsApi });
+
+    await user.click(screen.getByRole("option", { name: /External session 0/ }));
+    await user.click(await screen.findByRole("button", { name: "Copy transcript" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("You:\nCheck the range\n\nCodex CLI:\nIt is 4 to 8.");
+    expect(sessionsApi.readTranscriptPage).toHaveBeenLastCalledWith({ sessionKey: "external-codex:content-0", cursor: "two" });
+  });
+
   it("keeps loaded raw transcript blocks visible when a later page fails and can restart reading", async () => {
     const user = userEvent.setup();
     const sessionsApi = createSessionsApi();

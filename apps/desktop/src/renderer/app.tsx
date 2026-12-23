@@ -11,6 +11,8 @@ import {
   getDesktopWorkspaceApi,
 } from "./desktop-api";
 import { CommandPalette } from "./components/CommandPalette";
+import { ControlCue, visibleControl, type Cue } from "./components/ControlCue";
+import { GuideDialog } from "./components/GuideDialog";
 import { ContextColumn } from "./components/ContextColumn";
 import { PagePanel } from "./components/PagePanel";
 import { closeTab, filePathOf, hidePanel, movePanelTab, openTab, pagePanelView, panelKey, showPanel, tabKey, updatePanelPaths, type PagePanelState, type PanelFile, type PanelTab } from "./page-panel-state";
@@ -199,6 +201,8 @@ export function App() {
   // Until the saved sessions are in, a new session could take one of their ids, and loading them would replace it.
   const workspacesReady = workspaceHydrationStatus.status === "ready";
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [cue, setCue] = useState<(Cue & { hideSidebar: boolean }) | null>(null);
   const { store, toolsTabs, setToolsTabs, detailsColumn, setDetailsColumn } = usePreferenceStore();
   const { prefs, update } = store;
   const { keys } = prefs;
@@ -2468,6 +2472,7 @@ export function App() {
 
   useLayoutEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (guideOpen) return;
       // On a Mac, Control keys edit text (Control W deletes a word), so only Command takes app shortcuts.
       const primary = navigator.platform.includes("Mac") ? event.metaKey : event.ctrlKey;
       const action = primary && !event.shiftKey && !event.altKey && !event.isComposing
@@ -2611,6 +2616,7 @@ export function App() {
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [
+    guideOpen,
     activeSelectedSession,
     activeSurface,
     commandPaletteOpen,
@@ -2863,6 +2869,12 @@ export function App() {
   ) : null;
 
   const showSidebar = () => setSidebarHidden(false);
+  const startSplit = () => {
+    if (!splitAnchor) return;
+    setSplitSource(splitAnchor.id);
+    setCommandQuery("");
+    setCommandPaletteOpen(true);
+  };
   const needsYouButton = (
     <button type="button" className="needs-you-trigger" ref={needsYouTriggerRef} aria-expanded={needsYouOpen} aria-haspopup="dialog"
       aria-label={needsYouCount ? `Needs you, ${needsYouCount} session${needsYouCount === 1 ? "" : "s"}` : "Needs you"}
@@ -3036,11 +3048,7 @@ export function App() {
             projectLabel={activeWorkspace.label}
             selectedSession={activeSelectedSession}
             sessionMetaRef={setSessionMetaSlot}
-            onSplit={canArrange && splitAnchor ? () => {
-              setSplitSource(splitAnchor.id);
-              setCommandQuery("");
-              setCommandPaletteOpen(true);
-            } : undefined}
+            onSplit={canArrange && splitAnchor ? startSplit : undefined}
             multiple={!!visibleLayout && visibleLayout.ids.length > 1}
             onSwap={visibleLayout?.ids.length === 2 ? () => applyLayout(swapPanes(visibleLayout, visibleLayout.ids[0]!, visibleLayout.ids[1]!)) : undefined}
             onRotate={visibleLayout?.ids.length === 2 ? () => applyLayout({ ...visibleLayout, stacked: !visibleLayout.stacked }) : undefined}
@@ -3385,7 +3393,18 @@ export function App() {
         )}
         {commandPaletteOpen && (
           <CommandPalette
+            sidebarHidden={sidebarHidden}
+            onToggleSidebar={() => setSidebarHidden(hidden => !hidden)}
+            onShow={(next) => {
+              const inSidebar = sidebarHidden && !visibleControl(next.at);
+              if (inSidebar) setSidebarHidden(false);
+              setCue({ ...next, hideSidebar: inSidebar });
+            }}
+            onOpenGuide={() => setGuideOpen(true)}
+            onOpenHistory={() => handleSelectPrimarySurface("sessions")}
+            onOpenFiles={activeInspectedSession ? handleFilterFiles : undefined}
             split={canArrange && splitAnchor ? {
+              pick: () => requestAnimationFrame(startSplit),
               anchor: splitAnchor, picking: splitSource !== null, open: openBeside,
               arrange: applyLayout,
               start: () => { openNewSession(); startBeside.current = visibleLayout ?? singlePane(splitAnchor.id); },
@@ -3429,6 +3448,16 @@ export function App() {
             onSelectWorkspace={handleSelectWorkspace}
           />
         )}
+        {cue && (
+          <ControlCue
+            cue={cue}
+            onClose={() => {
+              if (cue.hideSidebar) setSidebarHidden(true);
+              setCue(null);
+            }}
+          />
+        )}
+        {guideOpen && <GuideDialog onClose={() => setGuideOpen(false)} />}
       </section>
     </main>
     </PreferencesContext>

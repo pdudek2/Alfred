@@ -3793,7 +3793,7 @@ describe("terminal-manager IPC", () => {
         undo();
         undo();
         expect(undone()).toBe(1);
-        expect(restartBlockers()).toEqual([]);
+        expect(restartBlockers()).toEqual(["Manual terminal (your draft)"]);
         emit(terminalChannels.write, { id, data: "\x1b[200~your own paste\x1b[201~" });
         undo();
         expect(undone()).toBe(2);

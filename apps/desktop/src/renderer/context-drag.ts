@@ -7,11 +7,15 @@ const TARGETS = ".terminal-tile[data-session-id], .session-tree-row[data-session
 /** `quote` is text that says nothing of where it is from; `from` is its session, else the focused one. */
 export type CarriedContext = { text: string; quote: boolean; from?: string };
 
+// The text stays here, so a page in Preview cannot pass its own drag off as Alfred's.
+let carrying: CarriedContext | null = null;
+
 /** Starts carrying text to a terminal; other apps can take it as plain text. */
 export function dragContext(event: DragEvent | ReactDragEvent, text: string, { quote = true, from }: { quote?: boolean; from?: string } = {}) {
   const data = event.dataTransfer;
   if (!data || !text.trim()) return event.preventDefault();
-  data.setData(MIME, JSON.stringify({ text, quote, ...(from && { from }) } satisfies CarriedContext));
+  carrying = { text, quote, ...(from && { from }) };
+  data.setData(MIME, "");
   data.setData("text/plain", text);
   data.effectAllowed = "copy";
 }
@@ -90,7 +94,7 @@ export function useContextDrop(
       over = target;
       target?.setAttribute("data-receive", label);
     };
-    const carried = (event: DragEvent) => event.dataTransfer?.types.includes(MIME) ?? false;
+    const carried = (event: DragEvent) => (carrying !== null && event.dataTransfer?.types.includes(MIME)) ?? false;
     const under = (event: DragEvent) => {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>(TARGETS) : null;
       const session = target && latest.current.find(target.dataset.sessionId!);
@@ -105,14 +109,18 @@ export function useContextDrop(
       mark(found?.target ?? null, found ? (found.running ? "Paste into " : "Unavailable · ") + found.title : "");
     };
     const leave = (event: DragEvent) => { if (!event.relatedTarget) mark(null); };
-    const end = () => mark(null);
+    const end = () => {
+      carrying = null;
+      mark(null);
+    };
     const take = (event: DragEvent) => {
       if (!carried(event)) return;
       const found = under(event);
-      mark(null);
+      const context = carrying;
+      end();
       event.preventDefault();
       event.stopPropagation();
-      if (found?.running) latest.current.drop(found.target.dataset.sessionId!, JSON.parse(event.dataTransfer!.getData(MIME)) as CarriedContext);
+      if (context && found?.running) latest.current.drop(found.target.dataset.sessionId!, context);
     };
     document.addEventListener("dragenter", move, true);
     document.addEventListener("dragover", move, true);

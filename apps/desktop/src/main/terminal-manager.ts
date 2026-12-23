@@ -188,8 +188,8 @@ type TerminalSession = {
   lastAnswer?: string | undefined;
   /** Text you typed and have not sent with Enter or cleared with Ctrl-C, even across a turn end: Alfred's Enter must not send it. */
   typingDraft?: boolean | undefined;
-  /** The last input was one whole paste; holds whether a draft stood before it. */
-  undoablePaste?: { hadDraft: boolean } | undefined;
+  /** The last input was one whole paste. */
+  undoablePaste?: boolean | undefined;
   /** Its orchestrator stopped it, so its end is no news to wake that orchestrator with. */
   stoppedByOrchestrator?: boolean | undefined;
   foregroundAgentKind?: TerminalForegroundAgentKind | undefined;
@@ -828,13 +828,12 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
 
   trustedIpc.on(terminalChannels.undoPaste, (event, request: { id: TerminalSessionId }) => {
     const session = getOwnedSession(event.sender, request?.id);
-    const paste = session?.undoablePaste;
-    if (!session || !paste || waitsForAnswer(session)) return;
+    if (!session?.undoablePaste || waitsForAnswer(session)) return;
     const agent = activeAgent(session);
     const key = agent === "codex" ? "\x1b[18~" : agent === "claude" || (!agent && shellAtPrompt(session)) ? "\x1f" : null;
     if (!key) return;
-    session.undoablePaste = undefined;
-    session.typingDraft = paste.hadDraft;
+    session.undoablePaste = false;
+    // The program may not have taken the key, so its prompt still counts as holding a draft.
     session.pty.write(key);
   });
 
@@ -857,7 +856,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
       const hadDraft = session.typingDraft === true;
       session.typingDraft = !(request.data.endsWith("\r") || request.data === "\x03");
       const wholePaste = request.data.startsWith("\x1b[200~") && request.data.indexOf("\x1b[201~") === request.data.length - 6;
-      session.undoablePaste = wholePaste ? { hadDraft } : undefined;
+      session.undoablePaste = wholePaste;
       const cleared = clearWaitingSignal(session);
       const answered = answerApproval(session);
       if (request.data === "\x1b" || request.data === "\x03") session.questionOpen = false;
@@ -1902,7 +1901,7 @@ function typeIntoAgent(session: TerminalSession, message: string): void {
       "Alfred cannot tell when this worker waits for a message, because it does not run Alfred's hooks. The user can trust them in its terminal (/hooks in Codex).",
     );
   }
-  session.undoablePaste = undefined;
+  session.undoablePaste = false;
   session.pty.write(bracketedPaste(pasteText(message)));
   pasteSubmitsPending += 1;
   setTimeout(() => {
@@ -1968,7 +1967,7 @@ function pasteAtPrompt(session: TerminalSession, message: string, requireBracket
   const text = pasteText(message);
   if (!text || (!session.bracketedPaste && (requireBrackets || /[\n\t]/.test(text)))) return "unsafe";
   session.pty.write(session.bracketedPaste ? bracketedPaste(text) : text);
-  session.undoablePaste = session.bracketedPaste ? { hadDraft: session.typingDraft === true } : undefined;
+  session.undoablePaste = session.bracketedPaste;
   session.typingDraft = true;
   return "pasted";
 }
