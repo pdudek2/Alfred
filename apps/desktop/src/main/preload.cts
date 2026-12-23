@@ -87,6 +87,7 @@ const workspaceChannels = {
   importFiles: "alfred:workspace:import-files",
   manageFile: "alfred:workspace:manage-file",
   fileMenu: "alfred:workspace:file-menu",
+  contextMenu: "alfred:workspace:context-menu",
   imageSiblings: "alfred:workspace:image-siblings",
   revealPath: "alfred:workspace:reveal-path",
   set: "alfred:workspace:set",
@@ -231,6 +232,7 @@ const workspace: WorkspaceApi = {
   }) as ReturnType<WorkspaceApi["importFiles"]>,
   manageFile: (request) => ipcRenderer.invoke(workspaceChannels.manageFile, request) as ReturnType<WorkspaceApi["manageFile"]>,
   fileMenu: (request) => ipcRenderer.invoke(workspaceChannels.fileMenu, request) as ReturnType<WorkspaceApi["fileMenu"]>,
+  contextMenu: (items) => ipcRenderer.invoke(workspaceChannels.contextMenu, items) as ReturnType<WorkspaceApi["contextMenu"]>,
   imageSiblings: (request) =>
     ipcRenderer.invoke(workspaceChannels.imageSiblings, request) as ReturnType<WorkspaceApi["imageSiblings"]>,
   revealPath: (request) =>

@@ -19,18 +19,13 @@ export type WorkspaceActionsMenuProps = {
   detail: string;
   menuOpen: boolean;
   missionBrief: WorkspaceMissionBrief | undefined;
-  renameDraft: string;
-  renameEditing: boolean;
   rootPath?: string;
   workspaceLabel: string;
-  onCancelRename: () => void;
   onCloseWorkspace: () => void;
-  onChangeRenameDraft: (value: string) => void;
   onClose: () => void;
   onOpenExternalTerminal: () => void;
   onRevealFolder: () => void;
   onSaveMissionBrief: (missionBrief: WorkspaceMissionBrief | undefined) => void;
-  onSaveRename: (value: string) => void;
   onStartRename: () => void;
   onToggleMenu: () => void;
 };
@@ -40,54 +35,36 @@ export function WorkspaceActionsMenu({
   detail,
   menuOpen,
   missionBrief,
-  renameDraft,
-  renameEditing,
   rootPath,
   workspaceLabel,
-  onCancelRename,
   onCloseWorkspace,
-  onChangeRenameDraft,
   onClose,
   onOpenExternalTerminal,
   onRevealFolder,
   onSaveMissionBrief,
-  onSaveRename,
   onStartRename,
   onToggleMenu,
 }: WorkspaceActionsMenuProps) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const missionInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [missionEditing, setMissionEditing] = useState(false);
   const [missionDraft, setMissionDraft] = useState<WorkspaceMissionDraft>(() => missionBriefToDraft(missionBrief));
   const terminalLabel = externalTerminalLabel();
-  const popoverLabel = renameEditing
-    ? "Rename project"
-    : missionEditing
-      ? "Project mission brief"
-      : "Project actions";
+  const popoverLabel = missionEditing ? "Project mission brief" : "Project actions";
   const missionActionLabel = missionBrief ? "Edit mission brief..." : "Add mission brief...";
   const handleMissionCancel = () => {
     setMissionDraft(missionBriefToDraft(missionBrief));
     setMissionEditing(false);
   };
 
-  useEffect(() => {
-    if (!renameEditing) return;
-    window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-  }, [renameEditing]);
-
   // The popover is portaled to the end of the page, so the keyboard has to be handed to it.
   useEffect(() => {
-    if (!menuOpen || renameEditing) return;
+    if (!menuOpen) return;
     const frame = window.requestAnimationFrame(() => popoverRef.current?.querySelector<HTMLElement>("button:not([disabled])")?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [menuOpen, renameEditing]);
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!missionEditing) return;
@@ -127,8 +104,7 @@ export function WorkspaceActionsMenu({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      if (renameEditing) onCancelRename();
-      else if (missionEditing) {
+      if (missionEditing) {
         setMissionDraft(missionBriefToDraft(missionBrief));
         setMissionEditing(false);
       } else onClose();
@@ -136,7 +112,7 @@ export function WorkspaceActionsMenu({
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [menuOpen, missionBrief, missionEditing, onCancelRename, onClose, renameEditing]);
+  }, [menuOpen, missionBrief, missionEditing, onClose]);
 
   useLayoutEffect(() => {
     if (!menuOpen) return;
@@ -192,28 +168,7 @@ export function WorkspaceActionsMenu({
             if (event.key === "Tab") trapDialogFocus(event, popoverRef.current);
           }}
         >
-          {renameEditing ? (
-            <form
-              className="workspace-rename-form"
-              onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                event.preventDefault();
-                onSaveRename(renameDraft);
-              }}
-            >
-              <label>
-                <span>Project name</span>
-                <input
-                  ref={inputRef}
-                  value={renameDraft}
-                  onChange={(event) => onChangeRenameDraft(event.target.value)}
-                />
-              </label>
-              <div>
-                <button type="button" onClick={onCancelRename}>Cancel</button>
-                <button type="submit" disabled={!renameDraft.trim()}>Save</button>
-              </div>
-            </form>
-          ) : missionEditing ? (
+          {missionEditing ? (
             <form
               className="workspace-mission-form"
               onSubmit={(event: FormEvent<HTMLFormElement>) => {

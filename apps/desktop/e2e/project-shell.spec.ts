@@ -264,9 +264,7 @@ async function operateNarrowWorkspaceActions(page: Page, navigator: Locator) {
   await expect(actions.getByRole("button", { name: /Add mission brief/i })).toBeVisible();
   await actions.getByRole("button", { name: /Rename project/i }).click();
 
-  const rename = page.getByRole("dialog", { name: "Rename project" });
-  const input = rename.getByRole("textbox", { name: "Project name" });
-  await expect(rename).toBeVisible();
+  const input = navigator.getByRole("textbox", { name: "Project name" });
   await expect(input).toBeFocused();
   await input.fill("Fixture Alpha Narrow");
   await input.press("Enter");

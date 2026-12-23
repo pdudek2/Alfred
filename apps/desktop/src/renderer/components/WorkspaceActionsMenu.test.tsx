@@ -10,18 +10,13 @@ function props(overrides: Partial<WorkspaceActionsMenuProps> = {}): WorkspaceAct
     detail: "…/Desktop/Alfred · main",
     menuOpen: true,
     missionBrief: undefined,
-    renameDraft: "Alfred",
-    renameEditing: false,
     rootPath: "/Users/sample/Desktop/Alfred",
     workspaceLabel: "Alfred",
-    onCancelRename: vi.fn(),
     onCloseWorkspace: vi.fn(),
-    onChangeRenameDraft: vi.fn(),
     onClose: vi.fn(),
     onOpenExternalTerminal: vi.fn(),
     onRevealFolder: vi.fn(),
     onSaveMissionBrief: vi.fn(),
-    onSaveRename: vi.fn(),
     onStartRename: vi.fn(),
     onToggleMenu: vi.fn(),
     ...overrides,
@@ -88,22 +83,6 @@ describe("WorkspaceActionsMenu", () => {
       "Close project",
     ]);
     expect(actions.querySelector("svg")).not.toBeInTheDocument();
-  });
-
-  it("starts rename, focuses the input, and submits the draft once", async () => {
-    const user = userEvent.setup();
-    const menuProps = props();
-    const { rerender } = render(<WorkspaceActionsMenu {...menuProps} />);
-
-    await user.click(screen.getByRole("button", { name: /Rename project/i }));
-    expect(menuProps.onStartRename).toHaveBeenCalledTimes(1);
-
-    rerender(<WorkspaceActionsMenu {...menuProps} renameEditing renameDraft="New Alfred" />);
-    const input = screen.getByRole("textbox", { name: "Project name" });
-    expect(input).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(menuProps.onSaveRename).toHaveBeenCalledOnce();
-    expect(menuProps.onSaveRename).toHaveBeenCalledWith("New Alfred");
   });
 
   it("edits and saves a normalized mission brief once", async () => {

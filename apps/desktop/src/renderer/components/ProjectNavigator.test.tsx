@@ -87,6 +87,11 @@ function navigator(props: Partial<ProjectNavigatorProps> = {}) {
       workspaceActions={<button type="button">Project actions</button>}
       onAddWorkspace={vi.fn()}
       onFocusSession={vi.fn()}
+      onNewSession={vi.fn()}
+      onSessionMenu={vi.fn()}
+      renamingId={null}
+      onRename={vi.fn()}
+      onRenamed={vi.fn()}
       onNewWorker={vi.fn()}
       onOpenAsleep={vi.fn()}
       onOpenSettings={vi.fn()}

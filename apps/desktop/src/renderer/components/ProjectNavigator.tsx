@@ -8,7 +8,10 @@ import { SESSION_STATE_LABELS, sessionState } from "../session-status";
 import { sessionAgeLabel } from "../session-time";
 import { SessionStatusGlyph } from "./SessionStatusGlyph";
 import { ChromeMenu } from "./ChromeMenu";
-import { SessionTree } from "./SessionTree";
+import { RowNameField } from "./RowNameField";
+import { SessionTree, type FocusSession } from "./SessionTree";
+import type { ContextMenuItem } from "../../shared/workspace-ipc";
+import { getDesktopWorkspaceApi } from "../desktop-api";
 import { sessionTileKind } from "../tile-kind";
 import { TileKindIcon } from "../tile-kind-icon";
 import { AGENT_LABELS, isDeepSeekLaunch, launchedAgent } from "../../shared/agent-command";
@@ -46,12 +49,18 @@ export type ProjectNavigatorProps = {
   workspaces: ProjectNavigatorWorkspace[];
   workspaceActions: ReactNode;
   onAddWorkspace: () => void;
-  onFocusSession: (sessionId: string) => void;
+  onFocusSession: FocusSession;
+  onNewSession: (workspaceId: string) => void;
+  onSessionMenu: (session: SessionTile) => void;
+  /** The project or session whose name is being edited in its row. */
+  renamingId: string | null;
+  onRename: (id: string) => void;
+  onRenamed: (name: string | null, returnFocus: boolean) => void;
   onNewWorker: (parentSessionId: string) => void;
   onOpenAsleep: () => void;
   onOpenSettings: () => void;
   onPinSession: (sessionId: string) => void;
-  onSelectSessionInWorkspace: (workspaceId: string, sessionId: string) => void;
+  onSelectSessionInWorkspace: (workspaceId: string, sessionId: string, how?: "beside" | "visit") => void;
   onSelectSurface: (surface: ProjectNavigatorSurface) => void;
   onSelectWorkspace: (workspaceId: string) => void;
 };
@@ -150,6 +159,11 @@ export function ProjectNavigator({
   workspaceActions,
   onAddWorkspace,
   onFocusSession,
+  onNewSession,
+  onSessionMenu,
+  renamingId,
+  onRename,
+  onRenamed,
   onNewWorker,
   onOpenAsleep,
   onOpenSettings,
@@ -191,6 +205,23 @@ export function ProjectNavigator({
   useLayoutEffect(() => {
     if (activeIsSandbox) setSandboxesOpen(true);
   }, [activeIsSandbox, activeWorkspaceId]);
+
+  const projectMenu = async (workspace: ProjectNavigatorWorkspace) => {
+    const isPinned = pinnedProjects?.has(workspace.id);
+    const items: ContextMenuItem[] = [
+      { id: "new", label: "New session" },
+      ...(workspace.rootPath && onToggleProjectPin ? [{ id: "pin", label: isPinned ? "Unpin project" : "Pin project" }] : []),
+      { id: "rename", label: "Rename project" },
+      ...(workspaces.length > 1 ? [null, { id: "collapse", label: "Collapse all projects" }, { id: "expand", label: "Expand all projects" }] : []),
+    ];
+    const choice = await getDesktopWorkspaceApi()?.contextMenu(items).catch(() => null);
+    if (choice === "new") onNewSession(workspace.id);
+    else if (choice === "pin") onToggleProjectPin?.(workspace.id);
+    else if (choice === "rename") onRename(workspace.id);
+    else if (choice === "collapse" || choice === "expand") {
+      setExpanded(new Map(workspaces.map(item => [item.id, choice === "expand"])));
+    }
+  };
 
   const renderRow = (workspace: ProjectNavigatorWorkspace) => {
     const active = onDeck && workspace.id === activeWorkspaceId;
@@ -234,6 +265,10 @@ export function ProjectNavigator({
             ref={(element) => {
               projectRefs.current[workspace.id] = element;
             }}
+            onContextMenu={event => {
+              event.preventDefault();
+              void projectMenu(workspace);
+            }}
             title={workspace.label}
           >
             <FolderIcon aria-hidden="true" size={15} />
@@ -243,6 +278,7 @@ export function ProjectNavigator({
               : state && <SessionStatusGlyph kind={state} label={SESSION_STATE_LABELS[state]} className="project-row-state" size={12} />}
             {state && <span className="visually-hidden" id={statusId}>{SESSION_STATE_LABELS[state]}</span>}
           </button>
+          {renamingId === workspace.id && <RowNameField label="Project name" name={workspace.label} onDone={onRenamed} />}
           <div className="project-workspace-actions">
             {workspace.rootPath && onToggleProjectPin && (
               <button type="button" className="project-pin" title={isPinned ? "Unpin project" : "Pin project"}
@@ -263,10 +299,14 @@ export function ProjectNavigator({
             now={now}
             sessions={agents}
             workspaceLabel={workspace.label}
-            onFocusSession={active ? onFocusSession : id => onSelectSessionInWorkspace(workspace.id, id)}
+            onFocusSession={active ? onFocusSession : (id, how) => how
+              ? onSelectSessionInWorkspace(workspace.id, id, how) : onSelectSessionInWorkspace(workspace.id, id)}
             onNewWorker={onNewWorker}
             onOpenAsleep={onOpenAsleep}
             onPinSession={onPinSession}
+            onSessionMenu={onSessionMenu}
+            renamingId={renamingId}
+            onRenamed={onRenamed}
             onToggleWorkers={toggleWorkers}
           />
         )}

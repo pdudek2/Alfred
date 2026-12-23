@@ -93,7 +93,7 @@ import { sessionRelaunchSafety } from "./relaunch-safety";
 import { buildSessionsProjection, type SessionsPrimaryActionRequest } from "./sessions-projection";
 import { deckAgentSessions, drawerSessions, isAsleepOrEnded, isFreeChatScope, isShellSession, isSplitCandidate, isWorkSession, startsInDrawer } from "./session-scope";
 import { MAX_PANES, type PaneLayout } from "../shared/pane-layout";
-import { addPane, keepsPane, recoverLayout, resolveVisitReturn, retainPanes, selectPane, singlePane, swapPanes, togglePin, type VisitOrigin } from "./pane-layout";
+import { addPane, keepsPane, placePane, recoverLayout, resolveVisitReturn, retainPanes, selectPane, singlePane, swapPanes, togglePin, type VisitOrigin } from "./pane-layout";
 import type { AgentStartScreen } from "./agent-start-screen";
 import type { CodingAgentKind } from "../shared/agent-command";
 import { sessionExitSentence } from "../shared/activity-presentation";
@@ -128,7 +128,7 @@ import {
   type WorkspaceLayoutsSnapshot,
   type WorkspaceViewState,
 } from "../shared/layout-ipc";
-import { VIEWABLE_FILE_PATH, type WorkspaceMissionBrief, type WorkspaceSnapshot, type WorkspaceStateSnapshot } from "../shared/workspace-ipc";
+import { VIEWABLE_FILE_PATH, type ContextMenuItem, type WorkspaceMissionBrief, type WorkspaceSnapshot, type WorkspaceStateSnapshot } from "../shared/workspace-ipc";
 import {
   SESSIONS_PAGE_SIZE,
   SUMMARY_CACHE_COUNT_LIMIT,
@@ -216,9 +216,8 @@ export function App() {
   const [externalSessionsLoading, setExternalSessionsLoading] = useState<boolean>(false);
   const externalSessionsRequestGenerationRef = useRef(0);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState<boolean>(false);
-  const [workspaceRenameDraft, setWorkspaceRenameDraft] = useState<string>("");
-  // The project the rename form belongs to: switching projects leaves it with that project.
-  const [workspaceRenameEditing, setWorkspaceRenameEditing] = useState<string | null>(null);
+  // The project or session whose sidebar row holds the name field.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const [needsYouOpen, setNeedsYouOpen] = useState(false);
   const [sessionMetaSlot, setSessionMetaSlot] = useState<HTMLDivElement | null>(null);
   const [terminalFocusRequestKey, setTerminalFocusRequestKey] = useState(0);
@@ -1079,28 +1078,15 @@ export function App() {
   const handleBeginRenameActiveWorkspace = useCallback(() => {
     setNeedsYouOpen(false);
     setActiveSurface("work");
-    setWorkspaceRenameDraft(activeWorkspace.label);
-    setWorkspaceRenameEditing(activeWorkspace.id);
-    setWorkspaceMenuOpen(true);
-  }, [activeWorkspace.id, activeWorkspace.label]);
-
-  const handleCancelWorkspaceRename = useCallback(() => {
-    setWorkspaceRenameDraft(activeWorkspace.label);
-    setWorkspaceRenameEditing(null);
-  }, [activeWorkspace.label]);
-
-  const handleSaveWorkspaceRename = useCallback((label: string) => {
-    const nextLabel = label.trim();
-    if (!nextLabel) return;
-    setWorkspaceRenameEditing(null);
     setWorkspaceMenuOpen(false);
-    if (nextLabel === activeWorkspace.label) return;
+    setSidebarHidden(false);
+    setRenamingId(activeWorkspace.id);
+  }, [activeWorkspace.id]);
 
+  const handleRenameWorkspace = useCallback((id: string, label: string) => {
     const workspaceApi = getDesktopWorkspaceApi();
     const nextWorkspaces = workspaces.map((workspace) =>
-      workspace.id === activeWorkspace.id
-        ? { ...workspace, label: nextLabel, shortLabel: shortLabelForWorkspace(nextLabel) }
-        : workspace,
+      workspace.id === id ? { ...workspace, label, shortLabel: shortLabelForWorkspace(label) } : workspace,
     );
     setWorkspaces(nextWorkspaces);
     if (workspaceApi) {
@@ -1113,12 +1099,11 @@ export function App() {
         activeWorkspaceId: activeWorkspace.id,
       });
     }
-  }, [activeWorkspace.id, activeWorkspace.label, workspaces]);
+  }, [activeWorkspace.id, workspaces]);
 
   const handleSaveWorkspaceMissionBrief = useCallback((missionBrief: WorkspaceMissionBrief | undefined) => {
     const workspaceApi = getDesktopWorkspaceApi();
     setWorkspaceMenuOpen(false);
-    setWorkspaceRenameEditing(null);
     const nextWorkspaces = workspaces.map((workspace) => {
       if (workspace.id !== activeWorkspace.id) return workspace;
       const { missionBrief: _previousMissionBrief, ...rest } = workspace;
@@ -1295,10 +1280,54 @@ export function App() {
     }
   };
 
-  const handleFocusSession = useCallback((sessionId: string) => {
+  const handleFocusSession = (sessionId: string, how?: "beside" | "visit") => {
     const session = terminalSessionsRef.current.find(s => s.id === sessionId);
-    if (session) showSession(session);
-  }, [showSession]);
+    if (!session) return;
+    if (how && isSplitCandidate(session) && !currentLayout?.ids.includes(sessionId) && splitAnchor?.id !== sessionId) {
+      // With no room beside, a visit still shows the session without replacing a pane.
+      if (how === "visit" || !openBeside(sessionId)) {
+        closeNewSession();
+        visitSession(session);
+      }
+    } else showSession(session);
+  };
+
+  const handleSessionMenu = async (session: SessionTile) => {
+    const live = isSplitCandidate(session);
+    const inLayout = visibleLayout?.ids.includes(session.id) ?? false;
+    const several = (visibleLayout?.ids.length ?? 1) > 1;
+    const shown = inLayout || splitAnchor?.id === session.id;
+    const canAdd = live && !shown && canSplit;
+    const pane = visibleLayout && inLayout && several && !visit ? visibleLayout : null;
+    const agent = !startsInDrawer(session) || !!session.detectedAgentKind;
+    const ended = isAsleepOrEnded(session);
+    const items: ContextMenuItem[] = [
+      ...(agent && !session.parentSessionId && !ended ? [{ id: "worker", label: "New worker…" }] : []),
+      { id: "copy", label: "Copy path" },
+      ...(live && !shown ? [null, { id: "visit", label: "Visit" }] : []),
+      ...(canAdd ? [{ id: "beside", label: "Open beside" }] : []),
+      ...(canAdd && !several ? [{ id: "below", label: "Open below" }] : []),
+      ...(pane ? [
+        null,
+        { id: "only", label: "Show only this session" },
+        { id: "remove", label: "Remove pane" },
+        { id: "pin", label: pane.pinned.includes(session.id) ? "Unpin pane" : "Pin pane" },
+      ] : []),
+      null,
+      { id: "rename", label: "Rename session" },
+      { id: "close", label: ended ? "Discard session" : "Close session" },
+    ];
+    const choice = await getDesktopWorkspaceApi()?.contextMenu(items).catch(() => null);
+    if (choice === "worker") openNewWorker(session.id);
+    else if (choice === "copy") handleCopySessionCwd(sessionFolder(session));
+    else if (choice === "visit" || choice === "beside") handleFocusSession(session.id, choice);
+    else if (choice === "below") openBeside(session.id, true);
+    else if (choice === "only") applyLayout(singlePane(session.id));
+    else if (choice === "remove") removePane(session.id);
+    else if (choice === "pin" && pane) applyLayout(togglePin(pane, session.id));
+    else if (choice === "rename") setRenamingId(session.id);
+    else if (choice === "close") void handleCloseSession(session.id);
+  };
 
   // The deck links to History for this project and for what Alfred ran here: ended sessions can be
   // resumed too, not only asleep ones.
@@ -1343,9 +1372,9 @@ export function App() {
     const nextIndex = (currentIndex + delta + activeDeckAgents.length) % activeDeckAgents.length;
     const nextSession = activeDeckAgents[nextIndex];
     if (nextSession) {
-      handleFocusSession(nextSession.id);
+      showSession(nextSession);
     }
-  }, [activeDeckAgents, activeSelectedSession?.id, applyLayout, handleFocusSession, visibleLayout]);
+  }, [activeDeckAgents, activeSelectedSession?.id, applyLayout, showSession, visibleLayout]);
 
   const refreshLiveSessions = useCallback(async () => {
     const terminalApi = getDesktopTerminalApi();
@@ -2030,16 +2059,18 @@ export function App() {
     setPendingPlans(pendingPlansRef.current);
   }, [workspaces]);
 
-  function openBeside(id: string) {
-    if (!splitAnchor) return;
+  function openBeside(id: string, below = false): boolean {
+    if (!splitAnchor || !canSplit) return false;
     const sessions = terminalSessionsRef.current;
     if (!sessions.some(s => s.id === id && isSplitCandidate(s))
-      || !sessions.some(s => s.id === splitAnchor.id && s.runtimeId === splitAnchor.runtimeId && isSplitCandidate(s))) return;
-    const next = addPane(visibleLayout ?? singlePane(splitAnchor.id), id);
-    if (!next) return;
+      || !sessions.some(s => s.id === splitAnchor.id && s.runtimeId === splitAnchor.runtimeId && isSplitCandidate(s))) return false;
+    const base = visibleLayout ?? singlePane(splitAnchor.id);
+    const next = below ? placePane(base, id, base.focus, "bottom") : addPane(base, id);
+    if (!next) return false;
     closeNewSession();
     setLayoutDrawer(false);
     applyLayout(next);
+    return true;
   }
 
   function removePane(id: string) {
@@ -2918,26 +2949,19 @@ export function App() {
               detail={workspaceDetail(activeWorkspace)}
               menuOpen={workspaceMenuOpen}
               missionBrief={activeWorkspace.missionBrief}
-              renameDraft={workspaceRenameDraft}
-              renameEditing={workspaceRenameEditing === activeWorkspace.id}
               {...(activeWorkspace.rootPath ? { rootPath: activeWorkspace.rootPath } : {})}
               workspaceLabel={activeWorkspace.label}
-              onCancelRename={handleCancelWorkspaceRename}
-              onChangeRenameDraft={setWorkspaceRenameDraft}
               onClose={() => {
                 setWorkspaceMenuOpen(false);
-                setWorkspaceRenameEditing(null);
-              }}
+                          }}
               onCloseWorkspace={handleCloseActiveWorkspace}
               onOpenExternalTerminal={() => void handleOpenActiveWorkspaceTerminal()}
               onRevealFolder={() => void handleRevealActiveWorkspace()}
               onSaveMissionBrief={handleSaveWorkspaceMissionBrief}
-              onSaveRename={handleSaveWorkspaceRename}
               onStartRename={handleBeginRenameActiveWorkspace}
               onToggleMenu={() => {
                 setWorkspaceMenuOpen((open) => !open);
-                setWorkspaceRenameEditing(null);
-              }}
+                          }}
             />
           )}
           onAddWorkspace={handleAddProjectFromFolder}
@@ -2946,7 +2970,23 @@ export function App() {
           onOpenAsleep={handleOpenSavedSessions}
           onOpenSettings={() => handleSelectPrimarySurface("settings")}
           onPinSession={handlePinSession}
-          onSelectSessionInWorkspace={(_workspaceId, id) => handleFocusSession(id)}
+          onSelectSessionInWorkspace={(_workspaceId, id, how) => handleFocusSession(id, how)}
+          onNewSession={(id) => {
+            openNewSession();
+            setNewSessionProjectId(id);
+          }}
+          onSessionMenu={(session) => void handleSessionMenu(session)}
+          renamingId={renamingId}
+          onRename={setRenamingId}
+          onRenamed={(name, returnFocus) => {
+            const id = renamingId;
+            setRenamingId(null);
+            if (name && id) {
+              if (workspaces.some(workspace => workspace.id === id)) handleRenameWorkspace(id, name);
+              else handleRenameSession(id, name, true);
+            }
+            if (returnFocus) requestAnimationFrame(focusCurrentView);
+          }}
           onSelectSurface={handleSelectPrimarySurface}
           onSelectWorkspace={handleSelectWorkspaceFromRail}
         />
