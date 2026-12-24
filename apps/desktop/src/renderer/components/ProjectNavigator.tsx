@@ -2,7 +2,7 @@ import { usePreferences } from "../preferences";
 import { ArrowLeft, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, Folder, FolderOpen, FolderPlus, History, LayoutGrid, PanelLeftClose, Pin, PinOff, Settings2 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import type { WorkspaceMissionBrief, WorkspaceRootStatus } from "../../shared/workspace-ipc";
-import { deckSessions, startsInDrawer,  isFreeChatScope, isFreeChatSession, isNavigableLiveSession } from "../session-scope";
+import { deckSessions, startsInDrawer, isFreeChatScope, isFreeChatSession, isNavigableLiveSession, isShellSession } from "../session-scope";
 import type { SessionTile } from "../session-state";
 import { SESSION_STATE_LABELS, sessionState } from "../session-status";
 import { sessionAgeLabel } from "../session-time";
@@ -240,7 +240,9 @@ export function ProjectNavigator({
     const agents = deckSessions(sessions, workspace.id).filter(s => !startsInDrawer(s) || isNavigableLiveSession(s));
     const inLayout = onDeck && paneProjects.has(workspace.id);
     const hasChildren = agents.length > 0 || (active && asleepCount > 0);
-    const tree = hasChildren && (inLayout || (expanded.get(workspace.id) ?? active));
+    // A free chat already has its row in the Free Chats group.
+    const chatsRunning = agents.some(s => isNavigableLiveSession(s) && !isShellSession(s) && !isFreeChatScope(s));
+    const tree = hasChildren && (inLayout || (expanded.get(workspace.id) ?? (active || chatsRunning)));
     const focusSessionId = active ? activeSessionId ?? agents.find(s => !startsInDrawer(s))?.id ?? null : null;
     const branch = tree ? workspace.gitBranch : undefined;
     const FolderIcon = tree ? FolderOpen : Folder;

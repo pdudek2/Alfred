@@ -159,10 +159,8 @@ describe("ProjectNavigator", () => {
     expect(screen.getByRole("button", { name: "Add project" }).closest("header")).not.toBeNull();
   });
 
-  it("shows the active project's sessions as a tree under its row and none under the others", () => {
-    const { rerender } = renderNavigator({
-      sessions: [...sessions, liveSession("client-live", "Codex · Client", "CLIENT", "/repo/client", "codex")],
-    });
+  it("shows the active project's sessions as a tree under its row and leaves projects with only a shell closed", () => {
+    const { rerender } = renderNavigator({ sessions: [...sessions, shell("client-shell", "CLIENT", true)] });
 
     const tree = screen.getByRole("list", { name: "Sessions in Alfred" });
     expect(within(tree).getByRole("button", { name: /^Codex · Atlas/ })).toHaveAttribute("aria-current", "true");
@@ -174,7 +172,29 @@ describe("ProjectNavigator", () => {
     expect(railRow("Alfred").closest(".project-row")).toHaveClass("is-active", "has-tree");
     expect(railRow("ClientApp").closest(".project-row")).not.toHaveClass("has-tree");
 
-    rerender(navigator({ activeSurface: "sessions" }));
+    rerender(navigator({ activeSurface: "sessions", sessions: [shell("alfred-shell", "A", true)] }));
+    expect(screen.queryByRole("list", { name: "Sessions in Alfred" })).toBeNull();
+  });
+
+  it("keeps a project with running chats open after a switch, and closed once you close it", async () => {
+    const user = userEvent.setup();
+    const running = [
+      ...sessions,
+      liveSession("client-live", "Codex · Client", "CLIENT", "/repo/client", "codex"),
+      { ...liveSession("iron-ended", "Codex · Iron", "IRON", "/repo/iron", "codex"), runtimeStatus: "exited" as const },
+      shell("seven-shell", "SEVEN", true),
+    ];
+    const { rerender } = renderNavigator({ sessions: running });
+    rerender(navigator({ sessions: running, activeWorkspaceId: "CLIENT", activeSessionId: "client-live" }));
+
+    expect(within(screen.getByRole("list", { name: "Sessions in Alfred" })).getByRole("button", { name: /^Codex · Atlas/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Sessions in ClientApp" })).toBeInTheDocument();
+    // An ended chat or a drawer shell does not open its project.
+    expect(screen.queryByRole("list", { name: "Sessions in IronLog" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Sessions in SeventhProject" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Alfred" }));
+    rerender(navigator({ sessions: running, activeWorkspaceId: "IRON", activeSessionId: null }));
     expect(screen.queryByRole("list", { name: "Sessions in Alfred" })).toBeNull();
   });
 
@@ -218,7 +238,8 @@ describe("ProjectNavigator", () => {
     expect(screen.getByRole("list", { name: "Workers of Codex · Atlas" })).toBeInTheDocument();
   });
 
-  it("shows one glyph per project for its highest active state and mutes calm projects", () => {
+  it("shows one glyph per closed project for its highest active state and mutes calm projects", async () => {
+    const user = userEvent.setup();
     renderNavigator({
       attentionCountsByWorkspace: new Map([["CLIENT", 1]]),
       sessions: [
@@ -228,6 +249,8 @@ describe("ProjectNavigator", () => {
       ],
     });
 
+    await user.click(screen.getByRole("button", { name: "Collapse ClientApp" }));
+    await user.click(screen.getByRole("button", { name: "Collapse Chmury_lab04" }));
     expect(railGlyph("ClientApp")).toHaveClass("status-needs-you");
     expect(railRow("ClientApp")).toHaveAccessibleDescription("needs you");
     expect(railGlyph("Chmury_lab04")).toHaveClass("status-working");
@@ -237,7 +260,8 @@ describe("ProjectNavigator", () => {
     expect(railRow("GothamTab")).not.toHaveAttribute("aria-describedby");
   });
 
-  it("opens the active project's row over its tree and names its branch there instead of a state", () => {
+  it("opens the active project's row over its tree and names its branch there instead of a state", async () => {
+    const user = userEvent.setup();
     renderNavigator({
       attentionCountsByWorkspace: new Map([["A", 1], ["CLIENT", 1]]),
       sessions: [...sessions, agent("client-working", "CLIENT", "working")],
@@ -248,6 +272,7 @@ describe("ProjectNavigator", () => {
     expect(railGlyph("Alfred")).toBeNull();
     // The state still reaches a screen reader, and the tree below shows it per session.
     expect(railRow("Alfred")).toHaveAccessibleDescription("needs you");
+    await user.click(screen.getByRole("button", { name: "Collapse ClientApp" }));
     expect(railRow("ClientApp").querySelector(".lucide-folder")).not.toBeNull();
     expect(railRow("ClientApp").querySelector(".project-row-branch")).toBeNull();
     expect(railGlyph("ClientApp")).toHaveClass("status-needs-you");
