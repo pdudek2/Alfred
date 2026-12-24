@@ -444,6 +444,8 @@ test("captures deterministic CSS ownership evidence across core states and overl
 
   await selectSurface(page, "History");
   const sessions = page.getByRole("region", { name: "History" });
+  // The transcripts carry a fixed, old date.
+  await sessions.getByRole("combobox", { name: "Archive asleep sessions" }).selectOption("Never");
   await expect(sessions).toBeVisible();
   // The rail stays on History.
   await expect(page.locator(".project-navigator")).toBeVisible();

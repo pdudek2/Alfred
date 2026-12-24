@@ -37,6 +37,7 @@ type SessionsReaderProps = {
   primaryAction: SessionsPrimaryAction | null;
   savedActionFeedback: SessionsSavedActionFeedback | null;
   savedActions: SessionsSavedActions | null;
+  archiveAction: { label: string; run: () => void } | null;
   recoveryReview: {
     command: string;
     cwd: string;
@@ -66,6 +67,7 @@ export function SessionsReader({
   primaryAction,
   savedActionFeedback,
   savedActions,
+  archiveAction,
   recoveryReview,
   readerRef,
   row,
@@ -140,7 +142,7 @@ export function SessionsReader({
         <Pane className="sessions-transcript" aria-label={selected?.title}>
           {selected && row && (
             <>
-              {(primaryAction || savedActions) && (
+              {(primaryAction || savedActions || archiveAction) && (
                 <footer className="sessions-reader__actions">
                   {primaryAction && (
                     <button type="button" className="sessions-reader__primary" onClick={onPrimaryAction}>
@@ -152,6 +154,7 @@ export function SessionsReader({
                       <Columns2 size={14} aria-hidden="true" /> Open beside
                     </button>
                   )}
+                  {archiveAction && <button type="button" onClick={archiveAction.run}>{archiveAction.label}</button>}
                   {savedActions && (
                     <div
                       className="sessions-reader__saved-actions"

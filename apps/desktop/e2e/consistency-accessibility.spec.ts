@@ -144,6 +144,8 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
 
   await selectSurface(page, "History");
   const sessions = page.getByRole("region", { name: "History" });
+  // The transcripts carry a fixed, old date.
+  await sessions.getByRole("combobox", { name: "Archive asleep sessions" }).selectOption("Never");
   await expectSansFont(sessions);
   await sessions
     .getByRole("listbox", { name: "Session results" })
@@ -171,7 +173,7 @@ test("keeps utility surfaces accessible without replacing xterm", async ({ harne
       heading: rect("h1"),
       search: rect("input"),
       filters: rect(".history-filters"),
-      project: rect("select"),
+      project: rect(".sessions-navigator__project select"),
       sources: rect("[role='tablist']"),
     };
   });

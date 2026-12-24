@@ -39,6 +39,8 @@ test("Sessions gates search, privacy, resources, geometry, lifecycle, and xterm 
 
   await selectSurface(page, "History");
   const sessions = page.getByRole("region", { name: "History" });
+  // The transcripts carry a fixed, old date.
+  await sessions.getByRole("combobox", { name: "Archive asleep sessions" }).selectOption("Never");
   await expect(sessions).toBeVisible();
   await expect(sessions.getByRole("complementary", { name: "History" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Projects and Free Chats" })).toBeVisible();

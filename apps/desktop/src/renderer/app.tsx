@@ -31,6 +31,7 @@ import { PlanLine } from "./components/PlanLine";
 import { ShowSidebarButton, WorkbenchHeader, type PrimarySurface } from "./components/WorkbenchHeader";
 import { WorkspaceActionsMenu } from "./components/WorkspaceActionsMenu";
 import { WorkspacePreviewPanel, type PreviewPointNote } from "./components/WorkspacePreviewPanel";
+import { isRecentSession, useArchiveMarks } from "./session-archive";
 import { PreferencesContext, usePreferenceStore, actions, shortcutLabel } from "./preferences";
 import { SettingsPage } from "./components/SettingsPage";
 import {
@@ -205,6 +206,7 @@ export function App() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [cue, setCue] = useState<(Cue & { hideSidebar: boolean }) | null>(null);
   const { store, toolsTabs, setToolsTabs, detailsColumn, setDetailsColumn } = usePreferenceStore();
+  const [archiveMarks, setArchiveMarks] = useArchiveMarks();
   const { prefs, update } = store;
   const { keys } = prefs;
   const restoreAtLaunch = useRef(prefs.restore);
@@ -310,7 +312,9 @@ export function App() {
   const activeSessions = terminalSessions.filter((session) => session.workspaceId === activeWorkspace.id);
   const activeWorkSessions = workSessions.filter((session) => session.workspaceId === activeWorkspace.id);
   const activeDrafts = activeWorkSessions.filter((session) => session.stage === "staged");
-  const activeSavedSessions = activeSessions.filter((session) => !isWorkSession(session));
+  const now = useSessionClock(terminalSessions);
+  const activeSavedSessions = activeSessions.filter((session) => !isWorkSession(session)
+    && isRecentSession(session, archiveMarks, store.prefs.autoArchive, now));
   const activeSavedSessionCount = buildSessionsProjection({
     sessions: activeSavedSessions,
     workspaces,
@@ -461,7 +465,6 @@ export function App() {
   const unavailableWorkspaceIds = new Set(
     workspaces.filter((workspace) => workspace.rootStatus === "missing").map((workspace) => workspace.id),
   );
-  const now = useSessionClock(terminalSessions);
   // A restart waits for agents that work or wait for you, and for a New session draft; main adds what it knows of.
   const restartWaitsFor = [
     ...terminalSessions
@@ -1380,6 +1383,7 @@ export function App() {
       query: "",
       selectedProjectId: activeWorkspace.id,
       filtersOpen: true,
+      archived: false,
       source: "managed",
       pageIndex: 0,
       selectedSessionKey,
@@ -1491,7 +1495,7 @@ export function App() {
   const handleCloseSession = useCallback(async (sessionId: string) => {
     const terminalApi = getDesktopTerminalApi();
     const session = terminalSessionsRef.current.find((item) => item.id === sessionId);
-    if (!session || closingSessionIdsRef.current.has(sessionId)) return;
+    if (!session || closingSessionIdsRef.current.has(sessionId)) return false;
 
     const closingOperation: { instanceKey: string; attempt?: TerminalStartAttempt } = {
       instanceKey: sessionInstanceKey(session),
@@ -1522,7 +1526,7 @@ export function App() {
       const currentSession = terminalSessionsRef.current.find((item) => item.id === sessionId);
       if (!currentSession || sessionInstanceKey(currentSession) !== closingOperation.instanceKey) {
         finishClosing();
-        return;
+        return false;
       }
       if (!result.ok) {
         finishClosing();
@@ -1537,7 +1541,7 @@ export function App() {
               })
             : current,
         );
-        return;
+        return false;
       }
     }
 
@@ -1564,6 +1568,7 @@ export function App() {
         ? closeSession(sessions, sessionId)
         : sessions,
     );
+    return true;
   }, []);
 
   const handleContinueRestoredSession = useCallback((sessionId: string) => {
@@ -3287,6 +3292,8 @@ export function App() {
                   externalSessionsError={externalSessionsError}
                   loadingExternalSessions={externalSessionsLoading}
                   now={now}
+                  marks={archiveMarks}
+                  onMarksChange={setArchiveMarks}
                   key={dayHistory?.day ?? "archive"}
                   sessions={dayHistory ? terminalSessions.filter(s => dayHistory.ids.includes(s.id)) : terminalSessions}
                   sessionsApi={getDesktopSessionsApi()}
