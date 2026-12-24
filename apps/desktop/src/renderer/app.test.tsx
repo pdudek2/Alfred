@@ -1064,6 +1064,36 @@ describe("App integration", () => {
       expect(drawerTile("manual-9")).not.toBeNull();
     });
 
+    it("opens a new shell and a shell chosen in the sidebar in the drawer, keeping both agents", async () => {
+      const user = userEvent.setup();
+      installSplit(null);
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1", "codex-2"]));
+      await openComposer(user);
+      await user.click(screen.getByRole("radio", { name: /^Terminal/ }));
+      await user.click(screen.getByRole("button", { name: "Start" }));
+      await waitFor(() => expect(drawerTile("manual-1")).not.toBeNull());
+      expect(shownPanes()).toEqual(["codex-1", "codex-2", "manual-1"]);
+      fireEvent.keyDown(window, { key: "b", code: "KeyB", metaKey: true });
+      expect(shownPanes()).toEqual(["codex-1", "codex-2"]);
+      await user.click(railRow("manual-1"));
+      expect(drawerTile("manual-1")).not.toBeNull();
+      expect(shownPanes()).toEqual(["codex-1", "codex-2", "manual-1"]);
+    });
+
+    it("opens a shell chosen in the sidebar under the only agent", async () => {
+      const user = userEvent.setup();
+      installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1"]));
+      await user.keyboard("{Meta>}t{/Meta}");
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1", "manual-1"]));
+      fireEvent.keyDown(window, { key: "b", code: "KeyB", metaKey: true });
+      await user.click(railRow("manual-1"));
+      expect(drawerTile("manual-1")).not.toBeNull();
+      expect(shownPanes()).toEqual(["codex-1", "manual-1"]);
+    });
+
     it("edits a blocked draft beside a split, and Details returns to the pane you go back to", async () => {
       const user = userEvent.setup();
       installSplit([plan]);

@@ -99,6 +99,9 @@ test("arranges, protects, resizes and restores four terminals without moving the
   await setWindowSize(harness.app, page, 1520, 960);
   for (const id of [a, b]) await tile(id).locator(".pane-pin").click();
   await treeRow(page, c).click();
+  await expect(tile(c)).toHaveClass(/in-drawer/);
+  await expect(panels()).toHaveCount(2);
+  await treeRow(page, c).click({ modifiers: ["Alt"] });
   await expect(button("Back to workspace")).toBeVisible();
   await expect(tile(c).locator(".xterm-helper-textarea")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+j");

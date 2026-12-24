@@ -637,6 +637,13 @@ export function App() {
   }, [paneFocus, lastVisibleTerminal, activeSelectedSession, activeDrawerShell, currentLayout, visit, focusPane, revealShell]);
 
   const showSession = useCallback((session: SessionTile) => {
+    if (!layout?.ids.includes(session.id) && isShellSession(session) && session.stage === "live" && !isAsleepOrEnded(session)) {
+      // A pane of the shell's project keeps the split in view above its drawer.
+      const pane = layout?.ids.map(id => terminalSessionsRef.current.find(s => s.id === id)).find(s => s?.workspaceId === session.workspaceId);
+      if (layout && pane && paneFocus?.workspaceId !== session.workspaceId) setLayout({ ...layout, focus: pane.id });
+      revealShell(session.workspaceId, session.id);
+      return;
+    }
     if (layout && (layout.ids.includes(session.id) || (session.stage === "live" && !isAsleepOrEnded(session)))) {
       const failed = terminalSessionsRef.current.filter(s => s.runtimeStatus === "error").map(s => s.id);
       const next = selectPane(layout, session.id, failed);
@@ -655,7 +662,7 @@ export function App() {
     void getDesktopLayoutApi()?.setWorkspaceViewState({
       workspaceId: session.workspaceId, viewState: { selectedSessionId: session.id },
     });
-  }, [applyLayout, focusPane, layout, visitSession]);
+  }, [applyLayout, focusPane, layout, paneFocus, revealShell, visitSession]);
 
   const commitAddedSession = useCallback((nextSessions: SessionTile[]) => {
     const addedSession = nextSessions.at(-1);
@@ -674,7 +681,7 @@ export function App() {
         return;
       }
     }
-    if (layout && (!isShellSession(addedSession) || newSessionOpen)) {
+    if (layout && !isShellSession(addedSession)) {
       showSession(addedSession);
       return;
     }
@@ -695,7 +702,7 @@ export function App() {
       workspaceId: addedSession.workspaceId,
       viewState: { selectedSessionId: addedSession.id },
     });
-  }, [applyLayout, layout, newSessionOpen, revealShell, showSession, workspacesReady]);
+  }, [applyLayout, layout, revealShell, showSession, workspacesReady]);
 
   const handleAddAgentSession = useCallback((kind: CodingAgentKind | "deepseek", workspace: Workspace = activeWorkspace, prompt = "", parentSessionId?: string, worktree = false) => {
     if (workspace.rootStatus === "missing") return;
@@ -1446,7 +1453,8 @@ export function App() {
     const available = sessions.filter(s => s.workspaceId === workspaceId && isSplitCandidate(s));
     const visible = available.find(s => layout?.ids.includes(s.id) && s.id === selectedSessionIdsByWorkspace[workspaceId])
       ?? available.find(s => layout?.ids.includes(s.id));
-    const target = visible ?? available.find(s => s.id === selectedSessionIdsByWorkspace[workspaceId]) ?? available[0];
+    const target = visible ?? available.find(s => s.id === selectedSessionIdsByWorkspace[workspaceId])
+      ?? available.find(s => !isShellSession(s)) ?? available[0];
     if (layout && target) showSession(target);
     else {
       setVisit(null);
