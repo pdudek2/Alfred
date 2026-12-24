@@ -1,14 +1,15 @@
-import { useEffect, useId, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { ArrowDownToLine, Check, Columns2, FilePlus2, Search, X } from "lucide-react";
 import { VIEWABLE_FILE_PATH, type FileOperation, type WorkspaceFileMenuRequest } from "../../shared/workspace-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { filterFiles } from "../file-filter";
-import { FileTree } from "./FileTree";
+import { FileTree, type TreeListings } from "./FileTree";
 import { fileName } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 
 export type FilesFilterProps = {
   folder: string;
+  listings: TreeListings;
   /** Changes when the agent edits files, so the list is read again. */
   refreshKey: string;
   shortcut: string;
@@ -25,10 +26,12 @@ export type FilesFilterProps = {
 };
 
 /** The Files tab's filter: typing lists the folder's files that match, best first; Enter opens the one picked. */
-export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, beside, onPastePath, activePath, collapseRequest, showTechnical, onToggleTechnical, onPathChange, onRefresh }: FilesFilterProps) {
+export function FilesFilter({ folder, listings, refreshKey, shortcut, inputRef, onOpen, beside, onPastePath, activePath, collapseRequest, showTechnical, onToggleTechnical, onPathChange, onRefresh }: FilesFilterProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
-  const [list, setList] = useState<{ showTechnical: boolean; folder: string; key: string; files: string[]; priorityCount: number | undefined; truncated: boolean } | null>(null);
+  const [list, setList] = useState<{ showTechnical: boolean; folder: string; key: string; files: string[]; priorityCount: number | undefined; truncated: boolean; error: string | null } | null>(null);
+  // Enter pressed before the files were read; the first match opens once they are.
+  const waitingEnter = useRef<{ beside: boolean } | null>(null);
   const listId = useId();
   const [edit, setEdit] = useState<Extract<FileOperation, { name: string }> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,6 +102,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
       if (live) setList({
         folder, showTechnical, key: refreshKey, files: result?.ok ? result.files : [],
         priorityCount: result?.ok ? result.priorityCount : undefined, truncated: result?.ok ? result.truncated : false,
+        error: result?.ok ? null : result?.error ?? "This folder cannot be read.",
       });
     });
     return () => {
@@ -114,18 +118,28 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
   const open = (file: string | undefined, pair: boolean) => {
     if (file) onOpen(absolute(file), pair);
   };
+  useEffect(() => {
+    const waiting = waitingEnter.current;
+    if (!available || !waiting) return;
+    waitingEnter.current = null;
+    open(matches[0], waiting.beside);
+  });
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setPicked(Math.max(0, Math.min(matches.length - 1, shown + (event.key === "ArrowDown" ? 1 : -1))));
+      const next = Math.max(0, Math.min(matches.length - 1, shown + (event.key === "ArrowDown" ? 1 : -1)));
+      setPicked(next);
+      document.getElementById(`${listId}-${next}`)?.scrollIntoView?.({ block: "nearest" });
     } else if (event.key === "Enter") {
       event.preventDefault();
-      open(matches[shown], event.shiftKey);
+      if (typed && !available) waitingEnter.current = { beside: event.shiftKey };
+      else open(matches[shown], event.shiftKey);
     } else if (event.key === "Escape" && query) {
       // Escape empties the filter first; once empty it is the focused element's again.
       event.preventDefault();
       event.stopPropagation();
+      waitingEnter.current = null;
       setQuery("");
     } else if (event.key === "Escape" && beside?.picking) {
       event.preventDefault();
@@ -173,8 +187,12 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
           spellCheck={false}
           value={query}
           onChange={(event) => {
+            waitingEnter.current = null;
             setQuery(event.target.value);
             setPicked(0);
+          }}
+          onBlur={() => {
+            waitingEnter.current = null;
           }}
           onKeyDown={onKeyDown}
         />
@@ -205,7 +223,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
           </button>
         </div>
         <div hidden={typed || undefined}>
-          <FileTree folder={folder} showTechnical={showTechnical} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} onImport={importFiles} />
+          <FileTree folder={folder} listings={listings} showTechnical={showTechnical} activePath={activePath} refreshKey={refreshKey} collapseRequest={collapseRequest} onOpen={onOpen} onMenu={menu} onImport={importFiles} />
         </div>
         {typed && (
           <div id={listId} className="files-filter-results" role="listbox" aria-label="Matching files">
@@ -233,7 +251,7 @@ export function FilesFilter({ folder, refreshKey, shortcut, inputRef, onOpen, be
                 </div>
               );
             })}
-            {available && matches.length === 0 && <p className="tools-empty" role="status">No file matches</p>}
+            {available && matches.length === 0 && <p className="tools-empty" role="status">{list.error ?? "No file matches"}</p>}
             {available && list.truncated && <p className="tools-empty">Searched {list.files.length.toLocaleString("en-US")} files · More files available</p>}
           </div>
         )}

@@ -13,6 +13,7 @@ import {
   type ExternalSessionSummary,
   type ListExternalSessionsRequest,
   type ListExternalSessionsResult,
+  type ReadTranscriptRequest,
   type ResolveExternalSessionResult,
   type SessionsDiagnostics,
   type SessionsProjectInput,
@@ -250,6 +251,23 @@ export function createExternalSessionsReader(options: {
       cachePage(request.sessionKey, request.cursor, mode, page);
       return page;
     },
+    async readTranscript(request: ReadTranscriptRequest): Promise<TranscriptBlock[]> {
+      const source = sourceBySessionKey.get(request.sessionKey) ?? sourceByContentSessionKey.get(request.sessionKey);
+      const format = formatFor(request.sessionKey);
+      if (!source || !format) throw new Error("Unknown external session.");
+      const blocks: TranscriptBlock[] = [];
+      let malformed = false;
+      try {
+        for await (const line of rawTranscriptLines(source.path, 0)) {
+          const parsed = format.parseRecord(line.text, `${request.sessionKey}:${line.start}`, request.mode ?? "conversation");
+          if (parsed.kind === "malformed") malformed = true;
+          else if (parsed.block) blocks.push(parsed.block);
+        }
+      } catch {
+        throw transcriptReadError();
+      }
+      return malformed ? [...blocks, { id: `notice:${blocks.length}`, kind: "notice", text: MALFORMED_NOTICE }] : blocks;
+    },
     getDiagnostics(): SessionsDiagnostics {
       return {
         cachedSessionCount: sessionOrder.length,
@@ -422,6 +440,7 @@ async function streamLatestConversationPage(
 ): Promise<TranscriptPage> {
   const newestFirst: TranscriptBlock[] = [];
   let malformed = false;
+  let earlier = false;
   for await (const line of rawTranscriptLinesReverse(source.path, cursor.offset)) {
     const parsed = format.parseRecord(line.text, `${sessionKey}:${line.start}`, "conversation");
     if (parsed.kind === "malformed") {
@@ -429,8 +448,11 @@ async function streamLatestConversationPage(
       continue;
     }
     if (!parsed.block) continue;
+    if (newestFirst.length >= LATEST_CONVERSATION_MESSAGE_LIMIT) {
+      earlier = true;
+      break;
+    }
     newestFirst.push(parsed.block);
-    if (newestFirst.length >= LATEST_CONVERSATION_MESSAGE_LIMIT) break;
   }
 
   const noticeReserve = Buffer.byteLength(TRUNCATED_NOTICE, "utf8") + 1;
@@ -462,6 +484,7 @@ async function streamLatestConversationPage(
     nextCursor: null,
     revision: cursor.revision,
     partial: Boolean(notice),
+    ...(earlier ? { earlier } : {}),
   };
 }
 

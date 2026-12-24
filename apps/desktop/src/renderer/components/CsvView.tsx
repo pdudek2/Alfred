@@ -7,6 +7,7 @@ import { droppedPathsText } from "../dropped-paths";
 import { fileName, filePathOf, type CsvViewState, type PanelFile } from "../page-panel-state";
 import { CodeView } from "./CodeView";
 import { csvRowText, parseCsv, type CsvTable } from "./csv-table";
+import { takeWaitingFocus } from "./panel-focus";
 import "./csv-view.css";
 
 export const CSV_VIEW_START: CsvViewState = { raw: false, selected: null };
@@ -25,6 +26,7 @@ type CsvViewProps = {
   folder: string;
   since: number | undefined;
   change: { additions: number; deletions: number } | undefined;
+  revision: string;
   state: CsvViewState;
   onStateChange: (state: CsvViewState) => void;
   onPastePath: (path: string) => void;
@@ -33,9 +35,10 @@ type CsvViewProps = {
 
 /**
  * A CSV or TSV file as a read-only table, or as the code view shows it. One row can be selected and pasted at the
- * prompt. The agent's edit changes `change`, and the table then reads the file again. Mount one per file.
+ * prompt. The agent's edit changes `change`, and the table then reads the file again, as it does for a new `revision`.
+ * Mount one per file.
  */
-export function CsvView({ file, folder, since, change, state, onStateChange, onPastePath, onPasteText }: CsvViewProps) {
+export function CsvView({ file, folder, since, change, revision, state, onStateChange, onPastePath, onPasteText }: CsvViewProps) {
   const [loaded, setLoaded] = useState<{ text: string } | { error: string } | null>(null);
   const version = change ? `${change.additions}\n${change.deletions}` : "";
   useEffect(() => {
@@ -48,7 +51,7 @@ export function CsvView({ file, folder, since, change, state, onStateChange, onP
     return () => {
       current = false;
     };
-  }, [file.cwd, file.path, version]);
+  }, [file.cwd, file.path, revision, version]);
 
   const text = loaded && "text" in loaded ? loaded.text : null;
   const parsed = useMemo(() => (text === null ? null : parseCsv(text, file.path)), [file.path, text]);
@@ -67,7 +70,7 @@ export function CsvView({ file, folder, since, change, state, onStateChange, onP
         <button type="button" aria-pressed={!raw} disabled={broken !== null} onClick={() => onStateChange({ ...state, raw: false })}>Table</button>
         <button type="button" aria-pressed={raw} onClick={() => onStateChange({ ...state, raw: true })}>Raw</button>
       </div>
-      {raw ? <CodeView file={file} folder={folder} since={since} change={change} onPastePath={onPastePath} onPasteText={onPasteText} /> : (
+      {raw ? <CodeView file={file} folder={folder} since={since} change={change} revision={revision} onPastePath={onPastePath} onPasteText={onPasteText} /> : (
         <>
           <div className="code-view-path" title={absolute}>
             <span className="code-view-folders">
@@ -136,6 +139,7 @@ function CsvGrid({ name, table, selected, onSelect }: { name: string; table: Csv
   };
   useLayoutEffect(() => {
     if (selected !== null) reveal(selected);
+    takeWaitingFocus(scrollerRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a tab opened again shows its row once
   }, []);
 

@@ -466,6 +466,7 @@ function installDesktopBridge(
       releaseListSnapshot,
       resolveExternalSession,
       readTranscriptPage,
+      readTranscript: vi.fn().mockResolvedValue([]),
       getDiagnostics: getSessionsDiagnostics,
     },
     terminal,
@@ -2178,6 +2179,31 @@ describe("App integration", () => {
     expect(screen.queryByRole("button", { name: /Paste row/ })).toBeNull();
     await move("/trees/first");
     expect(await screen.findByRole("row", { selected: true })).toHaveTextContent("/trees/first");
+  });
+
+  it("gives the keyboard to a file opened from the filter, and reads it again each time it is opened", async () => {
+    const user = userEvent.setup();
+    installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);
+    const api = window.alfredDesktop!.workspace!;
+    let week = 47;
+    vi.mocked(api.listFiles).mockResolvedValue({ ok: true, files: ["report.csv"], truncated: false });
+    vi.mocked(api.readTextFile).mockImplementation(async () => ({ ok: true, text: `week\n${week}\n`, modifiedAt: 0 }));
+    render(<App />);
+    await screen.findByRole("article", { name: "Codex · codex-1" });
+    const openReport = async () => {
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+      const filter = await screen.findByRole("combobox", { name: "Filter files" });
+      await waitFor(() => expect(filter).toHaveFocus());
+      await user.clear(filter);
+      await user.type(filter, "report{Enter}");
+      const grid = await screen.findByRole("grid", { name: "report.csv" });
+      await waitFor(() => expect(grid).toHaveFocus());
+      return grid;
+    };
+    expect(await openReport()).toHaveTextContent("47");
+    week = 48;
+    const grid = await openReport();
+    await waitFor(() => expect(grid).toHaveTextContent("48"));
   });
 
   it("returns focus to the previous element after opening Details with Command I", async () => {
@@ -4351,6 +4377,27 @@ describe("App integration", () => {
     expect(screen.queryByLabelText("Project preview")).not.toBeInTheDocument();
   });
 
+  it("opens, shows and copies the focused session's worktree rather than the folder it started in", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const { openExternalTerminal, revealPath } = installDesktopBridge(undefined, null, [
+      liveSnapshot("codex-1", { workTree: { root: "/trees/fix" } }),
+    ]);
+    render(<App />);
+    await screen.findByTestId("xterm-host");
+
+    fireEvent.keyDown(window, { key: "o", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(openExternalTerminal).toHaveBeenLastCalledWith({ cwd: "/trees/fix" }));
+    openExternalTerminal.mockClear();
+    for (const name of [/^Open focused session in/, /^Show focused session in Finder/, /^Copy focused session path/]) {
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      await user.click(await screen.findByRole("option", { name }));
+    }
+    expect(openExternalTerminal).toHaveBeenLastCalledWith({ cwd: "/trees/fix" });
+    expect(revealPath).toHaveBeenLastCalledWith({ cwd: "/trees/fix", path: "." });
+    expect(writeText).toHaveBeenLastCalledWith("/trees/fix");
+  });
+
   it("surfaces preview launch failures at the shell action site", async () => {
     const user = userEvent.setup();
     const { openExternalUrl } = installDesktopBridge(undefined, null, [
@@ -4497,6 +4544,24 @@ describe("App integration", () => {
     expect(within(preview).getByRole("combobox", { name: "Address" })).toHaveValue("127.0.0.1:3000/app");
     expect(within(preview).getByText("Preview is offline")).toBeInTheDocument();
     expect(within(preview).queryByTitle("Preview of http://127.0.0.1:3000/app")).not.toBeInTheDocument();
+  });
+
+  it("keeps the page open in Preview when the terminal names a newer address, until Preview is opened again", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+    const { emitData } = installDesktopBridge(undefined, null, [liveSnapshot("codex-1", { buffer: "Ready at http://localhost:5173/\n" })]);
+    render(<App />);
+
+    const toggle = await screen.findByRole("button", { name: "Preview" });
+    await user.click(toggle);
+    const address = async () => (within(await screen.findByLabelText("Project preview")).getByRole<HTMLInputElement>("combobox", { name: "Address" })).value;
+    expect(await address()).toBe("localhost:5173");
+    await act(async () => emitData({ id: "runtime-codex-1", data: "Docs at http://localhost:6006/docs\n", activities: [] }));
+    expect(await address()).toBe("localhost:5173");
+
+    await user.click(toggle);
+    await user.click(toggle);
+    expect(await address()).toBe("localhost:6006/docs");
   });
 
   it("closes and reopens Preview without remounting the terminal work surface", async () => {

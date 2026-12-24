@@ -267,6 +267,9 @@ export function SessionsReader({
             ) : (
               <>
                 {partial && <p className="sessions-transcript__partial">Transcript is incomplete.</p>}
+                {pages[0]?.earlier && (
+                  <p className="sessions-transcript__partial">Latest messages. Copy transcript takes the whole conversation.</p>
+                )}
                 <TranscriptBlocks blocks={blocks} row={row} />
                 {pageError && (
                   <p className="sessions-transcript__partial">

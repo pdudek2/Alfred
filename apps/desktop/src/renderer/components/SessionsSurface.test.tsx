@@ -92,6 +92,7 @@ function createSessionsApi(): SessionsApi {
     releaseListSnapshot: vi.fn().mockResolvedValue(undefined),
     resolveExternalSession: vi.fn().mockResolvedValue({ kind: "none" }),
     readTranscriptPage: vi.fn().mockResolvedValue(transcriptPage("empty", [])),
+    readTranscript: vi.fn().mockResolvedValue([]),
     getDiagnostics: vi.fn().mockResolvedValue({
       cachedSessionCount: 0,
       decodedTranscriptBytes: 0,
@@ -612,22 +613,29 @@ describe("SessionsSurface", () => {
     expect(sessionsApi.readTranscriptPage).toHaveBeenCalledTimes(2);
   });
 
-  it("copies the whole conversation, pages not loaded yet included", async () => {
+  it("copies the whole conversation, not only the messages the reader shows", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     const sessionsApi = createSessionsApi();
-    vi.mocked(sessionsApi.readTranscriptPage)
-      .mockResolvedValueOnce(transcriptPage("external-codex:content-0",
-        [{ id: "1", kind: "message", role: "user", text: "Check the range" }], { nextCursor: "two" }))
-      .mockResolvedValueOnce(transcriptPage("external-codex:content-0",
-        [{ id: "2", kind: "message", role: "assistant", text: "It is 4 to 8.\n" }]));
+    const answer = { id: "2", kind: "message" as const, role: "assistant" as const, text: "It is 4 to 8.\n" };
+    vi.mocked(sessionsApi.readTranscriptPage).mockResolvedValue(transcriptPage("external-codex:content-0", [answer], { earlier: true }));
+    vi.mocked(sessionsApi.readTranscript)
+      .mockResolvedValueOnce([{ id: "1", kind: "message", role: "user", text: "Check the range" }, answer])
+      .mockRejectedValueOnce(new Error("gone"));
     renderSurface({ externalSessions: [externalSession(0)], sessionsApi });
 
     await user.click(screen.getByRole("option", { name: /External session 0/ }));
-    await user.click(await screen.findByRole("button", { name: "Copy transcript" }));
+    expect(await screen.findByText("Latest messages. Copy transcript takes the whole conversation.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Copy transcript" }));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledExactlyOnceWith("You:\nCheck the range\n\nCodex CLI:\nIt is 4 to 8.");
-    expect(sessionsApi.readTranscriptPage).toHaveBeenLastCalledWith({ sessionKey: "external-codex:content-0", cursor: "two" });
+    expect(sessionsApi.readTranscript).toHaveBeenLastCalledWith({ sessionKey: "external-codex:content-0", mode: "conversation" });
+
+    await user.click(screen.getByRole("button", { name: "Run details" }));
+    await user.click(screen.getByRole("button", { name: "Raw transcript" }));
+    await user.click(await screen.findByRole("button", { name: "Copy transcript" }));
+    expect(await screen.findByRole("button", { name: "Couldn’t copy" })).toBeInTheDocument();
+    expect(sessionsApi.readTranscript).toHaveBeenLastCalledWith({ sessionKey: "external-codex:content-0", mode: "raw" });
   });
 
   it("keeps loaded raw transcript blocks visible when a later page fails and can restart reading", async () => {

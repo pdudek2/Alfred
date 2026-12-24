@@ -3,52 +3,65 @@ import { PDF_PATH } from "../../shared/workspace-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { beforeAfterPartner, pixelDiff } from "../file-compare";
 import { fileName, type PanelFile } from "../page-panel-state";
+import { takeWaitingFocus } from "./panel-focus";
 
 type CompareMode = "slider" | "side" | "diff";
-type Loaded = { key: string; url: string | null };
+type Shown = { url: string } | { error: string };
 
 const TYPES: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 // The Failed colour, which marks what changed.
 const CHANGED_MARK: [number, number, number] = [242, 139, 130];
 
-/** A blob URL of the file's bytes, typed by its extension and never by its content; revoked when the file changes. */
-function useFileUrl(file: PanelFile | null): string | null | undefined {
-  const key = file ? `${file.cwd}\n${file.path}` : "";
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+/**
+ * A blob URL of the file's bytes, typed by its extension and never by its content, or why there is none. A new
+ * `revision` reads the file again; the old URL stays until a changed file replaces it.
+ */
+function useFileUrl(file: PanelFile, revision: string): Shown | undefined {
+  const key = `${file.cwd}\n${file.path}`;
+  const [loaded, setLoaded] = useState<{ key: string; shown: Shown } | null>(null);
+  const held = useRef<{ key: string; url: string; modifiedAt: number } | null>(null);
   useEffect(() => {
-    if (!file) return;
     let current = true;
-    let url: string | null = null;
     const type = TYPES[file.path.split(".").at(-1)!.toLowerCase()];
     void getDesktopWorkspaceApi()?.readFile({ path: file.path, cwd: file.cwd })
-      .catch(() => ({ ok: false as const }))
+      .catch(() => ({ ok: false as const, error: "File does not exist." }))
       .then((result) => {
         if (!current) return;
-        url = result.ok && type ? URL.createObjectURL(new Blob([result.bytes], { type })) : null;
-        setLoaded({ key, url });
+        const previous = held.current;
+        if (result.ok && previous?.key === key && previous.modifiedAt === result.modifiedAt) return;
+        held.current = result.ok && type
+          ? { key, url: URL.createObjectURL(new Blob([result.bytes], { type })), modifiedAt: result.modifiedAt } : null;
+        setLoaded({ key, shown: held.current ?? { error: result.ok ? "This file type cannot be shown." : result.error } });
+        if (previous) URL.revokeObjectURL(previous.url);
       });
     return () => {
       current = false;
-      if (url) URL.revokeObjectURL(url);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the file
-  }, [key]);
-  if (!file) return null;
-  return loaded?.key === key ? loaded.url : undefined;
+  }, [file.cwd, file.path, key, revision]);
+  useEffect(() => () => {
+    if (held.current) URL.revokeObjectURL(held.current.url);
+    held.current = null;
+  }, []);
+  return loaded?.key === key ? loaded.shown : undefined;
+}
+
+function Missing({ file, error }: { file: PanelFile; error: string }) {
+  return <p className="page-panel-missing" role="status"><strong>{fileName(file.path)}</strong> {error}</p>;
 }
 
 /** An image or PDF a terminal linked to, beside the terminal. Images can be compared with another in their folder. */
-export function FileView({ file }: { file: PanelFile }) {
-  const url = useFileUrl(file);
+export function FileView({ file, revision }: { file: PanelFile; revision: string }) {
+  const shown = useFileUrl(file, revision);
   const name = fileName(file.path);
-  if (url === undefined) return null;
-  if (url === null) return <p className="page-panel-missing" role="status"><strong>{name}</strong> This file is no longer there</p>;
+  if (!shown) return null;
+  if ("error" in shown) return <Missing file={file} error={shown.error} />;
   // The viewer is Chromium's own: pages, thumbnails and zoom.
-  if (PDF_PATH.test(file.path)) return <iframe className="file-view-pdf" title={name} src={url} />;
-  return <ImageView key={`${file.cwd}\n${file.path}`} file={file} url={url} />;
+  if (PDF_PATH.test(file.path)) return <iframe className="file-view-pdf" title={name} src={shown.url} />;
+  return <ImageView key={`${file.cwd}\n${file.path}`} file={file} url={shown.url} revision={revision} />;
 }
 
-function ImageView({ file, url }: { file: PanelFile; url: string }) {
+function ImageView({ file, url, revision }: { file: PanelFile; url: string; revision: string }) {
+  const imageRef = useRef<HTMLButtonElement | null>(null);
   const [siblings, setSiblings] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const [other, setOther] = useState<string | null>(null);
@@ -56,6 +69,7 @@ function ImageView({ file, url }: { file: PanelFile; url: string }) {
   const [actualSize, setActualSize] = useState(false);
   const name = fileName(file.path);
 
+  useEffect(() => takeWaitingFocus(imageRef.current), []);
   useEffect(() => {
     let current = true;
     void getDesktopWorkspaceApi()?.imageSiblings({ path: file.path, cwd: file.cwd })
@@ -66,7 +80,7 @@ function ImageView({ file, url }: { file: PanelFile; url: string }) {
     return () => {
       current = false;
     };
-  }, [file.cwd, file.path]);
+  }, [file.cwd, file.path, revision]);
 
   const self = siblings.find((path) => fileName(path) === name) ?? null;
   const others = siblings.filter((path) => path !== self);
@@ -102,9 +116,10 @@ function ImageView({ file, url }: { file: PanelFile; url: string }) {
         )}
       </div>
       {comparing && ordered
-        ? <Compare before={{ path: ordered.before, cwd: file.cwd }} after={{ path: ordered.after, cwd: file.cwd }} mode={mode} />
+        ? <Compare before={{ path: ordered.before, cwd: file.cwd }} after={{ path: ordered.after, cwd: file.cwd }} mode={mode} revision={revision} />
         : (
           <button
+            ref={imageRef}
             type="button"
             className={actualSize ? "file-view-image actual" : "file-view-image"}
             aria-label={actualSize ? `${name}, actual size; click to fit` : `${name}, fitted; click for actual size`}
@@ -117,11 +132,15 @@ function ImageView({ file, url }: { file: PanelFile; url: string }) {
   );
 }
 
-function Compare({ before, after, mode }: { before: PanelFile; after: PanelFile; mode: CompareMode }) {
-  const beforeUrl = useFileUrl(before);
-  const afterUrl = useFileUrl(after);
+function Compare({ before, after, mode, revision }: { before: PanelFile; after: PanelFile; mode: CompareMode; revision: string }) {
+  const beforeShown = useFileUrl(before, revision);
+  const afterShown = useFileUrl(after, revision);
   const [divider, setDivider] = useState(50);
-  if (!beforeUrl || !afterUrl) return null;
+  if (!beforeShown || !afterShown) return null;
+  if ("error" in beforeShown) return <Missing file={before} error={beforeShown.error} />;
+  if ("error" in afterShown) return <Missing file={after} error={afterShown.error} />;
+  const beforeUrl = beforeShown.url;
+  const afterUrl = afterShown.url;
   const labels = (
     <>
       <span className="file-view-tag before">before · {fileName(before.path)}</span>
@@ -159,7 +178,7 @@ function Compare({ before, after, mode }: { before: PanelFile; after: PanelFile;
 
 function Diff({ beforeUrl, afterUrl }: { beforeUrl: string; afterUrl: string }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [result, setResult] = useState<{ changed: number; total: number; sizes: string | null } | null>(null);
+  const [result, setResult] = useState<{ changed: number; total: number; sizes: string | null } | "failed" | null>(null);
   useEffect(() => {
     let current = true;
     const pixels = async (url: string) => {
@@ -179,11 +198,12 @@ function Diff({ beforeUrl, afterUrl }: { beforeUrl: string; afterUrl: string }) 
       const sizes = before.width === after.width && before.height === after.height
         ? null : `Sizes differ: ${before.width} × ${before.height} and ${after.width} × ${after.height}, compared from the top left.`;
       setResult({ changed: diff.changed, total: diff.total, sizes });
-    }, () => current && setResult(null));
+    }, () => current && setResult("failed"));
     return () => {
       current = false;
     };
   }, [afterUrl, beforeUrl]);
+  if (result === "failed") return <p className="page-panel-missing" role="status">These images cannot be compared.</p>;
   return (
     <div className="file-view-diff">
       <p role="status">

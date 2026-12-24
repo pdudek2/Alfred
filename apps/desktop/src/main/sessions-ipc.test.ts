@@ -19,7 +19,7 @@ vi.mock("./trusted-ipc.js", async () => {
 
 type SessionsReader = ReturnType<typeof createExternalSessionsReader>;
 
-function readerDefaults(): Pick<SessionsReader, "releaseListSnapshot" | "readTranscriptPage" | "getDiagnostics"> {
+function readerDefaults(): Pick<SessionsReader, "releaseListSnapshot" | "readTranscriptPage" | "readTranscript" | "getDiagnostics"> {
   return {
     releaseListSnapshot: vi.fn((_request: Parameters<SessionsReader["releaseListSnapshot"]>[0]) => {}),
     readTranscriptPage: vi.fn(async ({ sessionKey }: Parameters<SessionsReader["readTranscriptPage"]>[0]) => ({
@@ -29,6 +29,7 @@ function readerDefaults(): Pick<SessionsReader, "releaseListSnapshot" | "readTra
       revision: "",
       partial: false,
     })),
+    readTranscript: vi.fn(async () => []),
     getDiagnostics: vi.fn(() => ({
       cachedSessionCount: 0,
       decodedTranscriptBytes: 0,
@@ -164,6 +165,7 @@ describe("sessions IPC", () => {
     registerSessionsIpc({ reader });
 
     await expect(handlers.get(sessionsChannels.readTranscriptPage)?.({}, { sessionKey: "known", cursor: 12 })).rejects.toThrow("Invalid transcript page request.");
+    await expect(handlers.get(sessionsChannels.readTranscript)?.({}, { sessionKey: "known", mode: "all" })).rejects.toThrow("Invalid transcript request.");
     await expect(handlers.get(sessionsChannels.getDiagnostics)?.({}, undefined)).resolves.toMatchObject({ cachedSessionCount: 0 });
     await expect(handlers.get(sessionsChannels.readTranscriptPage)?.({}, { sessionKey: "known" })).resolves.toMatchObject({ sessionKey: "known", revision: "1" });
   });
