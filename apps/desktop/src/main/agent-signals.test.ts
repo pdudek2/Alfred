@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   conversationIdFrom,
   createAgentSignalBridge,
@@ -495,6 +495,40 @@ describe.skipIf(process.platform === "win32")("agent signal bridge", () => {
     server.close();
   });
 
+  it("tells Alfred when the agent cancels a call or quits, and answers neither", async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "as-"));
+    bridge = await createAgentSignalBridge({ dir: path.join(dir, "d"), execPath: process.execPath, socketPath: path.join(dir, "s") });
+    const calls: AbortSignal[] = [];
+    let called = () => {};
+    bridge!.setToolHandler((_sessionId, tool, _args, signal) => {
+      if (tool === "list_workers") return Promise.resolve({ workers: [] });
+      calls.push(signal);
+      called();
+      return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("cancelled"))));
+    });
+    const server = mcpClient(JSON.parse(bridge!.launchArgs("claude", { id: "session-1", worker: false })[1]!));
+    const wait = async () => {
+      const reachedAlfred = new Promise<void>((resolve) => { called = resolve; });
+      const answered = vi.fn();
+      void server.request("tools/call", { name: "wait_for_worker", arguments: { worker_id: "codex-1" } }).then(answered);
+      await reachedAlfred;
+      const signal = calls.at(-1)!;
+      return { answered, aborted: new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve())) };
+    };
+
+    const first = await wait();
+    const second = await wait();
+    server.notify("notifications/cancelled", { requestId: 1, reason: "interrupted" });
+    await first.aborted;
+    expect(calls.map((signal) => signal.aborted)).toEqual([true, false]);
+    // The server goes on, and an answer to the cancelled call would have come before this one.
+    expect(await server.request("tools/call", { name: "list_workers", arguments: {} })).toMatchObject({ result: { content: [{ type: "text" }] } });
+    server.close();
+    await second.aborted;
+    expect(first.answered).not.toHaveBeenCalled();
+    expect(second.answered).not.toHaveBeenCalled();
+  });
+
   it("tells the agent when Alfred is not there instead of failing it", async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "as-"));
     bridge = await createAgentSignalBridge({ dir: path.join(dir, "d"), execPath: process.execPath, socketPath: path.join(dir, "s") });
@@ -533,7 +567,7 @@ function mcpClient(config: McpConfig) {
       waiting.set(id, resolve);
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     }),
-    notify: (method: string) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method })}\n`),
+    notify: (method: string, params?: unknown) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`),
     close: () => child.stdin.end(),
   };
 }

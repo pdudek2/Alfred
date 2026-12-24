@@ -31,6 +31,8 @@ export type WorkerTurn = {
   /** The latest signal or output, in ms: a turn silent for longer than the rail allows is over. */
   lastActivityAt: number;
   waitingApproval: boolean;
+  /** It asked something and has not moved on since, though the user may have pressed a key there. */
+  questionOpen: boolean;
   exited: boolean;
 };
 
@@ -95,7 +97,9 @@ export class WorkerToolError extends Error {}
 export function workerState(turn: WorkerTurn, now = Date.now()): WorkerState {
   if (turn.exited) return "ended";
   if (turn.waitingApproval) return "needs you";
-  if (turn.lastPrompt > turn.lastTurnEnd) return now - turn.lastActivityAt <= SIGNALLED_WORKING_STALE_MS ? "working" : "your turn";
+  if (turn.lastPrompt > turn.lastTurnEnd && now - turn.lastActivityAt <= SIGNALLED_WORKING_STALE_MS) return "working";
+  if (turn.questionOpen) return "needs you";
+  if (turn.lastPrompt > turn.lastTurnEnd) return "your turn";
   return turn.lastTurnEnd > 0 ? "your turn" : "starting";
 }
 
@@ -173,7 +177,8 @@ export function createWorkerTools(host: WorkerHost) {
   // Starts still waiting for the window count against the limit, so parallel calls cannot run past it.
   const startsInFlight = new Map<string, number>();
   return {
-    async call(sessionId: string, tool: string, args: unknown): Promise<unknown> {
+    /** `signal` aborts when the agent no longer waits for the answer. */
+    async call(sessionId: string, tool: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
       const caller = host.caller(sessionId);
       if (!caller) throw new WorkerToolError("This session is not running in Alfred any more.");
       if (!caller.isAgent) throw new WorkerToolError("Only a Claude or Codex session can run workers.");
@@ -252,7 +257,10 @@ export function createWorkerTools(host: WorkerHost) {
                 reject(error);
               }
             });
+            signal?.addEventListener("abort", () => finish(false), { once: true });
           });
+          // Nobody reads this answer, so the worker's news still has to reach the orchestrator.
+          if (signal?.aborted) throw new WorkerToolError("The wait was cancelled.");
           host.markSeen(caller.clientId, [id]);
           return settled ? detail(current()) : { ...detail(current()), timed_out: true };
         }

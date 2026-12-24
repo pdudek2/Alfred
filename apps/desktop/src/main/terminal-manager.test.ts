@@ -3213,7 +3213,7 @@ describe("terminal-manager IPC", () => {
       conversationId?: string,
     ) => void;
 
-    type ToolHandler = (sessionId: string, tool: string, args: unknown) => Promise<unknown>;
+    type ToolHandler = (sessionId: string, tool: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 
     function fakeBridge() {
       let listener: Listener | null = null;
@@ -3233,7 +3233,8 @@ describe("terminal-manager IPC", () => {
         },
         fire: (sessionId: string, update: Parameters<Listener>[1], transcriptPath?: string, conversationId?: string) =>
           listener?.(sessionId, update, transcriptPath, conversationId),
-        callTool: (sessionId: string, tool: string, args: unknown) => toolHandler!(sessionId, tool, args),
+        callTool: (sessionId: string, tool: string, args: unknown, signal = new AbortController().signal) =>
+          toolHandler!(sessionId, tool, args, signal),
       };
     }
 
@@ -3527,8 +3528,11 @@ describe("terminal-manager IPC", () => {
       report("state=working:app=claude-code");
       report("state=idle:app=claude-code");
       expect(lastDataEvent()).toMatchObject({ agentSignal: { state: "your-turn", source: "program-status" } });
-      // The shown state only: the orchestrator still reads its worker's turns from hooks.
+      // The orchestrator still reads its worker's turns from hooks, but a restart cuts nothing short.
       await expect(callTool(lead.id, "read_worker", { worker_id: "claude-2" })).resolves.toMatchObject({ state: "working" });
+      expect(restartBlockers()).toEqual([]);
+      fire(worker.id, { state: "working" });
+      expect(restartBlockers()).toEqual([expect.stringContaining("(working)")]);
 
       // At its prompt with a shell in the background, Claude still says working.
       fire(worker.id, { state: "your-turn", detail: "Started the dev server." });
@@ -3952,6 +3956,114 @@ describe("terminal-manager IPC", () => {
       return { bridge, fire, callTool, lead, leadPty, spawn, workers, workerPtys };
     }
 
+    it.each([
+      ["a one-key answer", ["y"], []],
+      ["digits through several questions", ["1", "2", "1"], []],
+      ["a menu walked with arrows, Tab and Space", ["\x1b[B", " ", "\t", "\x1bOA", "\r"], []],
+      ["an answer in your own words", ["u", "se postgres", "\r"], []],
+      ["Esc", ["\x1b"], []],
+      ["Esc at the prompt", ["1"], ["\x1b"]],
+      ["Left, Down, Shift+Tab and Backspace at an empty prompt", ["1"], ["\x1b[D", "\x1b[B", "\x1b[Z", "\x7f"]],
+    ])("takes %s for no draft", async (_name, answer, after) => {
+      const { fire, id } = await startAgent();
+      fire(id, { state: "working" });
+      fire(id, { state: "needs-you", detail: "Bash: pnpm test" });
+      for (const data of answer) emit(terminalChannels.write, { id, data });
+      fire(id, { state: "working" });
+      fire(id, { state: "your-turn", detail: "Done." });
+      for (const data of after) emit(terminalChannels.write, { id, data });
+      expect(restartBlockers()).toEqual([]);
+    });
+
+    it.each([
+      ["typed before the question and left under its answer", ["half a sent"], ["\x1b[B", "\r"], []],
+      ["typed while the approved command runs", [], ["y", "a", "lso lint"], []],
+      ["recalled with Up", [], ["1"], ["\x1b[A"]],
+      ["taken from a suggestion with Tab", [], ["1"], ["\t"]],
+      ["of one new line", [], ["1"], ["\x1b\r"]],
+    ])("keeps a draft %s", async (_name, before, answer, after) => {
+      const { fire, id } = await startAgent();
+      fire(id, { state: "working" });
+      for (const data of before) emit(terminalChannels.write, { id, data });
+      fire(id, { state: "needs-you", detail: "Bash: pnpm test" });
+      for (const data of answer) emit(terminalChannels.write, { id, data });
+      fire(id, { state: "working" });
+      fire(id, { state: "your-turn", detail: "Done." });
+      for (const data of after) emit(terminalChannels.write, { id, data });
+      expect(restartBlockers()).toEqual(["Lead (your draft)"]);
+    });
+
+    async function startAgent() {
+      const { bridge, fire } = fakeBridge();
+      registerTerminalIpc({ agentSignals: bridge, loadNodePty: async () => fakeNodePty(new FakePty()) as never });
+      const { id } = await invoke<{ id: string }>(terminalChannels.create, {
+        agentKind: "claude", clientId: "claude-1", cols: 80, command: "claude", cwd: "/repo", rows: 24, title: "Lead",
+      });
+      return { fire, id };
+    }
+
+    it("types nothing into a question that stays open after your key, however long it is quiet", async () => {
+      vi.useFakeTimers();
+      try {
+        const { fire, callTool, lead, leadPty, workers, workerPtys } = await orchestratorWithWorkers(2);
+        // Enter answers the first of two questions; no hook says the second one is open.
+        for (const [{ id }, pty] of [[lead, leadPty], [workers[0]!, workerPtys[0]!]] as const) {
+          fire(id, { state: "working" });
+          fire(id, { state: "needs-you", detail: "Which database? (+1 more)" });
+          emit(terminalChannels.write, { id, data: "\r" });
+          pty.onDataHandler?.("Which cache?");
+        }
+        await expect(callTool(lead.id, "read_worker", { worker_id: "codex-1" })).resolves.toMatchObject({ state: "working" });
+        await vi.advanceTimersByTimeAsync(61_000);
+        fire(workers[1]!.id, { state: "your-turn", detail: "Done." });
+        await vi.advanceTimersByTimeAsync(3_000);
+        await expect(callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Next" })).rejects.toThrow(/waits for the user/);
+        expect([leadPty.writes, workerPtys[0]!.writes]).toEqual([["\r"], ["\r"]]);
+
+        // The news goes out once the orchestrator's turn ends.
+        fire(lead.id, { state: "your-turn", detail: "Postgres it is." });
+        await vi.advanceTimersByTimeAsync(2_200);
+        expect(leadPty.writes.slice(1)).toEqual([expect.stringContaining('your worker "Task 2" (codex-2) finished its turn.'), "\r"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not press Enter on a question that opened after its paste, even once you pressed a key there", async () => {
+      vi.useFakeTimers();
+      try {
+        const { fire, callTool, lead, workers, workerPtys } = await orchestratorWithWorkers(1);
+        const { id } = workers[0]!;
+        fire(id, { state: "your-turn" });
+        await callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Next" });
+        fire(id, { state: "needs-you", detail: "Bash: rm -rf dist" });
+        emit(terminalChannels.write, { id, data: "\x1b[B" });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(workerPtys[0]!.writes.slice(1)).toEqual(["\x1b[B"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("wakes an orchestrator about a worker whose wait it gave up", async () => {
+      vi.useFakeTimers();
+      try {
+        const { fire, callTool, lead, leadPty, workers } = await orchestratorWithWorkers(1);
+        fire(workers[0]!.id, { state: "working" });
+        fire(lead.id, { state: "working" });
+        const abandoned = new AbortController();
+        const waiting = expect(callTool(lead.id, "wait_for_worker", { worker_id: "codex-1" }, abandoned.signal)).rejects.toThrow(/cancelled/);
+        abandoned.abort();
+        await waiting;
+        fire(lead.id, { state: "your-turn", detail: "Noon." });
+        fire(workers[0]!.id, { state: "your-turn", detail: "Done." });
+        await vi.advanceTimersByTimeAsync(2_200);
+        expect(leadPty.writes).toEqual([expect.stringContaining('your worker "Task 1" (codex-1) finished its turn.'), "\r"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("sends nothing to a worker whose terminal you started typing in", async () => {
       const { fire, callTool, lead, workers, workerPtys } = await orchestratorWithWorkers(1);
       fire(workers[0]!.id, { state: "working" });
@@ -3962,6 +4074,11 @@ describe("terminal-manager IPC", () => {
       await expect(callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Now run the lint" }))
         .rejects.toThrow(/typing in this worker's terminal/);
       expect(workerPtys[0]!.writes).toEqual(["half a sent"]);
+
+      // Shift+Enter starts a new line of it.
+      emit(terminalChannels.write, { id: workers[0]!.id, data: "\x1b\r" });
+      await expect(callTool(lead.id, "send_to_worker", { worker_id: "codex-1", message: "Now run the lint" }))
+        .rejects.toThrow(/typing in this worker's terminal/);
 
       // You sent yours and the worker answered it: the orchestrator's message can go.
       emit(terminalChannels.write, { id: workers[0]!.id, data: "ence\r" });

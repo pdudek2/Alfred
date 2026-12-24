@@ -183,11 +183,15 @@ type TerminalSession = {
   /** Turn marks an orchestrator reads this session by, as its worker (worker-tools.ts). */
   lastPromptSeq?: number | undefined;
   lastTurnEndSeq?: number | undefined;
+  /** When Claude last reported it is back at its prompt without a Stop hook: over for you, while its orchestrator goes by hooks. */
+  lastIdleSeq?: number | undefined;
   /** When the last prompt went in, so a worker that never answers stops reading as working. */
   lastPromptAt?: number | undefined;
   lastAnswer?: string | undefined;
   /** Text you typed and have not sent with Enter or cleared with Ctrl-C, even across a turn end: Alfred's Enter must not send it. */
   typingDraft?: boolean | undefined;
+  /** You had a draft when the agent asked its question; answering the question does not send it. */
+  draftUnderQuestion?: boolean | undefined;
   /** The last input was one whole paste. */
   undoablePaste?: boolean | undefined;
   /** Its orchestrator stopped it, so its end is no news to wake that orchestrator with. */
@@ -332,9 +336,10 @@ export function restartBlockers(): string[] {
   if (pasteSubmitsPending > 0 || wakeTimers.size > 0) blockers.push("a message on its way to an agent");
   for (const session of sessions.values()) {
     if (!isAgentSession(session)) continue;
-    // A turn stays open however long its tool runs quietly; only the agent's own turn end closes it.
+    // A turn stays open however long its tool runs quietly; only the agent's own report closes it.
+    const turnClosedSeq = Math.max(session.lastTurnEndSeq ?? 0, session.lastIdleSeq ?? 0);
     if (session.agentSignal?.state === "needs-you") blockers.push(`${session.title} (needs you)`);
-    else if ((session.lastPromptSeq ?? 0) > (session.lastTurnEndSeq ?? 0)) blockers.push(`${session.title} (working)`);
+    else if ((session.lastPromptSeq ?? 0) > turnClosedSeq) blockers.push(`${session.title} (working)`);
     else if (session.typingDraft) blockers.push(`${session.title} (your draft)`);
   }
   return blockers;
@@ -746,6 +751,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
           // Worker turns stay on hooks.
           agentSignal = { state: "your-turn", source: "program-status", at: now };
           session.agentSignal = agentSignal;
+          session.lastIdleSeq = ++turnSeq;
           session.questionOpen = false;
         }
         const shellBusy = updateShellBusy(session);
@@ -854,7 +860,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
     // input answers it.
     if (!isTerminalReport(request.data)) {
       const hadDraft = session.typingDraft === true;
-      session.typingDraft = !(request.data.endsWith("\r") || request.data === "\x03");
+      session.typingDraft = leavesDraft(session, request.data);
       const wholePaste = request.data.startsWith("\x1b[200~") && request.data.indexOf("\x1b[201~") === request.data.length - 6;
       session.undoablePaste = wholePaste;
       const cleared = clearWaitingSignal(session);
@@ -862,7 +868,7 @@ export function registerTerminalIpc(options: TerminalIpcOptions = {}): void {
       if (request.data === "\x1b" || request.data === "\x03") session.questionOpen = false;
       // Until Enter sends your first message, an agent waits for it, whatever it draws.
       // ponytail: Enter inside pasted text counts too.
-      const sentEnter = request.data.includes("\r") && request.answersStartScreen !== true;
+      const sentEnter = request.data.replaceAll(NEW_LINE_KEY, "").includes("\r") && request.answersStartScreen !== true;
       // Neither agent sends an empty prompt, so a bare Enter, such as one pressed before the start screen is drawn, is no message.
       const submitted = !session.promptSubmitted && sentEnter && (hadDraft || !request.data.startsWith("\r"));
       if (submitted) session.promptSubmitted = true;
@@ -1745,6 +1751,7 @@ function workerRecord(session: TerminalSession, exited = false): WorkerRecord {
       lastTurnEnd: session.lastTurnEndSeq ?? 0,
       lastActivityAt: Math.max(session.agentSignal?.at ?? 0, session.lastOutputAt ?? 0, session.lastPromptAt ?? 0),
       waitingApproval: session.agentSignal?.state === "needs-you",
+      questionOpen: session.questionOpen === true,
       exited,
     },
     lastAnswer: session.lastAnswer,
@@ -1879,7 +1886,7 @@ async function requestWorker(
     clientId,
     title,
     agent: request.agent,
-    turn: { lastPrompt: 0, lastTurnEnd: 0, lastActivityAt: 0, waitingApproval: false, exited: false },
+    turn: { lastPrompt: 0, lastTurnEnd: 0, lastActivityAt: 0, waitingApproval: false, questionOpen: false, exited: false },
     activityEvents: [],
     parentClientId,
     since: Date.now(),
@@ -1906,7 +1913,7 @@ function typeIntoAgent(session: TerminalSession, message: string): void {
   pasteSubmitsPending += 1;
   setTimeout(() => {
     pasteSubmitsPending -= 1;
-    if (sessions.get(session.id) === session && session.agentSignal?.state !== "needs-you") session.pty.write("\r");
+    if (sessions.get(session.id) === session && !session.questionOpen) session.pty.write("\r");
   }, PASTE_SUBMIT_DELAY_MS).unref();
   session.lastPromptSeq = ++turnSeq;
   session.lastPromptAt = Date.now();
@@ -2139,6 +2146,7 @@ function applyAgentSignal(
   };
   session.agentSignal = signal;
   session.questionOpen = update.state === "needs-you";
+  if (session.questionOpen) session.draftUnderQuestion = session.typingDraft;
   if (update.state === "working") session.lastPromptSeq = ++turnSeq;
   if (update.state === "your-turn") {
     session.lastTurnEndSeq = ++turnSeq;
@@ -2164,6 +2172,29 @@ function applyAgentSignal(
       : null;
   const reported = update.activity ? recordSessionActivity(session, update.activity, now) : null;
   return { activities: [activity, reported].filter((event): event is SessionActivityEvent => event !== null), signal };
+}
+
+/** What Shift+Enter sends an agent: a new line in the message, not the Enter that sends it. */
+const NEW_LINE_KEY = "\x1b\r";
+/** Esc, Backspace, Shift+Tab, Down and Left. Up recalls a sent message, and Tab or Right takes a suggestion, so those add text. */
+// eslint-disable-next-line no-control-regex
+const ADDS_NO_TEXT = /^(?:\x1b|\x7f|\x1b\[Z|\x1b[[O][BD])$/;
+/** What moves through a question's options, ticks them, or picks one by number. */
+// eslint-disable-next-line no-control-regex
+const QUESTION_KEY = /^(?:[\d \t]|\x1b[[O][A-D])$/;
+
+/** Whether text of yours waits unsent at the agent's prompt once it reads this input. */
+function leavesDraft(session: TerminalSession, data: string): boolean {
+  const hadDraft = session.typingDraft === true;
+  if (data === "\x03" || (data.endsWith("\r") && !data.endsWith(NEW_LINE_KEY))) {
+    return session.questionOpen === true && session.draftUnderQuestion === true;
+  }
+  if (ADDS_NO_TEXT.test(data)) return hadDraft;
+  // The first key may be a letter the question offers; after it, a letter starts a message or an answer in your own words.
+  const answersQuestion = session.questionOpen
+    && (QUESTION_KEY.test(data) || (session.agentSignal?.state === "needs-you" && data.length === 1));
+  if (answersQuestion) return hadDraft;
+  return true;
 }
 
 /** Your answer resolves an approval; a Codex notification also ends when you type. Claude's Stop stays until its next hook. */
