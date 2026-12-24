@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, useEffect, useMemo } from "react";
 import { initialDetailsColumnState, NARROW_WINDOW_QUERY } from "./details-column";
+import { autoArchiveChoices, type AutoArchive } from "./session-archive";
 import type { ToolsTab } from "./components/ContextColumn";
 import { ghosttyVesperTerminalProfile as profile } from "./terminal-visual-profile";
 
@@ -29,6 +30,7 @@ export type Preferences = {
   noticeFailed: boolean;
   noticeSound: boolean;
   dockBadge: boolean;
+  autoArchive: AutoArchive;
   pin: "sessions" | "analytics" | null;
   projects: string[];
   keys: typeof defaultKeys;
@@ -43,7 +45,7 @@ export type Preferences = {
 };
 
 export const defaults: Preferences = {
-  solid: false, compact: false, preview: true, restore: true, pin: "sessions", projects: [],
+  solid: false, compact: false, preview: true, restore: true, autoArchive: "After 14 days", pin: "sessions", projects: [],
   toolsTabs: {}, wide: {},
   noticeNeedsYou: true, noticeFinished: "After a minute", noticeFailed: true, noticeSound: false, dockBadge: true,
   keys: defaultKeys, program: "last", last: "codex", size: profile.fontSize, face: "Geist Mono",
@@ -79,6 +81,7 @@ export function parsePreferences(value: unknown): Preferences {
     prefs.wide = Object.fromEntries(Object.entries(raw.wide).filter(([, value]) => typeof value === "boolean"));
   }
   if (raw.noticeFinished && finishedNotices.includes(raw.noticeFinished)) prefs.noticeFinished = raw.noticeFinished;
+  if (raw.autoArchive && autoArchiveChoices.includes(raw.autoArchive)) prefs.autoArchive = raw.autoArchive;
   if (raw.pin === "analytics" || raw.pin === null) prefs.pin = raw.pin;
   if (Array.isArray(raw.projects)) prefs.projects = raw.projects.filter(id => typeof id === "string");
   if (typeof raw.size === "number" && Number.isInteger(raw.size) && raw.size >= 11 && raw.size <= 20) prefs.size = raw.size;

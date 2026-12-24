@@ -20,7 +20,10 @@ import { dayLabel } from "../session-time";
 import type { SessionTile } from "../session-state";
 import { sessionRelaunchSafety } from "../relaunch-safety";
 import { appendTranscriptPage, type SessionsViewState } from "../sessions-view-state";
+import { usePreferences } from "../preferences";
+import { archivePlace, markSessions, type ArchiveMarks } from "../session-archive";
 import { historyRow, type HistoryRow } from "../history-presentation";
+import { SelectedSessions } from "./SelectedSessions";
 import { SessionsNavigator } from "./SessionsNavigator";
 import "./history.css";
 import {
@@ -30,6 +33,8 @@ import {
   type SessionsReaderStatus,
 } from "./SessionsReader";
 
+const UNDO_MS = 10_000;
+const HOUR_MS = 3_600_000;
 const SAVED_ACTION_RESULT_TITLES = new Set(["Discard blocked"]);
 
 export type SessionsSurfaceProps = {
@@ -38,13 +43,16 @@ export type SessionsSurfaceProps = {
   externalSessionsError: string | null;
   loadingExternalSessions: boolean;
   now: number;
+  marks: ArchiveMarks;
+  onMarksChange: Dispatch<SetStateAction<ArchiveMarks>>;
   sessions: SessionTile[];
   sessionsApi: SessionsApi | null;
   state: SessionsViewState;
   terminalApi: Pick<TerminalApi, "snapshot"> | null;
   workspaces: SessionsProjectInput[];
   onBackToWork: () => void;
-  onDiscardSavedSession?: (sessionId: string) => void;
+  /** Resolves to whether the session is gone. */
+  onDiscardSavedSession?: (sessionId: string) => Promise<boolean>;
   sidebarControls?: ReactNode;
   dayHistory?: { day: string; note: string } | null;
   onAllHistory?: () => void;
@@ -60,6 +68,8 @@ export function SessionsSurface({
   externalSessionsError,
   loadingExternalSessions,
   now,
+  marks,
+  onMarksChange,
   sessions,
   sessionsApi,
   state,
@@ -85,6 +95,7 @@ export function SessionsSurface({
     state.source,
     state.query,
     state.pageIndex,
+    state.archived ?? false,
   ].join("\u0000");
   const previousReconciliationKeyRef = useRef(reconciliationKey);
   const requestedSourceRef = useRef<string | null>(null);
@@ -94,6 +105,14 @@ export function SessionsSurface({
   const [readerPageError, setReaderPageError] = useState<string | null>(null);
   // Drafts are plan items, not sessions that ran: they have no place in the archive.
   const ranSessions = useMemo(() => sessions.filter((session) => session.stage !== "staged"), [sessions]);
+  const { autoArchive } = usePreferences().prefs;
+  const archived = !dayHistory && Boolean(state.archived);
+  // Places change by the day; the clock's own tick must not rebuild a long history.
+  const hour = Math.ceil(now / HOUR_MS) * HOUR_MS;
+  const archive = useMemo(() => dayHistory ? undefined : {
+    archived,
+    placeOf: (summary: SessionSummary) => archivePlace(summary, marks, autoArchive, hour),
+  }, [archived, autoArchive, dayHistory, hour, marks]);
   const projection = useMemo(
     () => {
       // A project's scope is everything launched in it, wherever a session's own folder was. This is the
@@ -110,9 +129,10 @@ export function SessionsSurface({
         pageIndex: state.pageIndex,
         projectId: oneProject ? "all" : projectId,
         source: state.source,
+        ...(archive ? { archive } : {}),
       });
     },
-    [externalSessions, ranSessions, state.pageIndex, state.query, state.selectedProjectId, state.source, workspaces],
+    [archive, externalSessions, ranSessions, state.pageIndex, state.query, state.selectedProjectId, state.source, workspaces],
   );
   const projectProjection = useMemo(
     () => buildSessionsProjection({
@@ -134,6 +154,12 @@ export function SessionsSurface({
     }
     return rows;
   }, [now, projection.items, projection.managedTargets, sessions]);
+  const [picks, setPicks] = useState<ReadonlySet<string>>(new Set());
+  const lastPickRef = useRef<string | null>(null);
+  const [undo, setUndo] = useState<{ marks: ArchiveMarks | null; text: string } | null>(null);
+  // A session that went live, or that a filter hides, is no longer selected.
+  const pickedItems = projection.items.filter((item) => picks.has(item.sessionKey) && item.lifecycle !== "live");
+  const picked = new Set(pickedItems.map((item) => item.sessionKey));
   const [activeSessionKey, setActiveSessionKey] = useState<string | null>(
     state.selectedSessionKey ?? projection.items[0]?.sessionKey ?? null,
   );
@@ -154,19 +180,13 @@ export function SessionsSurface({
   const selectedRecoveryArmed = Boolean(
     selectedManagedTarget && armedRecoverySessionIds.has(selectedManagedTarget.sessionId),
   );
-  const discardSelectionRef = useRef<{ key: string; index: number } | null>(null);
+  const leavingSelectionRef = useRef<{ key: string; index: number } | null>(null);
   const selectedSavedActions = selectedManagedSession
     && ["restored", "exited", "error"].includes(selectedManagedSession.runtimeStatus ?? "")
     && onDiscardSavedSession
     ? {
         ended: selectedManagedSession.runtimeStatus !== "restored",
-        onDiscard: () => {
-          discardSelectionRef.current = {
-            key: selected!.sessionKey,
-            index: projection.items.findIndex((item) => item.sessionKey === selected!.sessionKey),
-          };
-          onDiscardSavedSession(selectedManagedSession.id);
-        },
+        onDiscard: () => void discard([selected!]),
       }
     : null;
   const selectedSavedActionEvent = selectedManagedSession?.activityEvents
@@ -196,6 +216,55 @@ export function SessionsSurface({
   const patchState = useCallback((patch: Partial<SessionsViewState>) => {
     onStateChange((current) => ({ ...current, ...patch }));
   }, [onStateChange]);
+  const pick = (keys: string[], on: boolean) => {
+    const next = new Set(picked);
+    for (const key of keys) {
+      if (on) next.add(key);
+      else next.delete(key);
+    }
+    setPicks(next);
+  };
+  const pickOne = (summary: SessionSummary, range: boolean) => {
+    if (summary.lifecycle === "live") return;
+    const keys = projection.items.map((item) => item.sessionKey);
+    const from = range && lastPickRef.current ? keys.indexOf(lastPickRef.current) : -1;
+    const to = keys.indexOf(summary.sessionKey);
+    lastPickRef.current = summary.sessionKey;
+    if (from === -1) pick([summary.sessionKey], !picked.has(summary.sessionKey));
+    else pick(keys.slice(Math.min(from, to), Math.max(from, to) + 1), true);
+  };
+  const leaveSelection = (items: SessionSummary[]) => {
+    if (selected && items.includes(selected)) {
+      leavingSelectionRef.current = { key: selected.sessionKey, index: projection.items.indexOf(selected) };
+    }
+    setPicks(new Set());
+    lastPickRef.current = null;
+  };
+  const mark = (items: SessionSummary[], as: "archived" | "kept" | "discarded") => {
+    const keys = items.flatMap((item) => item.source === "managed" ? [item.lineageKey, item.sessionKey] : [item.lineageKey]);
+    onMarksChange((current) => markSessions(current, keys, as, Date.now()));
+    const count = `${items.length} ${items.length === 1 ? "session" : "sessions"}`;
+    setUndo(as === "discarded"
+      ? { marks: null, text: `${count} discarded` }
+      : { marks, text: as === "kept" ? `${count} moved back to Recent` : `${count} archived` });
+  };
+  const move = (items: SessionSummary[]) => {
+    leaveSelection(items);
+    mark(items, archived ? "kept" : "archived");
+  };
+  const undoMove = () => {
+    if (undo?.marks) onMarksChange(undo.marks);
+    setUndo(null);
+  };
+  const discard = async (items: SessionSummary[]) => {
+    leaveSelection(items);
+    const gone = await Promise.all(items.map(async (item) => {
+      const target = projection.managedTargets.get(item.sessionKey);
+      return target ? onDiscardSavedSession?.(target.sessionId) ?? false : true;
+    }));
+    const discarded = items.filter((_item, index) => gone[index]);
+    if (discarded.length > 0) mark(discarded, "discarded");
+  };
   const clearFilters = useCallback(() => {
     patchState({
       selectedProjectId: "all",
@@ -223,6 +292,18 @@ export function SessionsSurface({
         title: "No sessions match these filters",
         detail: "Clear the project, source and search to see every session.",
         primaryAction: { label: "Clear filters", onClick: clearFilters },
+      };
+    } else if (archived) {
+      emptyState = {
+        title: "Nothing archived yet",
+        detail: "Archived sessions stay here until you resume or discard them.",
+        primaryAction: { label: "Show Recent", onClick: () => patchState({ archived: false }) },
+      };
+    } else if (projection.placeCounts.archived > 0) {
+      emptyState = {
+        title: "No recent sessions",
+        detail: "Older sessions are in Archived.",
+        primaryAction: { label: "Show Archived", onClick: () => patchState({ archived: true }) },
       };
     } else if (externalSessionsError) {
       emptyState = {
@@ -274,6 +355,12 @@ export function SessionsSurface({
     window.addEventListener("keydown", handleFind);
     return () => window.removeEventListener("keydown", handleFind);
   }, []);
+
+  useEffect(() => {
+    if (!undo) return;
+    const timeout = window.setTimeout(() => setUndo(null), UNDO_MS);
+    return () => window.clearTimeout(timeout);
+  }, [undo]);
 
   useEffect(() => () => {
     requestSequenceRef.current += 1;
@@ -347,16 +434,16 @@ export function SessionsSurface({
     if (previousReconciliationKeyRef.current === reconciliationKey && !selectedSessionMissing) return;
     previousReconciliationKeyRef.current = reconciliationKey;
     if (projection.items.some((item) => item.sessionKey === state.selectedSessionKey)) return;
-    const discarded = selectedSessionMissing && discardSelectionRef.current?.key === state.selectedSessionKey
-      ? discardSelectionRef.current : null;
-    if (discarded && projection.items.length === 0 && state.pageIndex > 0) {
-      discardSelectionRef.current = { ...discarded, index: SESSIONS_PAGE_SIZE - 1 };
+    const left = selectedSessionMissing && leavingSelectionRef.current?.key === state.selectedSessionKey
+      ? leavingSelectionRef.current : null;
+    if (left && projection.items.length === 0 && state.pageIndex > 0) {
+      leavingSelectionRef.current = { ...left, index: SESSIONS_PAGE_SIZE - 1 };
       onStateChange((current) => ({ ...current, pageIndex: current.pageIndex - 1 }));
       return;
     }
-    discardSelectionRef.current = null;
-    const first = projection.items[discarded ? Math.min(discarded.index, projection.items.length - 1) : 0];
-    if (discarded) {
+    leavingSelectionRef.current = null;
+    const first = projection.items[left ? Math.min(left.index, projection.items.length - 1) : 0];
+    if (left) {
       setActiveSessionKey(first?.sessionKey ?? null);
       navigatorRef.current?.focus();
     }
@@ -437,10 +524,16 @@ export function SessionsSurface({
       className="sessions-surface"
       aria-label="History"
       onKeyDown={(event) => {
+        if (undo?.marks && event.metaKey && !event.shiftKey && event.key === "z" && !(event.target instanceof HTMLInputElement)) {
+          event.preventDefault();
+          undoMove();
+          return;
+        }
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
-        onBackToWork();
+        if (picked.size > 0) setPicks(new Set());
+        else onBackToWork();
       }}
     >
       <SessionsNavigator
@@ -460,14 +553,20 @@ export function SessionsSurface({
         projection={projection}
         projectCounts={projectProjection.projectCounts}
         searchRef={searchRef}
-        showControls={loadingExternalSessions || projection.total > 0 || hasActiveFilters}
+        showControls={loadingExternalSessions || projection.placeCounts.recent + projection.placeCounts.archived > 0 || hasActiveFilters}
         state={state}
         rowsByKey={rowsByKey}
         now={now}
         workspaces={workspaces}
         onActiveSessionKeyChange={setActiveSessionKey}
         onRefreshExternalSessions={onRefreshExternalSessions}
-        onSelectSession={(summary) => void selectSession(summary)}
+        onSelectSession={(summary) => {
+          lastPickRef.current = summary.sessionKey;
+          void selectSession(summary);
+        }}
+        picked={picked}
+        onPick={pick}
+        onPickOne={pickOne}
         onSelectProject={(selectedProjectId) => {
           patchState({
             selectedProjectId,
@@ -478,7 +577,18 @@ export function SessionsSurface({
         onFocusTargetChange={(focusTarget) => patchState({ focusTarget })}
         onStatePatch={patchState}
       />
-      <SessionsReader
+      {pickedItems.length > 0 ? (
+        <SelectedSessions
+          rows={pickedItems.map((item) => rowsByKey.get(item.sessionKey)!)}
+          archived={archived}
+          onMove={() => move(pickedItems)}
+          onDiscard={() => void discard(pickedItems)}
+          onCancel={() => setPicks(new Set())}
+        />
+      ) : <SessionsReader
+        archiveAction={selected && !dayHistory && selected.lifecycle !== "live"
+          ? { label: archived ? "Move back" : "Archive", run: () => move([selected]) }
+          : null}
         pages={state.readerPages}
         primaryAction={primaryActionRequest?.action ?? null}
         savedActionFeedback={selectedSavedActionEvent
@@ -525,7 +635,13 @@ export function SessionsSurface({
         }}
         onScrollTopChange={(readerScrollTop) => patchState({ readerScrollTop })}
         onFocus={() => patchState({ focusTarget: "reader" })}
-      />
+      />}
+      {undo && (
+        <div className="history-undo" role="status">
+          <span>{undo.text}</span>
+          {undo.marks && <button type="button" onClick={undoMove}>Undo <kbd>⌘Z</kbd></button>}
+        </div>
+      )}
     </section>
   );
 }

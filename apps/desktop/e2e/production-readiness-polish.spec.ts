@@ -90,6 +90,8 @@ test("keeps the production Work story trustworthy across every utility surface",
 
   await page.getByRole("button", { name: /^Browse \d+ asleep sessions?$/ }).click();
   const sessions = page.getByRole("region", { name: "History" });
+  // The transcripts carry a fixed, old date.
+  await sessions.getByRole("combobox", { name: "Archive asleep sessions" }).selectOption("Never");
   await expect(sessions).toBeVisible();
   await expectNoDocumentOrBodyOverflow(page);
   // Browsing asleep sessions above left History scoped to this project and to what Alfred ran.
