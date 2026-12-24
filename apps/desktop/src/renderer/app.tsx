@@ -240,6 +240,9 @@ export function App() {
   const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
   const [pointNotes, setPointNotes] = useState<Record<string, PreviewPointNote>>({});
+  const [fileReads, setFileReads] = useState(0);
+  // The tab just opened from Tools, until its content has the keyboard.
+  const [focusFile, setFocusFile] = useState<string | null>(null);
   const [comparison, setComparison] = useState<{ key: string; reference?: string } | null>(null);
   const [besidePicker, setBesidePicker] = useState<string | null>(null);
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
@@ -917,6 +920,8 @@ export function App() {
     if (!session) return;
     const key = panelKey(session);
     setPagePanelStates((current) => ({ ...current, [key]: openTab(current[key], session.changedFiles, tab) }));
+    // A table's own state comes back as a tab too; picking a row is not opening the file.
+    if (!tab.csv) setFileReads((count) => count + 1);
     if (comparison?.key !== key) putPreviewBehind(session.workspaceId, true);
     coverWithTools(session.workspaceId, false);
   }, [comparison, coverWithTools, putPreviewBehind]);
@@ -2817,11 +2822,15 @@ export function App() {
     void workspaceApi.setWorkspaceState(snapshot);
   }, [activeWorkspaceId, closedWorkspaces, workspaces]);
 
+  const forgetFocusFile = useCallback(() => setFocusFile(null), []);
   const workSurfaceHidden = activeSurface !== "work";
   const renderPanel = (shown: PanelTab, secondary: boolean) => pageSession ? (
     <PagePanel
       key={secondary ? pageKey + "-reference" : pageKey}
       hidden={previewInColumn && !comparing}
+      reads={fileReads}
+      takeFocus={focusFile === tabKey(shown)}
+      onTookFocus={forgetFocusFile}
       onOpenFile={pageInColumn && !secondary ? handleFilterFiles : undefined}
       agentLabel={tileKindMeta(sessionTileKind(pageSession)).label}
       folder={sessionFolder(pageSession)}
@@ -2844,7 +2853,7 @@ export function App() {
       onSelect={(tab) => secondary ? openTabBeside(tab) : handleOpenTab(pageSession.id, tab)}
       onCloseTab={(tab) => {
         handleCloseTab(pageSession.id, tab);
-        if (!pageInColumn) returnToTerminal();
+        if (!pageInColumn && pageView.tabs.length === 1) returnToTerminal();
       }}
       onPastePath={(path) => void pasteContext(pageSession, droppedPathsText([path]))}
       onPasteText={(text) => void pasteContext(pageSession, text)}
@@ -3369,8 +3378,11 @@ export function App() {
                   path,
                   cwd: sessionFolder(activeInspectedSession),
                 };
-                if (canPair && (beside || besidePicker === pageKey)) openTabBeside(tab);
+                const pair = canPair && (beside || besidePicker === pageKey);
+                if (pair) openTabBeside(tab);
                 else handleOpenTab(activeInspectedSession.id, tab);
+                // A row in a tree or list that stays on screen keeps the keyboard, to go on to the next file.
+                if (pair || !toolsBeside || document.activeElement?.closest(".files-filter")) setFocusFile(tabKey(tab));
               },
               onPathChange: handleFilePathChange,
               onPastePath: (path: string) => void pasteContext(activeInspectedSession, droppedPathsText([path])),

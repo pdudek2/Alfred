@@ -2181,6 +2181,31 @@ describe("App integration", () => {
     expect(await screen.findByRole("row", { selected: true })).toHaveTextContent("/trees/first");
   });
 
+  it("gives the keyboard to a file opened from the filter, and reads it again each time it is opened", async () => {
+    const user = userEvent.setup();
+    installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);
+    const api = window.alfredDesktop!.workspace!;
+    let week = 47;
+    vi.mocked(api.listFiles).mockResolvedValue({ ok: true, files: ["report.csv"], truncated: false });
+    vi.mocked(api.readTextFile).mockImplementation(async () => ({ ok: true, text: `week\n${week}\n`, modifiedAt: 0 }));
+    render(<App />);
+    await screen.findByRole("article", { name: "Codex · codex-1" });
+    const openReport = async () => {
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+      const filter = await screen.findByRole("combobox", { name: "Filter files" });
+      await waitFor(() => expect(filter).toHaveFocus());
+      await user.clear(filter);
+      await user.type(filter, "report{Enter}");
+      const grid = await screen.findByRole("grid", { name: "report.csv" });
+      await waitFor(() => expect(grid).toHaveFocus());
+      return grid;
+    };
+    expect(await openReport()).toHaveTextContent("47");
+    week = 48;
+    const grid = await openReport();
+    await waitFor(() => expect(grid).toHaveTextContent("48"));
+  });
+
   it("returns focus to the previous element after opening Details with Command I", async () => {
     const user = userEvent.setup();
     installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);
