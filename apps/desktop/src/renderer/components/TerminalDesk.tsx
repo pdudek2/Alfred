@@ -1185,7 +1185,8 @@ function ManualTerminalTile({
       const proposedDimensions = fitAddon.proposeDimensions();
       if (!usableTerminalDimensions(proposedDimensions)) return false;
 
-      fitAddon.fit();
+      // fit() clears the screen a frame before xterm draws it again, which flashes every pane that changes size.
+      terminal.resize(proposedDimensions.cols, proposedDimensions.rows);
       const sessionId = sessionIdRef.current;
 
       if (
