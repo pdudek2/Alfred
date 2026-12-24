@@ -70,8 +70,10 @@ test("keeps the active pane, both project trees and a long approval in sync", as
   await expect(second).toContainText("Swap panes");
   await page.keyboard.press("ControlOrMeta+i");
   await button("Split terminal").click();
-  await page.getByRole("option", { name: /IronLog.*Volume chart/ }).click();
-  await button("Swap panes").click();
+  await page.getByRole("menuitem", { name: /Volume chart.*IronLog/ }).click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("textbox", { name: "Search commands" }).fill("Swap with");
+  await page.getByRole("option", { name: /Swap with/ }).click();
   await row("codex-1").click();
   await expect(second.locator(".xterm-helper-textarea")).toBeFocused();
   await expect(row("codex-1")).toHaveAttribute("aria-current", "true");
@@ -173,7 +175,7 @@ test("keeps live terminals across text changes and remembers preferences on laun
   const capture = (name: string) => page.screenshot({path: info.outputPath(name + ".png")});
   const agent = await startAgent(page, "claude-1");
   await button("Split terminal").click();
-  await page.getByRole("option", {name:/zsh/}).click();
+  await page.getByRole("menuitem", {name:/zsh/}).click();
   const panes = page.locator("article[data-pane]:visible");
   await expect(panes).toHaveCount(2);
   const runtimeIds = async () => (await listMainProcessTerminals(page)).sessions.map(session => session.id).sort();

@@ -187,7 +187,7 @@ test("Preview opens beside the focused terminal, in Details' column, and keeps x
     await page.getByRole("button", { name: "Fixture Beta project" }).click();
     const codex = await startAgent(page, "codex-1");
     await page.getByRole("button", { name: "Split terminal" }).click();
-    await page.getByRole("option", { name: /Fixture Alpha.*Claude/i }).click();
+    await page.getByRole("menuitem", { name: /Claude.*Fixture Alpha/i }).click();
     await expect(input).toBeFocused();
     await expect(toggle).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("agents.png") });

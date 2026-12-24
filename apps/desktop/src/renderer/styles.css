@@ -1892,6 +1892,11 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 [data-stacked] > [data-pane="right"], [data-pane="third"] { grid-area: 3 / 1; }
 [data-pane="fourth"], [data-count="3"] > [data-pane="third"] { grid-area: 3 / 3; }
 [data-count="3"] > [data-pane="left"] { grid-row: 1 / 4; }
+[data-trio="right"] > [data-pane="left"] { grid-column: 3; }
+[data-trio="right"] > [data-pane="right"] { grid-area: 1 / 1; }
+[data-trio="right"] > [data-pane="third"] { grid-area: 3 / 1; }
+[data-trio="columns"] > [data-pane="left"] { grid-row: 1; }
+[data-trio="columns"] > [data-pane="third"] { grid-area: 1 / 5; }
 
 .pane-divider {
   position: relative;
@@ -1905,6 +1910,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 [data-count="3"] > .pane-divider-x, [data-count="4"] > .pane-divider-x { grid-row: 1 / 4; }
 .pane-divider-y { grid-column: 1 / -1; grid-row: 2; cursor: row-resize; }
 [data-count="3"] > .pane-divider-y { grid-column: 3; }
+[data-trio="right"] > .pane-divider-y { grid-column: 1; }
 .pane-divider::before { content: ""; position: absolute; inset: 0 -4px; }
 .pane-divider-y::before { inset: -4px 0; }
 .pane-divider:is(:hover, :active, :focus-visible) { background: var(--text-secondary); }
@@ -1918,7 +1924,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   grid-template-rows: var(--deck-rows, minmax(0, 1fr));
   grid-template-columns: minmax(0, 1fr);
 }
-.pane-drop-plan:is([data-count="2"]:not([data-stacked]), [data-count="1"]) { --deck-rows: minmax(0, 1fr); }
+.pane-drop-plan:is([data-count="2"]:not([data-stacked]), [data-count="1"], [data-trio="columns"]) { --deck-rows: minmax(0, 1fr); }
 .pane-drop-plan > div {
   display: grid;
   place-content: center;
@@ -1976,7 +1982,7 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
 .pane-label strong {
   min-width: 0;
   font-weight: 500;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .terminal-tile.selected .terminal-pane-head {
@@ -1984,13 +1990,25 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   color: var(--text-secondary);
 }
 
-.terminal-tile[data-pane]:not(.selected) > :is(.terminal-pane-head, .xterm-host) {
-  opacity: .7;
+.terminal-tile.selected .pane-label strong { color: var(--text-primary); }
+.terminal-tile[data-pane]:not(.selected) .pane-project { color: var(--text-faint); }
+
+.pane-replaced {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  font: 400 12px/16px var(--sans);
 }
 
-.terminal-tile[data-pane] > :is(.terminal-pane-head, .xterm-host) {
-  transition: opacity 110ms ease, background-color 110ms ease;
+.pane-replaced > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.terminal-pane-head .pane-replaced > button { flex: none; color: var(--text-primary); }
 
 .pane-kind { display: inline-flex; flex: none; }
 .pane-kind.kind-codex .kind-brand-icon { width: 17px; height: 17px; }
@@ -2496,34 +2514,6 @@ html[data-alfred-window-material="native"] .desktop-alert-stack {
   color: var(--text-faint);
   font: 400 12px/16px var(--sans);
 }
-
-.pane-map {
-  margin: 14px 14px 4px;
-  height: 128px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 4px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-}
-.pane-map:not([data-count="2"]) { grid-template-rows: minmax(0, 1fr) 4px minmax(0, 1fr); }
-.pane-map > div {
-  display: grid;
-  align-content: center;
-  text-align: center;
-  border-radius: 6px;
-  padding-inline: 8px;
-  background: var(--surface-control);
-  color: var(--text-secondary);
-  font: 400 12px/17px var(--sans);
-}
-.pane-map .destination {
-  color: var(--text-primary);
-  background: var(--surface-control-hover);
-  box-shadow: inset 0 0 0 1px var(--text-secondary);
-}
-.pane-map :is(span, strong) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pane-map span { color: var(--text-muted); }
-.pane-map strong { font-weight: 500; }
-.command-palette:has(.pane-map) .command-palette-list { max-height: min(390px, 80vh - 200px); }
 
 /* Rows and group names share one 36px pitch, so the list always ends on a whole row. */
 .command-palette-list {

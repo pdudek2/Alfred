@@ -970,11 +970,11 @@ describe("App integration", () => {
     await user.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(bridge.createTerminal).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "Split terminal" }));
-    const picker = screen.getByRole("dialog", { name: "Open beside" });
-    const target = within(picker).getByRole("option", { name: /codex-2/ });
-    expect(within(picker).queryByRole("option", { name: /zsh/ })).toBeNull();
+    const picker = screen.getByRole("menu");
+    const target = within(picker).getByRole("menuitem", { name: /codex-2/ });
+    expect(within(picker).queryByRole("menuitem", { name: /zsh/ })).toBeNull();
     await user.click(target);
-    await screen.findByRole("button", { name: "Swap panes" });
+    await screen.findByRole("button", { name: "Layout" });
     const focusCalls = terminalFocusSessionIds.length;
     await act(async () => {
       pending.resolve(manualLiveSnapshot("manual-1", "zsh"));
@@ -1079,6 +1079,31 @@ describe("App integration", () => {
       await user.click(railRow("manual-1"));
       expect(drawerTile("manual-1")).not.toBeNull();
       expect(shownPanes()).toEqual(["codex-1", "codex-2", "manual-1"]);
+    });
+
+    it("says which session a click replaced and brings it back until you type", async () => {
+      const user = userEvent.setup();
+      installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), liveSnapshot("codex-2"), liveSnapshot("codex-3")], undefined,
+        { viewStateByWorkspace: { A: {} }, paneLayout: { ...split, pinned: [] } });
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1", "codex-2"]));
+      await user.click(railRow("codex-3"));
+      expect(shownPanes()).toEqual(["codex-2", "codex-3"]);
+      expect(screen.getByText("Replaced Codex · codex-1")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(shownPanes()).toEqual(["codex-1", "codex-2"]);
+      expect(document.querySelector('article[data-session-id="codex-1"]')).toHaveAttribute("data-pane", "left");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+      await user.click(railRow("codex-3"));
+      const input = document.createElement("textarea");
+      input.className = "xterm-helper-textarea";
+      document.querySelector('article[data-session-id="codex-3"]')!.append(input);
+      fireEvent.keyDown(input, { key: "c", metaKey: true });
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      fireEvent.keyDown(input, { key: "a" });
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+      input.remove();
     });
 
     it("opens a shell chosen in the sidebar under the only agent", async () => {
@@ -2820,16 +2845,18 @@ describe("App integration", () => {
     await screen.findByRole("article", { name: /Codex · one/i });
     const hostOf = (id: string) => document.querySelector(`[data-testid="xterm-host"][data-session-id="${id}"]`);
     const [focusHost, pinnedHost] = [hostOf("one"), hostOf("two")];
-    const pinTwo = () => within(railSessions()).queryByRole("button", { name: "Pin under the focus", description: /Codex · two/ });
+    const besideTwo = () => within(railSessions()).queryByRole("button", { name: "Open Codex · two beside" });
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
 
-    await user.click(pinTwo()!);
+    expect(besideTwo()).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open command palette" }));
+    await submitCommandPalette(user, "under the focus");
 
     const pinned = screen.getByRole("article", { name: /^Pinned: Codex · two/ });
     expect(pinned).not.toHaveAttribute("aria-hidden");
     expect(screen.getByRole("article", { name: /^Codex · one/ })).not.toHaveAttribute("aria-hidden");
     expect(screen.getByTestId("terminal-grid")).toHaveAttribute("data-stacked", "true");
-    expect(pinTwo()).not.toBeInTheDocument();
+    expect(besideTwo()).not.toBeInTheDocument();
     fireEvent.focusIn(within(pinned).getByTestId("xterm-host"));
     expect(breadcrumb).toHaveTextContent("Codex · two");
     showDetailsTab();

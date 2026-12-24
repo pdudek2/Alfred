@@ -173,7 +173,7 @@
   pointer-events: none;
 }
 
-/* Pin, New worker and the workers toggle take the state glyph's place while the row is hovered or holds focus;
+/* Open beside, New worker and the workers toggle take the state glyph's place while the row is hovered or holds focus;
    the title shortens by their width (--tree-actions, set per row) instead of running under them. */
 .session-tree-actions {
   position: absolute;

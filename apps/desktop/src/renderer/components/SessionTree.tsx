@@ -1,7 +1,7 @@
 import { usePreferences } from "../preferences";
 import { startPaneDrag } from "./PaneControls";
 import { isSplitCandidate } from "../session-scope";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, Columns2, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { activitySentence, approvalLabel, pendingApproval, waitingSentence } from "../../shared/activity-presentation";
 import { pendingRuntimeBlocker } from "../../shared/session-activity";
@@ -33,7 +33,6 @@ const ACTIVITY_FIRST_KINDS: ReadonlySet<SessionStateKind> = new Set(["needs-you"
 const COUNTED_KINDS: readonly SessionStateKind[] = ["needs-you", "your-turn", "working", "running", "failed", "done"];
 // Widths of the hover actions in session-tree.css: 24px icon buttons, Pin as text, 2px apart.
 const ICON_ACTION_WIDTH = 24;
-const PIN_ACTION_WIDTH = 32;
 const ACTION_GAP = 2;
 // A card waits for the pointer to rest; once one is open, the next row's card follows at once.
 const PEEK_DELAY_MS = 500;
@@ -55,7 +54,8 @@ type SessionTreeProps = {
   onFocusSession: FocusSession;
   onNewWorker: (parentSessionId: string) => void;
   onOpenAsleep: () => void;
-  onPinSession: (sessionId: string) => void;
+  /** Whether another pane fits beside what the window shows. */
+  canOpenBeside: boolean;
   onSessionMenu: (session: SessionTile) => void;
   renamingId: string | null;
   onRenamed: (title: string | null, returnFocus: boolean) => void;
@@ -105,7 +105,7 @@ export function SessionTree({
   onFocusSession,
   onNewWorker,
   onOpenAsleep,
-  onPinSession,
+  canOpenBeside,
   onSessionMenu,
   renamingId,
   onRenamed,
@@ -142,7 +142,7 @@ export function SessionTree({
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   const peekNode = peek ? findNode(roots, peek.sessionId) : undefined;
   const peekControl: PeekControl = { peekId, openPeekSessionId: peekNode ? peek!.sessionId : null, showPeek, hidePeek };
-  const rowProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onSessionMenu, renamingId, onRenamed, onToggleWorkers };
+  const rowProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, canOpenBeside, onSessionMenu, renamingId, onRenamed, onToggleWorkers };
   if (roots.length === 0 && asleepCount === 0) return null;
   return (
     <div className="session-tree">
@@ -196,7 +196,7 @@ function TreeItem({
   collapsedParentIds,
   onFocusSession,
   onNewWorker,
-  onPinSession,
+  canOpenBeside,
   onSessionMenu,
   renamingId,
   onRenamed,
@@ -212,7 +212,7 @@ function TreeItem({
   collapsedParentIds: ReadonlySet<string>;
   onFocusSession: FocusSession;
   onNewWorker: (parentSessionId: string) => void;
-  onPinSession: (sessionId: string) => void;
+  canOpenBeside: boolean;
   onSessionMenu: (session: SessionTile) => void;
   renamingId: string | null;
   onRenamed: (title: string | null, returnFocus: boolean) => void;
@@ -225,7 +225,7 @@ function TreeItem({
   const collapsed = workers.length > 0 && collapsedParentIds.has(session.id);
   const focused = session.id === focusSessionId;
   const kind = sessionTileKind(session);
-  const canPin = projectActive && !!focusSessionId && !paneIds && !focused && isSplitCandidate(session);
+  const addsBeside = canOpenBeside && !paneIds?.includes(session.id) && !focused && isSplitCandidate(session);
   const agent = isAgentTile(kind);
   const canAddWorker = projectActive && parentTitle === undefined && agent;
   const preview = agent || PREVIEW_KINDS.has(status.kind) ? sessionPreviewLine(session, status) : null;
@@ -239,11 +239,10 @@ function TreeItem({
   const describedBy = [meta ? metaId : null, parentTitle === undefined ? null : parentId, peeking ? peekControl.peekId : null]
     .filter(Boolean).join(" ");
   const pressed = useRef(false);
-  const actions = (workers.length > 0 ? 1 : 0) + (canPin ? 1 : 0) + (canAddWorker ? 1 : 0);
+  const actions = (workers.length > 0 ? 1 : 0) + (addsBeside ? 1 : 0) + (canAddWorker ? 1 : 0);
   // The title makes room for the row's actions on hover instead of running under them.
-  const actionsWidth = (workers.length > 0 ? ICON_ACTION_WIDTH : 0) + (canPin ? PIN_ACTION_WIDTH : 0)
-    + (canAddWorker ? ICON_ACTION_WIDTH : 0) + Math.max(0, actions - 1) * ACTION_GAP;
-  const childProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, onPinSession, onSessionMenu, renamingId, onRenamed, onToggleWorkers };
+  const actionsWidth = actions * ICON_ACTION_WIDTH + Math.max(0, actions - 1) * ACTION_GAP;
+  const childProps = { focusSessionId, paneIds, projectActive, now, peekControl, collapsedParentIds, onFocusSession, onNewWorker, canOpenBeside, onSessionMenu, renamingId, onRenamed, onToggleWorkers };
 
   return (
     <li className={`session-tree-item${parentTitle === undefined ? "" : " is-worker"}`}>
@@ -307,13 +306,14 @@ function TreeItem({
                 <ChevronDown aria-hidden="true" size={13} />
               </button>
             )}
-            {canPin && (
-              <button type="button" className="session-tree-action session-tree-pin" aria-label="Pin under the focus" aria-describedby={titleId} onClick={() => onPinSession(session.id)}>
-                Pin
+            {addsBeside && (
+              <button type="button" className="session-tree-action" aria-label={`Open ${session.title} beside`} title="Open beside (⇧ click)"
+                onClick={() => onFocusSession(session.id, "beside")}>
+                <Columns2 aria-hidden="true" size={13} />
               </button>
             )}
             {canAddWorker && (
-              <button type="button" className="session-tree-action" aria-label={`New worker for ${session.title}`} onClick={() => onNewWorker(session.id)}>
+              <button type="button" className="session-tree-action" aria-label={`New worker for ${session.title}`} title="New worker" onClick={() => onNewWorker(session.id)}>
                 <Plus aria-hidden="true" size={13} />
               </button>
             )}

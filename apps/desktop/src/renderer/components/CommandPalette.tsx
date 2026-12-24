@@ -11,8 +11,7 @@ import {
 import type { SessionTile } from "../session-state";
 import { isRestartable, sessionState } from "../session-status";
 import { MAX_PANES, type PaneLayout } from "../../shared/pane-layout";
-import { addPane, singlePane, swapPanes } from "../pane-layout";
-import { paneSide } from "./PaneControls";
+import { singlePane, swapPanes } from "../pane-layout";
 import { isSplitCandidate } from "../session-scope";
 import type { AttentionProjection } from "../attention-projection";
 import type { CodingAgentKind } from "../../shared/agent-command";
@@ -58,7 +57,7 @@ type CommandPaletteProps = {
   activeWorkspaceId: string;
   allSessions: SessionTile[];
   layout?: PaneLayout | null;
-  split?: { arrange: (layout: PaneLayout) => void; start: () => void; pick: () => void; anchor: SessionTile; picking: boolean; open: (id: string) => void } | undefined;
+  split?: { arrange: (layout: PaneLayout) => void; pick: () => void; anchor: SessionTile; open: (id: string) => void } | undefined;
   now: number;
   query: string;
   reviewQueuePreview: AttentionProjection | null;
@@ -313,10 +312,10 @@ export function CommandPalette({
           },
           run: () => onPinSession(s.id),
         })),
-      ...(split && !split.picking ? [{
+      ...(split ? [{
         id: "open-split",
         label: layout && layout.ids.length > 1 ? "Arrange split terminals" : "Split terminal",
-        place: { at: ".terminal-split-action", detail: "Bring a running session beside this one, or start a new one there.", shortcut: "⇧ click a session" },
+        place: { at: ".layout-menu .chrome-menu-trigger", detail: "Bring a running session beside this one, or start a new one there.", shortcut: "⇧ click a session" },
         run: split.pick,
       }] : []),
       ...(onOpenFiles ? [{
@@ -493,33 +492,27 @@ export function CommandPalette({
   );
   const base = layout ?? (split && singlePane(split.anchor.id));
   const hasRoom = base && base.ids.length < MAX_PANES;
-  const arranging = split?.picking && base && base.ids.length > 1;
-  const beside: CommandPaletteItem[] = split && hasRoom && (split.picking || normalizedQuery) ? globalSearchableSessions
+  const beside: CommandPaletteItem[] = split && hasRoom && normalizedQuery ? globalSearchableSessions
     .filter(session => isSplitCandidate(session) && !base.ids.includes(session.id))
-    .map(session => {
-      const project = workspaceById.get(session.workspaceId)?.label ?? session.workspaceId;
-      return {
-        id: "beside-" + session.id,
-        label: (split.picking ? "" : "Open beside · ") + project + " / " + session.title,
-        detail: shortenPath(session.cwd),
-        run: () => split.open(session.id),
-      };
-    }) : [];
-  if (split?.picking && hasRoom) beside.push({
-    id: "beside-new", label: "New session…", detail: "Choose a project and terminal", run: split.start,
-  });
-  if (arranging && base.ids.length > 2) {
+    .map(session => ({
+      id: "beside-" + session.id,
+      label: `Open beside · ${workspaceById.get(session.workspaceId)?.label ?? session.workspaceId} / ${session.title}`,
+      detail: shortenPath(session.cwd),
+      run: () => split.open(session.id),
+    })) : [];
+  if (split && base && normalizedQuery) {
     for (const id of base.ids) {
       const session = allSessions.find(s => s.id === id);
       if (!session || id === base.focus) continue;
-      const project = workspaceById.get(session.workspaceId)?.label ?? session.workspaceId;
       beside.push({
-        id: "swap-pane-" + id, label: project + " / " + session.title, detail: "Swap with " + split.anchor.title,
+        id: "swap-pane-" + id,
+        label: `Swap with ${workspaceById.get(session.workspaceId)?.label ?? session.workspaceId} / ${session.title}`,
+        detail: "Trade places with " + split.anchor.title,
         run: () => split.arrange({ ...swapPanes(base, base.focus, id), maximized: false }),
       });
     }
   }
-  const commands: CommandPaletteItem[] = split?.picking ? beside : standardCommands.concat(beside);
+  const commands: CommandPaletteItem[] = standardCommands.concat(beside);
   const filteredCommands = filterCommands(commands, normalizedQuery);
   const paletteRows = groupPaletteCommands(filteredCommands, normalizedQuery !== "");
   // The rows in the order they are drawn, which the arrows walk and Enter falls back to.
@@ -532,12 +525,6 @@ export function CommandPalette({
   }, [activeCommandId, enabledCommands, filteredCommands]);
 
   const choice = enabledCommands.find(item => item.id === activeCommandId) ?? enabledCommands[0];
-  const preview = split?.picking && base && choice
-    ? choice.id.startsWith("swap-pane-")
-      ? { ...swapPanes(base, base.focus, choice.id.slice("swap-pane-".length)), maximized: false }
-      : addPane(base, choice.id === "beside-new" ? "" : choice.id.slice("beside-".length))
-    : null;
-
   const canShow = ({ place }: CommandPaletteItem) => place !== undefined
     && (visibleControl(place.at) !== null || (sidebarHidden && /^\.(project-navigator|navigator-|session-tree)/.test(place.at)));
   const show = (command: CommandPaletteItem) => {
@@ -598,7 +585,7 @@ export function CommandPalette({
         className="command-palette"
         role="dialog"
         aria-modal="true"
-        aria-label={arranging ? "Arrange terminals" : split?.picking ? "Open beside" : "Command palette"}
+        aria-label="Command palette"
         onKeyDown={handleKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -607,7 +594,7 @@ export function CommandPalette({
           <input
             ref={inputRef}
             value={query}
-            placeholder={arranging && !hasRoom ? "Find a pane to swap with…" : split?.picking ? "Find a running terminal by project or session…" : "Type a command..."}
+            placeholder="Type a command..."
             aria-label="Search commands"
             onChange={(event) => {
               queryRef.current = event.target.value;
@@ -616,22 +603,11 @@ export function CommandPalette({
           />
           <kbd>esc</kbd>
         </div>
-        {preview && (
-          <div className="pane-map" data-count={preview.ids.length} aria-hidden="true">
-            {preview.ids.map(id => {
-              const session = allSessions.find(s => s.id === id) ?? (split?.anchor.id === id ? split.anchor : undefined);
-              return <div key={id} data-pane={paneSide(preview, id)} className={preview.focus === id ? "destination" : undefined}>
-                {session && <span>{workspaceById.get(session.workspaceId)?.label}</span>}
-                <strong>{session?.title ?? "New session"}</strong>
-              </div>;
-            })}
-          </div>
-        )}
         <div className="command-palette-list" role="listbox" aria-label="Commands">
           {paletteRows.map((row) =>
             row.type === "group" ? (
               <div className="command-palette-group" key={row.id} role="presentation">
-                {split?.picking && row.label !== "Swap panes" ? (arranging ? "Add a pane" : "Open beside " + split.anchor.title) : row.label}
+                {row.label}
               </div>
             ) : (
               <div key={row.command.id} className="command-palette-row" role="presentation">
@@ -662,7 +638,7 @@ export function CommandPalette({
           )}
           {filteredCommands.length === 0 && (
             <div className="command-palette-empty" role="status">
-              {split?.picking ? "No matching terminals." : "No matching command."}
+              No matching command.
             </div>
           )}
         </div>
@@ -714,7 +690,7 @@ function groupPaletteCommands(commands: CommandPaletteItem[], ranked: boolean): 
   const rows: CommandPaletteRow[] = [];
   const groupOrder = ranked
     ? [...new Set(commands.map((command) => commandGroupLabel(command.id)))]
-    : ["Launch", "Projects", "Review and resume", "Focused session", "Layout", "Swap panes", "Commands"];
+    : ["Launch", "Projects", "Review and resume", "Focused session", "Layout", "Commands"];
 
   for (const group of groupOrder) {
     const groupCommands = commands.filter((command) => commandGroupLabel(command.id) === group);
@@ -732,8 +708,7 @@ function groupPaletteCommands(commands: CommandPaletteItem[], ranked: boolean): 
 }
 
 function commandGroupLabel(commandId: string): string {
-  if (commandId.startsWith("swap-pane-")) return "Swap panes";
-  if (commandId.startsWith("beside-") || commandId === "open-split") return "Layout";
+  if (commandId.startsWith("beside-") || commandId.startsWith("swap-pane-") || commandId === "open-split") return "Layout";
   if (
     commandId.includes("review") ||
     commandId === "open-needs-you"

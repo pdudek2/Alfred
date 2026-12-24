@@ -1,5 +1,5 @@
 import { Pin } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 export type ChromeMenuItem = {
   id: string;
@@ -8,17 +8,25 @@ export type ChromeMenuItem = {
   icon?: ReactNode;
   pin?: { label: string; pressed: boolean; run: () => void };
   disabled?: boolean;
+  /** Names the group this item starts. */
+  heading?: string;
+  className?: string;
+  title?: string;
+  /** One of a set of choices, and whether it is the current one. */
+  checked?: boolean;
   run: () => void;
 };
 
 type ChromeMenuProps = {
   children: ReactNode;
+  className?: string;
   current?: boolean;
   items: ChromeMenuItem[];
   label: string;
   selectedItemId?: string;
   title: string;
   triggerRef?: Ref<HTMLButtonElement>;
+  onOpen?: () => void;
 };
 
 function mergeTriggerRefs(
@@ -36,7 +44,7 @@ function mergeTriggerRefs(
   };
 }
 
-export function ChromeMenu({ children, current, items, label, selectedItemId, title, triggerRef }: ChromeMenuProps) {
+export function ChromeMenu({ children, className, current, items, label, selectedItemId, title, triggerRef, onOpen }: ChromeMenuProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const localTriggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -79,10 +87,10 @@ export function ChromeMenu({ children, current, items, label, selectedItemId, ti
       }
       const menuItems = enabledItems();
       const currentIndex = menuItems.indexOf(document.activeElement as HTMLButtonElement);
-      if (event.key === "ArrowDown") {
+      if (event.key === "ArrowDown" || event.key === "ArrowRight") {
         event.preventDefault();
         focusAt(currentIndex + 1);
-      } else if (event.key === "ArrowUp") {
+      } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
         event.preventDefault();
         focusAt(currentIndex - 1);
       } else if (event.key === "Home") {
@@ -119,7 +127,7 @@ export function ChromeMenu({ children, current, items, label, selectedItemId, ti
     : items.find((item) => !item.disabled)?.id;
 
   return (
-    <div className="chrome-menu" ref={rootRef}>
+    <div className={`chrome-menu${className ? ` ${className}` : ""}`} ref={rootRef}>
       <button
         ref={mergeTriggerRefs(triggerRef, localTriggerRef)}
         type="button"
@@ -129,7 +137,10 @@ export function ChromeMenu({ children, current, items, label, selectedItemId, ti
         aria-haspopup="menu"
         aria-expanded={open}
         title={title}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         {children}
       </button>
@@ -140,9 +151,11 @@ export function ChromeMenu({ children, current, items, label, selectedItemId, ti
               <button
                 key={item.id}
                 type="button"
-                role={selectedItemId ? "menuitemradio" : "menuitem"}
-                aria-checked={selectedItemId ? item.id === selectedItemId : undefined}
+                className={item.className}
+                role={selectedItemId || item.checked !== undefined ? "menuitemradio" : "menuitem"}
+                aria-checked={selectedItemId ? item.id === selectedItemId : item.checked}
                 disabled={item.disabled}
+                title={item.title}
                 tabIndex={item.id === initialItemId ? 0 : -1}
                 onClick={() => pick(item.run)}
               >
@@ -152,6 +165,12 @@ export function ChromeMenu({ children, current, items, label, selectedItemId, ti
               </button>
             );
             const { pin } = item;
+            if (item.heading) return (
+              <Fragment key={item.id}>
+                <p className="chrome-menu-heading" role="presentation">{item.heading}</p>
+                {button}
+              </Fragment>
+            );
             return pin ? (
               <div key={item.id} role="none" className="chrome-menu-row">
                 {button}

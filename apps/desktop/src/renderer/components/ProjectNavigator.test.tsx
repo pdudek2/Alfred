@@ -95,7 +95,7 @@ function navigator(props: Partial<ProjectNavigatorProps> = {}) {
       onNewWorker={vi.fn()}
       onOpenAsleep={vi.fn()}
       onOpenSettings={vi.fn()}
-      onPinSession={vi.fn()}
+      canOpenBeside
       onSelectSessionInWorkspace={vi.fn()}
       onSelectSurface={vi.fn()}
       onSelectWorkspace={vi.fn()}
@@ -198,27 +198,26 @@ describe("ProjectNavigator", () => {
     expect(screen.queryByRole("list", { name: "Sessions in Alfred" })).toBeNull();
   });
 
-  it("focuses, pins and starts a worker from the tree and opens the asleep list", async () => {
+  it("focuses, opens beside and starts a worker from the tree and opens the asleep list", async () => {
     const user = userEvent.setup();
     const onFocusSession = vi.fn();
-    const onPinSession = vi.fn();
     const onNewWorker = vi.fn();
     const onOpenAsleep = vi.fn();
-    const { rerender } = renderNavigator({ asleepCount: 2, onFocusSession, onPinSession, onNewWorker, onOpenAsleep });
+    const { rerender } = renderNavigator({ asleepCount: 2, onFocusSession, onNewWorker, onOpenAsleep });
 
     const tree = screen.getByRole("list", { name: "Sessions in Alfred" });
     await user.click(within(tree).getByRole("button", { name: /^Claude · CSS/ }));
-    await user.click(within(tree).getByRole("button", { name: "Pin under the focus", description: /Claude · CSS/ }));
+    await user.click(within(tree).getByRole("button", { name: /^Open Claude · CSS.* beside$/ }));
     await user.click(within(tree).getByRole("button", { name: "New worker for Codex · Atlas" }));
     await user.click(screen.getByRole("button", { name: "Browse 2 asleep sessions" }));
 
     expect(onFocusSession).toHaveBeenCalledWith("claude-live");
-    expect(onPinSession).toHaveBeenCalledWith("claude-live");
+    expect(onFocusSession).toHaveBeenCalledWith("claude-live", "beside");
     expect(onNewWorker).toHaveBeenCalledWith("codex-live");
     expect(onOpenAsleep).toHaveBeenCalledOnce();
 
     rerender(navigator({ paneIds: ["codex-live", "claude-live"] }));
-    expect(screen.queryByRole("button", { name: "Pin under the focus", description: /Claude · CSS/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open Claude · CSS.* beside$/ })).toBeNull();
   });
 
   it("keeps a parent's workers hidden across a project switch once you hide them", async () => {

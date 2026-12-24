@@ -41,7 +41,7 @@ function renderTree(sessions: SessionTile[], overrides: Partial<Parameters<typeo
     onRenamed: vi.fn(),
     onNewWorker: vi.fn(),
     onOpenAsleep: vi.fn(),
-    onPinSession: vi.fn(),
+    canOpenBeside: true,
     onToggleWorkers: vi.fn(),
     ...overrides,
   };
@@ -222,7 +222,7 @@ describe("SessionTree", () => {
     expect(props.onToggleWorkers).toHaveBeenCalledWith("Parent");
   });
 
-  it("focuses, pins and starts a worker from a row, and opens the asleep list", async () => {
+  it("focuses, opens beside and starts a worker from a row, and opens the asleep list", async () => {
     const user = userEvent.setup();
     const props = renderTree([
       session("Focus", { agentKind: "claude" }),
@@ -230,15 +230,15 @@ describe("SessionTree", () => {
     ], { asleepCount: 3, focusSessionId: "Focus" });
 
     expect(screen.getByRole("button", { name: /^Focus/ })).toHaveAttribute("aria-current", "true");
-    // The focus cannot be pinned under itself.
-    expect(screen.getAllByRole("button", { name: "Pin under the focus" })).toHaveLength(1);
+    // The focus cannot open beside itself.
+    expect(screen.getAllByRole("button", { name: /^Open .* beside$/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: /^pnpm dev/ }));
-    await user.click(screen.getByRole("button", { name: "Pin under the focus" }));
+    await user.click(screen.getByRole("button", { name: "Open pnpm dev beside" }));
     await user.click(screen.getByRole("button", { name: "New worker for Focus" }));
     await user.click(screen.getByRole("button", { name: "Browse 3 asleep sessions" }));
 
     expect(props.onFocusSession).toHaveBeenCalledWith("pnpm dev");
-    expect(props.onPinSession).toHaveBeenCalledWith("pnpm dev");
+    expect(props.onFocusSession).toHaveBeenCalledWith("pnpm dev", "beside");
     expect(props.onNewWorker).toHaveBeenCalledWith("Focus");
     expect(props.onOpenAsleep).toHaveBeenCalledOnce();
   });

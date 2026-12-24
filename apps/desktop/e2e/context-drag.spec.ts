@@ -33,7 +33,7 @@ test("carries selected text, a path and a table row to another terminal and take
   await addManualTerminal(page);
   await expect(beta).toHaveClass(/\bready\b/);
   await button("Split terminal").click();
-  await page.getByRole("option", { name: /Fixture Alpha/ }).click();
+  await page.getByRole("menuitem", { name: /Fixture Alpha/ }).click();
   await expect(input(alpha)).toBeFocused();
   // Text printed before the split moves to other rows once the terminal takes its new width.
   await expect.poll(() => alpha.evaluate((tile) =>
