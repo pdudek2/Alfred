@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { VIEWABLE_FILE_PATH, type WorkspaceDirEntry, type WorkspaceFileMark } from "../../shared/workspace-ipc";
 import { dragContext } from "../context-drag";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { droppedPathsText } from "../dropped-paths";
-import { childPath, foldersBetween, parentRowIndex, treeRows } from "../file-tree";
+import { chainEnd, childPath, foldersBetween, parentRowIndex, treeRows } from "../file-tree";
 import { TabMark } from "./PagePanel";
 
-type Listing = { children: Record<string, WorkspaceDirEntry[]>; truncated: Record<string, true>; expanded: Set<string> };
+type Listing = {
+  children: Record<string, WorkspaceDirEntry[]>;
+  truncated: Record<string, true>;
+  failed: Record<string, string>;
+  expanded: Set<string>;
+};
+/** What was read and open in each folder shown as a tree, so switching sessions or tabs and back finds it as it was. */
+export type TreeListings = Map<string, Listing>;
 
 export type FileTreeProps = {
   /** The session's folder (its worktree when it has one); the tree's root. */
   folder: string;
+  listings: TreeListings;
   /** The file showing in the panel beside the terminal, highlighted and revealed. */
   activePath: string | null;
   /** Changes when the agent edits files, so the tree and its marks are read again. */
@@ -24,19 +32,17 @@ export type FileTreeProps = {
 };
 
 /** The session's folder as a tree, read a folder at a time as it opens, with git's marks. */
-export function FileTree({ folder, activePath, refreshKey, collapseRequest, showTechnical, onOpen, onMenu, onImport }: FileTreeProps) {
-  // Each folder keeps what was open in it, so switching sessions and back finds the tree as it was.
-  const listings = useRef(new Map<string, Listing>());
+export function FileTree({ folder, listings, activePath, refreshKey, collapseRequest, showTechnical, onOpen, onMenu, onImport }: FileTreeProps) {
   const listingFor = useCallback((root: string) => {
     const key = String(showTechnical) + root;
-    let listing = listings.current.get(key);
+    let listing = listings.get(key);
     if (!listing) {
-      const expanded = listings.current.get(String(!showTechnical) + root)?.expanded ?? new Set<string>();
-      listing = { children: {}, truncated: {}, expanded };
-      listings.current.set(key, listing);
+      const expanded = listings.get(String(!showTechnical) + root)?.expanded ?? new Set<string>();
+      listing = { children: {}, truncated: {}, failed: {}, expanded };
+      listings.set(key, listing);
     }
     return listing;
-  }, [showTechnical]);
+  }, [listings, showTechnical]);
   const [, setVersion] = useState(0);
   const redraw = useCallback(() => setVersion((version) => version + 1), []);
   const [marks, setMarks] = useState<{ folder: string; marks: Record<string, WorkspaceFileMark> }>({ folder: "", marks: {} });
@@ -49,13 +55,16 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, show
     const result = await getDesktopWorkspaceApi()?.listDir({ path: dir, showTechnical }).catch(() => null);
     const listing = listingFor(root);
     if (!result?.ok) {
-      if (dir === root) setError(result?.error ?? "This folder cannot be read.");
+      const reason = result?.error ?? "This folder cannot be read.";
+      if (dir === root) setError(reason);
+      listing.failed[dir] = reason;
       delete listing.children[dir];
       delete listing.truncated[dir];
       redraw();
       return;
     }
     if (dir === root) setError(null);
+    delete listing.failed[dir];
     listing.children[dir] = result.entries;
     if (result.truncated) listing.truncated[dir] = true;
     else delete listing.truncated[dir];
@@ -111,7 +120,13 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, show
     if (next) listing.expanded.add(path);
     else listing.expanded.delete(path);
     redraw();
-    if (next && !listing.children[path]) void load(folder, path);
+    if (next && !listing.children[path]) void load(folder, path).then(() => {
+      const end = chainEnd(listing.children, path);
+      if (end === path || !listing.expanded.has(path)) return;
+      listing.expanded.add(end);
+      setFocusedPath((focused) => (focused === path ? end : focused));
+      redraw();
+    });
   };
 
   const activate = (index: number, beside: boolean) => {
@@ -151,54 +166,57 @@ export function FileTree({ folder, activePath, refreshKey, collapseRequest, show
     <div ref={treeRef} className="file-tree" role="tree" aria-label="Files" onKeyDown={onKeyDown}>
       {rows.map((row, index) => {
         const selected = row.path === activePath;
+        const failed = row.expanded ? listing.failed[row.path] : undefined;
         return (
-          <div
-            key={row.path}
-            role="treeitem"
-            aria-level={row.depth + 1}
-            aria-expanded={row.kind === "dir" ? row.expanded : undefined}
-            aria-selected={selected}
-            tabIndex={index === focusedIndex ? 0 : -1}
-            data-path={row.path}
-            data-ignored={row.mark === "I" || undefined}
-            className="file-tree-row"
-            style={{ paddingLeft: 8 + row.depth * 16 }}
-            title={relativePath(folder, row.path)}
-            onClick={event => {
-              setFocusedPath(row.path);
-              activate(index, event.shiftKey);
-            }}
-            data-import={dropTarget === row.path || undefined}
-            draggable
-            onDragStart={event => dragContext(event, droppedPathsText([row.path]), { quote: false })}
-            onDragOver={event => {
-              if (row.kind !== "dir" || !event.dataTransfer.types.includes("Files")) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "copy";
-              setDropTarget(row.path);
-            }}
-            onDragLeave={event => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
-            }}
-            onDrop={event => {
-              setDropTarget(null);
-              if (row.kind !== "dir" || !event.dataTransfer.files.length) return;
-              event.preventDefault();
-              onImport(row.path, Array.from(event.dataTransfer.files));
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setFocusedPath(row.path);
-              event.stopPropagation();
-              onMenu(row.path, row.kind);
-            }}
-          >
-            {row.kind === "dir"
-              ? (row.expanded ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />)
-              : <TabMark tab={{ view: VIEWABLE_FILE_PATH.test(row.path) ? "file" : "code", path: row.path, cwd: folder }} />}
-            <span className="file-tree-name">{row.label}</span>
-            {row.mark && row.mark !== "I" && <span className="file-tree-mark" data-mark={row.mark}>{row.mark}</span>}
-          </div>
+          <Fragment key={row.key}>
+            <div
+              role="treeitem"
+              aria-level={row.depth + 1}
+              aria-expanded={row.kind === "dir" ? row.expanded : undefined}
+              aria-selected={selected}
+              tabIndex={index === focusedIndex ? 0 : -1}
+              data-path={row.path}
+              data-ignored={row.mark === "I" || undefined}
+              className="file-tree-row"
+              style={{ paddingLeft: 8 + row.depth * 16 }}
+              title={relativePath(folder, row.path)}
+              onClick={event => {
+                setFocusedPath(row.path);
+                activate(index, event.shiftKey);
+              }}
+              data-import={dropTarget === row.path || undefined}
+              draggable
+              onDragStart={event => dragContext(event, droppedPathsText([row.path]), { quote: false })}
+              onDragOver={event => {
+                if (row.kind !== "dir" || !event.dataTransfer.types.includes("Files")) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+                setDropTarget(row.path);
+              }}
+              onDragLeave={event => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+              }}
+              onDrop={event => {
+                setDropTarget(null);
+                if (row.kind !== "dir" || !event.dataTransfer.files.length) return;
+                event.preventDefault();
+                onImport(row.path, Array.from(event.dataTransfer.files));
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setFocusedPath(row.path);
+                event.stopPropagation();
+                onMenu(row.path, row.kind);
+              }}
+            >
+              {row.kind === "dir"
+                ? (row.expanded ? <ChevronDown aria-hidden="true" size={12} /> : <ChevronRight aria-hidden="true" size={12} />)
+                : <TabMark tab={{ view: VIEWABLE_FILE_PATH.test(row.path) ? "file" : "code", path: row.path, cwd: folder }} />}
+              <span className="file-tree-name">{row.label}</span>
+              {row.mark && row.mark !== "I" && <span className="file-tree-mark" data-mark={row.mark}>{row.mark}</span>}
+            </div>
+            {failed && <p className="tools-empty" role="status">{failed}</p>}
+          </Fragment>
         );
       })}
       {Object.keys(listing.truncated).length > 0 && <p className="tools-empty">Showing the first 2000 entries of large folders</p>}

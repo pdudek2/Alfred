@@ -7,6 +7,7 @@ import { moveTabFocus } from "../tab-keys";
 import { AgentTimelinePanel, type AgentTimelinePanelProps } from "./AgentTimelinePanel";
 import { ChangesList } from "./ChangesList";
 import { FilesFilter, type FilesFilterProps } from "./FilesFilter";
+import type { TreeListings } from "./FileTree";
 import "./tools-column.css";
 
 export type ToolsTab = "files" | "changes" | "details";
@@ -58,6 +59,7 @@ export function ContextColumn({
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const handledFocusRequestKeyRef = useRef(0);
   const [showTechnical, setShowTechnical] = useState(false);
+  const [listings] = useState<TreeListings>(() => new Map());
   const [collapseRequest, setCollapseRequest] = useState(0);
   const filterRef = useRef<HTMLInputElement | null>(null);
   const handledFilterKeyRef = useRef(filterFocusKey);
@@ -144,6 +146,7 @@ export function ContextColumn({
               <FilesFilter
                 key={session.folder}
                 folder={session.folder}
+                listings={listings}
                 refreshKey={refreshKey}
                 shortcut={shortcut(prefs.keys.files)}
                 inputRef={filterRef}
