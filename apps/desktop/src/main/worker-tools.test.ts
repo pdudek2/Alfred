@@ -148,7 +148,7 @@ describe("worker tools", () => {
   it("waits for the turn the worker is on to end, and gives up after the timeout", async () => {
     vi.useFakeTimers();
     const busy = worker("codex-1", { lastPrompt: 1 });
-    const { host, changed, listeners } = fakeHost([busy]);
+    const { host, changed, listeners, seen } = fakeHost([busy]);
     const tools = createWorkerTools(host);
 
     const waiting = tools.call("lead-session", "wait_for_worker", { worker_id: "codex-1" });
@@ -168,6 +168,14 @@ describe("worker tools", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(timedOut).resolves.toMatchObject({ state: "working", timed_out: true });
     expect(listeners.size).toBe(0);
+
+    // Given up, it is over at once, and nobody has read the worker.
+    const abandoned = new AbortController();
+    const cancelled = expect(tools.call("lead-session", "wait_for_worker", { worker_id: "codex-1" }, abandoned.signal)).rejects.toThrow(/cancelled/);
+    seen.length = 0;
+    abandoned.abort();
+    await cancelled;
+    expect([listeners.size, seen]).toEqual([0, []]);
   });
 
   it("returns at once when the worker already waits", async () => {

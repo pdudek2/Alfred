@@ -75,6 +75,7 @@ const MCP_SERVER_SOURCE = `// Alfred's tools for an orchestrator agent. Started 
 const net = require("node:net");
 const [socketPath, sessionId] = process.argv.slice(2);
 const TOOLS = __TOOLS__;
+const cancels = new Map();
 let pending = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
@@ -95,6 +96,11 @@ async function handle(line) {
     return send({ id: null, error: { code: -32700, message: "Parse error" } });
   }
   const { id, method, params } = request;
+  if (method === "notifications/cancelled") {
+    const cancel = cancels.get(params && params.requestId);
+    if (cancel) cancel();
+    return;
+  }
   if (id === undefined || id === null) return;
   if (method === "initialize") {
     return send({ id, result: {
@@ -106,22 +112,26 @@ async function handle(line) {
   if (method === "ping") return send({ id, result: {} });
   if (method === "tools/list") return send({ id, result: { tools: TOOLS } });
   if (method === "tools/call") {
-    const reply = await callAlfred(params && params.name, (params && params.arguments) || {});
+    const reply = await callAlfred(id, params && params.name, (params && params.arguments) || {});
+    if (!reply) return;
     const text = reply.ok ? JSON.stringify(reply.result, null, 2) : String(reply.error);
     return send({ id, result: { content: [{ type: "text", text }], ...(reply.ok ? {} : { isError: true }) } });
   }
   send({ id, error: { code: -32601, message: "Method not found: " + method } });
 }
-function callAlfred(tool, args) {
+// Resolves to nothing when the agent cancelled the call: it gets no reply, and Alfred sees the connection close.
+function callAlfred(id, tool, args) {
   return new Promise((resolve) => {
     let received = "";
     let done = false;
     const finish = (reply) => {
       if (done) return;
       done = true;
+      cancels.delete(id);
       socket.destroy();
       resolve(reply);
     };
+    cancels.set(id, () => finish(null));
     const socket = net.connect(socketPath, () => socket.write(JSON.stringify({ type: "tool", sessionId, tool, args }) + "\\n"));
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
@@ -466,8 +476,11 @@ export type AgentSignalListener = (
   transcriptPath?: string,
   conversationId?: string,
 ) => void;
-/** Answers one call from a session's worker tools; a thrown error's message is what the agent reads. */
-export type AgentToolHandler = (sessionId: string, tool: string, args: unknown) => Promise<unknown>;
+/**
+ * Answers one call from a session's worker tools; a thrown error's message is what the agent reads. `signal` aborts
+ * when the agent cancels the call or quits.
+ */
+export type AgentToolHandler = (sessionId: string, tool: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 
 export type AgentSignalBridge = {
   close(): Promise<void>;
@@ -603,8 +616,10 @@ export async function createAgentSignalBridge(options: BridgeOptions): Promise<A
     if (typeof message.sessionId !== "string" || typeof message.tool !== "string" || !toolHandler) {
       reply = { ok: false, error: "Alfred cannot run worker tools for this session." };
     } else {
+      const gone = new AbortController();
+      connection.once("close", () => gone.abort());
       try {
-        reply = { ok: true, result: await toolHandler(message.sessionId, message.tool, message.args) };
+        reply = { ok: true, result: await toolHandler(message.sessionId, message.tool, message.args, gone.signal) };
       } catch (error) {
         reply = { ok: false, error: error instanceof Error && error.message ? error.message : "Alfred could not run this tool." };
       }

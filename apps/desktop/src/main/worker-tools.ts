@@ -173,7 +173,8 @@ export function createWorkerTools(host: WorkerHost) {
   // Starts still waiting for the window count against the limit, so parallel calls cannot run past it.
   const startsInFlight = new Map<string, number>();
   return {
-    async call(sessionId: string, tool: string, args: unknown): Promise<unknown> {
+    /** `signal` aborts when the agent no longer waits for the answer. */
+    async call(sessionId: string, tool: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
       const caller = host.caller(sessionId);
       if (!caller) throw new WorkerToolError("This session is not running in Alfred any more.");
       if (!caller.isAgent) throw new WorkerToolError("Only a Claude or Codex session can run workers.");
@@ -252,7 +253,10 @@ export function createWorkerTools(host: WorkerHost) {
                 reject(error);
               }
             });
+            signal?.addEventListener("abort", () => finish(false), { once: true });
           });
+          // Nobody reads this answer, so the worker's news still has to reach the orchestrator.
+          if (signal?.aborted) throw new WorkerToolError("The wait was cancelled.");
           host.markSeen(caller.clientId, [id]);
           return settled ? detail(current()) : { ...detail(current()), timed_out: true };
         }

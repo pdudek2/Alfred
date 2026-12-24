@@ -3213,7 +3213,7 @@ describe("terminal-manager IPC", () => {
       conversationId?: string,
     ) => void;
 
-    type ToolHandler = (sessionId: string, tool: string, args: unknown) => Promise<unknown>;
+    type ToolHandler = (sessionId: string, tool: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 
     function fakeBridge() {
       let listener: Listener | null = null;
@@ -3233,7 +3233,8 @@ describe("terminal-manager IPC", () => {
         },
         fire: (sessionId: string, update: Parameters<Listener>[1], transcriptPath?: string, conversationId?: string) =>
           listener?.(sessionId, update, transcriptPath, conversationId),
-        callTool: (sessionId: string, tool: string, args: unknown) => toolHandler!(sessionId, tool, args),
+        callTool: (sessionId: string, tool: string, args: unknown, signal = new AbortController().signal) =>
+          toolHandler!(sessionId, tool, args, signal),
       };
     }
 
