@@ -61,7 +61,7 @@ export function ChromeMenu({ children, current, items, label, selectedItemId, ti
     };
     const frame = requestAnimationFrame(() => {
       const menuItems = enabledItems();
-      const selectedIndex = menuItems.findIndex((item) => item.ariaChecked === "true");
+      const selectedIndex = menuItems.findIndex((item) => item.tabIndex === 0);
       focusAt(selectedIndex >= 0 ? selectedIndex : 0);
     });
     let tabCloseTimer: number | undefined;
