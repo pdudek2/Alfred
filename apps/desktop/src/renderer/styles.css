@@ -565,25 +565,15 @@ button {
   container: pane-space / inline-size;
 }
 
+/* Too narrow for the panes and a side column: the terminal in use keeps the window beside it, and the others come
+   back when it closes. Their processes keep the size they had. */
 @container pane-space (width < 1045px) {
-  .pane-columns > .orchestrator-surface { grid-column: 1 / -1; }
-  .pane-columns [data-pane].selected { anchor-name: --focused-terminal; }
-  .pane-columns:not(.comparing) > :is(.context-column, .page-column) {
-    position-anchor: --focused-terminal;
-    width: calc(100% - anchor-size(width, 50%) - 1px);
-    grid-column: auto;
-    position: absolute;
-    inset: 0 0 0 auto;
-    z-index: 5;
-    border-left: 1px solid var(--border);
+  .pane-columns:is(.context-visible, .page-visible):not(.comparing) .terminal-grid {
+    --deck-rows: minmax(0, 1fr) !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
-  .pane-columns:not(.comparing):has(:is([data-pane="right"], [data-pane="fourth"], [data-count="3"] > [data-pane="third"]).selected) > :is(.context-column, .page-column) {
-    inset: 0 auto 0 0;
-    border-right: 1px solid var(--border);
-    border-left: none;
-  }
-  .pane-columns:not(.comparing) > .context-column { padding: 8px 12px 0; }
-  .pane-columns:not(.comparing) > .page-column > [role="separator"] { display: none; }
+  .pane-columns:is(.context-visible, .page-visible):not(.comparing) .terminal-grid > :is([data-pane]:not(.selected), .pane-divider) { display: none; }
+  .pane-columns:is(.context-visible, .page-visible):not(.comparing) .terminal-grid > [data-pane].selected { grid-area: 1 / 1; }
 }
 
 .workspace-layout.surface-work.comparing > .page-column {
