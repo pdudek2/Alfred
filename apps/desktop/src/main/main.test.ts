@@ -73,6 +73,7 @@ const mocks = vi.hoisted(() => {
     registerAlfredIpc: vi.fn(),
     registerDesktopStateIpc: vi.fn(),
     registerLayoutIpc: vi.fn(),
+    registerNoticesIpc: vi.fn(),
     registerSessionsIpc: vi.fn(),
     registerTerminalIpc: vi.fn(),
     registerWorkspaceIpc: vi.fn(),
@@ -116,6 +117,9 @@ vi.mock("./default-workspace-root.js", () => ({
 
 vi.mock("./layout-ipc.js", () => ({
   registerLayoutIpc: mocks.registerLayoutIpc,
+}));
+vi.mock("./notices-ipc.js", () => ({
+  registerNoticesIpc: mocks.registerNoticesIpc,
 }));
 
 vi.mock("./layout-store.js", () => ({

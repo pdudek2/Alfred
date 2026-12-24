@@ -34,6 +34,7 @@ import { registerAnalyticsIpc } from "./analytics-ipc.js";
 import { createPlanLimitsReader } from "./plan-limits.js";
 import { createAgentSignalBridge } from "./agent-signals.js";
 import { registerAlfredIpc } from "./alfred-orchestrator.js";
+import { registerNoticesIpc } from "./notices-ipc.js";
 import { registerLayoutIpc } from "./layout-ipc.js";
 import { registerSessionsIpc } from "./sessions-ipc.js";
 import { codexScratchRootPath } from "./codex-scratch.js";
@@ -222,6 +223,7 @@ if (!hasSingleInstanceLock) {
 } else {
   registerAlfredIpc();
   registerLayoutIpc();
+  registerNoticesIpc();
   protocol.registerSchemesAsPrivileged([{ scheme: AGENT_PAGE_SCHEME, privileges: { standard: true, secure: true } }]);
 
   app.on("second-instance", () => {

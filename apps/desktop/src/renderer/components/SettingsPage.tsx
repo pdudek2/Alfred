@@ -1,4 +1,4 @@
-import { actions, bindKey, defaultKeys, defaults, faces, programs, shortcutLabel, shortcuts, textOptions,
+import { actions, bindKey, defaultKeys, defaults, faces, finishedNotices, programs, shortcutLabel, shortcuts, textOptions,
   usePreferences, type Preferences, type Shortcut } from "../preferences";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
@@ -14,6 +14,8 @@ export type SettingsPageProps = {
   sidebarControls?: ReactNode;
   gemini: boolean;
   deepSeek: boolean;
+  /** macOS refused the last notification. */
+  noticesBlocked: boolean;
   saveStatus: DesktopSaveStatus;
   settings: DesktopPrivacySettings;
   onClearSavedTerminalData: () => Promise<DesktopStateClearSavedTerminalDataResult>;
@@ -28,6 +30,7 @@ export function SettingsPage({
   sidebarControls,
   gemini,
   deepSeek,
+  noticesBlocked,
   saveStatus,
   settings,
   onClearSavedTerminalData,
@@ -110,6 +113,7 @@ export function SettingsPage({
       </div>}
       {section === "Appearance" && <Appearance />}
       {section === "Terminal" && <TerminalPreferences gemini={gemini} deepSeek={deepSeek} />}
+      {section === "Notifications" && <Notifications blocked={noticesBlocked} />}
       {section === "Shortcuts" && <Shortcuts />}
       {section === "Privacy" && <section className="settings-section" aria-labelledby={privacyHeadingId}>
         <header className="settings-section-header">
@@ -193,7 +197,33 @@ export function SettingsPage({
   );
 }
 
-const sections = ["Appearance", "Terminal", "Shortcuts", "Privacy"] as const;
+const sections = ["Appearance", "Terminal", "Notifications", "Shortcuts", "Privacy"] as const;
+
+function Notifications({ blocked }: { blocked: boolean }) {
+  const { prefs, update } = usePreferences();
+  return <section className="settings-section" aria-label="Notifications">
+    {blocked && <div role="alert" className="settings-notice error">
+      macOS did not show Alfred's last notification. Allow Alfred in System Settings, under Notifications.
+    </div>}
+    <h2>Tell me when</h2>
+    <Row title="An agent needs you" note="A question or a permission it cannot continue without.">
+      <Toggle label="An agent needs you" checked={prefs.noticeNeedsYou} onChange={noticeNeedsYou => update({ noticeNeedsYou })} />
+    </Row>
+    <Row title="An agent finishes" note="After a minute of work skips quick replies.">
+      <Choice label="An agent finishes" options={finishedNotices} value={prefs.noticeFinished} onChange={noticeFinished => update({ noticeFinished })} />
+    </Row>
+    <Row title="An agent stops with an error" note="Nothing appears for the session you are looking at.">
+      <Toggle label="An agent stops with an error" checked={prefs.noticeFailed} onChange={noticeFailed => update({ noticeFailed })} />
+    </Row>
+    <h2>How</h2>
+    <Row title="Sound" note="Only when an agent needs you.">
+      <Toggle label="Sound" checked={prefs.noticeSound} onChange={noticeSound => update({ noticeSound })} />
+    </Row>
+    <Row title="Number on the Dock icon" note="How many sessions need you.">
+      <Toggle label="Number on the Dock icon" checked={prefs.dockBadge} onChange={dockBadge => update({ dockBadge })} />
+    </Row>
+  </section>;
+}
 
 function Row({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return <div className="settings-row">
