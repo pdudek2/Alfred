@@ -199,14 +199,14 @@ describe("workspace-path", () => {
     await fs.symlink(image, path.join(temporaryDirectory, "shot.html"));
     await expect(resolveLinkedImage({ path: path.join(temporaryDirectory, "shot.html") }, pages)).resolves.toEqual({ ok: false, error: "Invalid image path." });
     await fs.writeFile(path.join(temporaryDirectory, "big.html"), "<p>".repeat(10));
-    await expect(resolveLinkedImage({ path: path.join(temporaryDirectory, "big.html") }, pages)).resolves.toEqual({ ok: false, error: "Image is too large." });
+    await expect(resolveLinkedImage({ path: path.join(temporaryDirectory, "big.html") }, pages)).resolves.toEqual({ ok: false, error: "File is too large." });
     await fs.symlink(notes, path.join(temporaryDirectory, "notes.html"));
     await expect(resolveLinkedImage({ path: path.join(temporaryDirectory, "notes.html") }, pages)).resolves.toEqual({ ok: false, error: "Invalid image path." });
     await expect(resolveLinkedImage({ path: notes })).resolves.toEqual({ ok: false, error: "Invalid image path." });
-    await expect(resolveLinkedImage({ path: folder })).resolves.toEqual({ ok: false, error: "Not an image file." });
+    await expect(resolveLinkedImage({ path: folder })).resolves.toEqual({ ok: false, error: "Not a file." });
     await expect(resolveLinkedImage({ path: path.join(temporaryDirectory, "gone.png") })).resolves.toEqual({
       ok: false,
-      error: "Image does not exist.",
+      error: "File does not exist.",
     });
     await expect(resolveLinkedImage(null)).resolves.toEqual({ ok: false, error: "Invalid image path." });
   });
@@ -309,6 +309,9 @@ describe("workspace-path", () => {
     await fs.writeFile(path.join(root, "src", "kept.ts"), "a\n");
     git("add", ".");
     git("commit", "-q", "-m", "start");
+    // A submodule is a folder in the project, not a file to open.
+    git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},vendor/lib`);
+    await fs.mkdir(path.join(root, "vendor", "lib"), { recursive: true });
     await fs.writeFile(path.join(root, "src", "deep", "new.ts"), "b\n");
     await fs.mkdir(path.join(root, "dist"));
     await fs.writeFile(path.join(root, "dist", "out.js"), "");
