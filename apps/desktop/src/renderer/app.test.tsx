@@ -466,6 +466,7 @@ function installDesktopBridge(
       releaseListSnapshot,
       resolveExternalSession,
       readTranscriptPage,
+      readTranscript: vi.fn().mockResolvedValue([]),
       getDiagnostics: getSessionsDiagnostics,
     },
     terminal,

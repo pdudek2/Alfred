@@ -421,16 +421,11 @@ export function SessionsSurface({
   const copyTranscript = async () => {
     const program = selected && rowsByKey.get(selected.sessionKey)?.program;
     if (!program) return false;
-    const pages = [...state.readerPages];
     try {
-      for (let cursor = pages.at(-1)?.nextCursor; cursor && sessionsApi; cursor = pages.at(-1)?.nextCursor) {
-        pages.push(await sessionsApi.readTranscriptPage({
-          sessionKey: selected.contentSessionKey ?? selected.sessionKey,
-          cursor,
-          ...(state.readerMode === "raw" ? { mode: "raw" as const } : {}),
-        }));
-      }
-      await navigator.clipboard.writeText(transcriptText(pages.flatMap(page => page.blocks), program));
+      const blocks = sessionsApi && (selected.source !== "managed" || selected.contentSessionKey)
+        ? await sessionsApi.readTranscript({ sessionKey: selected.contentSessionKey ?? selected.sessionKey, mode: state.readerMode })
+        : state.readerPages.flatMap(page => page.blocks);
+      await navigator.clipboard.writeText(transcriptText(blocks, program));
       return true;
     } catch {
       return false;
