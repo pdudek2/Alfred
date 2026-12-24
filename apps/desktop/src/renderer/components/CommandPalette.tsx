@@ -18,6 +18,7 @@ import type { AttentionProjection } from "../attention-projection";
 import type { CodingAgentKind } from "../../shared/agent-command";
 import type { ProjectNavigatorWorkspace } from "./ProjectNavigator";
 import { shortenPath } from "../path-display";
+import { sessionFolder } from "../workspace-path-matching";
 import { externalTerminalApp } from "./WorkspaceActionsMenu";
 import { trapDialogFocus } from "../dialog-focus";
 import { shortcutLabel, usePreferences } from "../preferences";
@@ -165,6 +166,7 @@ export function CommandPalette({
     onClose();
   }, [onClose]);
   const selectedSession = sessions.find((session) => session.id === selectedSessionId) ?? sessions[0] ?? null;
+  const selectedFolder = selectedSession ? sessionFolder(selectedSession) : "";
   const selectedRestartable = selectedSession ? isRestartableSession(selectedSession) : false;
   const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
   const activeWorkspaceAvailable = activeWorkspace?.rootStatus !== "missing";
@@ -397,29 +399,29 @@ export function CommandPalette({
       {
         id: "open-focused-session-terminal",
         label: `Open focused session in ${externalTerminalApp()}`,
-        detail: selectedSession?.cwd ? shortenPath(selectedSession.cwd) : "No focused session folder",
-        ...(selectedSession?.cwd ? { shortcut: shortcutKey(shortcutModifier, "Shift O") } : {}),
-        disabled: !selectedSession?.cwd,
+        detail: selectedFolder ? shortenPath(selectedFolder) : "No focused session folder",
+        ...(selectedFolder ? { shortcut: shortcutKey(shortcutModifier, "Shift O") } : {}),
+        disabled: !selectedFolder,
         run: () => {
-          if (selectedSession?.cwd) onOpenSessionTerminal(selectedSession.cwd);
+          if (selectedFolder) onOpenSessionTerminal(selectedFolder);
         },
       },
       {
         id: "reveal-focused-session-folder",
         label: "Show focused session in Finder",
-        detail: selectedSession?.cwd ? shortenPath(selectedSession.cwd) : "No focused session folder",
-        disabled: !selectedSession?.cwd,
+        detail: selectedFolder ? shortenPath(selectedFolder) : "No focused session folder",
+        disabled: !selectedFolder,
         run: () => {
-          if (selectedSession?.cwd) onOpenSessionFolder(selectedSession.cwd);
+          if (selectedFolder) onOpenSessionFolder(selectedFolder);
         },
       },
       {
         id: "copy-focused-session-cwd",
         label: "Copy focused session path",
-        detail: selectedSession?.cwd ? selectedSession.cwd : "No focused session folder",
-        disabled: !selectedSession?.cwd,
+        detail: selectedFolder || "No focused session folder",
+        disabled: !selectedFolder,
         run: () => {
-          if (selectedSession?.cwd) onCopySessionCwd(selectedSession.cwd);
+          if (selectedFolder) onCopySessionCwd(selectedFolder);
         },
       },
       {
@@ -478,6 +480,7 @@ export function CommandPalette({
       onSelectWorkspace,
       normalizedQuery,
       reviewQueuePreview,
+      selectedFolder,
       selectedRestartable,
       selectedSession,
       selectedSessionId,

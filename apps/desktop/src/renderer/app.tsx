@@ -231,6 +231,8 @@ export function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<AlfredRuntimeStatus | null>(null);
   const [previewCandidates, setPreviewCandidates] = useState<PreviewUrlCandidate[]>([]);
   const [selectedPreviewUrlsByWorkspace, setSelectedPreviewUrlsByWorkspace] = useState<Record<string, string>>({});
+  // What Preview shows while it is open, by pane or project: a newer address in the terminal does not replace the page.
+  const [shownPreviewUrls, setShownPreviewUrls] = useState<Record<string, string | undefined>>({});
   const [previewRefreshKeysByWorkspace, setPreviewRefreshKeysByWorkspace] = useState<Record<string, number>>({});
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [previewBehindByWorkspace, setPreviewBehindByWorkspace] = useState<Record<string, boolean>>({});
@@ -343,9 +345,11 @@ export function App() {
     // Named as the session is now: a shell takes its program's name after that program has printed its address.
     return source ? [{ ...candidate, sessionTitle: source.title }] : [];
   });
+  const previewScope = focusedPane?.id ?? activeWorkspace.id;
   const activeSelectedPreviewUrl =
     activePreviewCandidates.find((candidate) => candidate.url === selectedPreviewUrlsByWorkspace[activeWorkspace.id])
       ?.url ??
+    activePreviewCandidates.find((candidate) => candidate.url === shownPreviewUrls[previewScope])?.url ??
     activePreviewCandidates[0]?.url ??
     null;
   const activePreviewRefreshKey = previewRefreshKeysByWorkspace[activeWorkspace.id] ?? 0;
@@ -411,6 +415,9 @@ export function App() {
   const comparisonOpen = comparison?.key === pageKey && pageInColumn
     && (comparison.reference ? !!reference && reference !== activePage : canCompare);
   if (comparison && !comparisonOpen) setComparison(null);
+  const previewOpen = activePreviewDockOpen || (comparisonOpen && !reference);
+  const shownPreviewUrl = previewOpen ? activeSelectedPreviewUrl ?? undefined : undefined;
+  if (shownPreviewUrls[previewScope] !== shownPreviewUrl) setShownPreviewUrls({ ...shownPreviewUrls, [previewScope]: shownPreviewUrl });
   const comparing = comparisonOpen && !newSessionOpen;
   const toolsBeside = threeColumns && !comparing;
   // Preview and the files share one place and hide each other without closing; with the files gone Preview shows
@@ -2611,7 +2618,7 @@ export function App() {
       if (primary && event.shiftKey && event.key.toLowerCase() === "o") {
         if (activeSelectedSession?.cwd) {
           event.preventDefault();
-          void handleOpenSessionTerminal(activeSelectedSession.cwd);
+          void handleOpenSessionTerminal(sessionFolder(activeSelectedSession));
         }
         return;
       }
@@ -2855,7 +2862,7 @@ export function App() {
   ) : null;
   const pagePanel = activePage && renderPanel(activePage, false);
   const pointSession = activeSelectedSession && !isShellSession(activeSelectedSession) ? activeSelectedSession : null;
-  const previewPanel = activePreviewDockOpen || (comparisonOpen && !reference) ? (
+  const previewPanel = previewOpen ? (
     <WorkspacePreviewPanel
       key={activeWorkspace.id}
       pointNote={pointNotes[activeWorkspace.id] ?? null}
