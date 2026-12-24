@@ -4,6 +4,8 @@ export type SessionsViewState = {
   query: string;
   selectedProjectId: string;
   filtersOpen?: boolean;
+  /** The Archived tab is open instead of Recent. */
+  archived?: boolean;
   source: "all" | "managed" | ExternalSessionSource;
   pageIndex: number;
   selectedSessionKey: string | null;

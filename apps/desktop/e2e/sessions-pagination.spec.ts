@@ -26,6 +26,8 @@ test("Sessions exposes all 120 external summaries through bounded UI pages and l
 
   await selectSurface(page, "History");
   const sessions = page.getByRole("region", { name: "History" });
+  // The transcripts carry a fixed, old date.
+  await sessions.getByRole("combobox", { name: "Archive asleep sessions" }).selectOption("Never");
   const results = sessions.getByRole("listbox", { name: "Session results" });
   await sessions.getByRole("button", { name: "Filters" }).click();
   await sessions.getByRole("tab", { name: "Codex CLI" }).click();

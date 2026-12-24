@@ -17,6 +17,8 @@ import {
   createInitialSessionsViewState,
   type SessionsViewState,
 } from "../sessions-view-state";
+import { defaults, PreferencesContext } from "../preferences";
+import type { ArchiveMarks } from "../session-archive";
 import { SessionsSurface, type SessionsSurfaceProps } from "./SessionsSurface";
 
 const workspaces: SessionsProjectInput[] = [
@@ -113,6 +115,7 @@ const baseProps = {
   externalSessions: [],
   externalSessionsError: null,
   loadingExternalSessions: false,
+  marks: {},
   sessions: [],
   sessionsApi: createSessionsApi(),
   terminalApi: createTerminalApi(),
@@ -120,10 +123,10 @@ const baseProps = {
   onBackToWork: vi.fn(),
   onPrimaryAction: vi.fn(),
   onRefreshExternalSessions: vi.fn(),
-} satisfies Omit<SessionsSurfaceProps, "now" | "state" | "onStateChange">;
+} satisfies Omit<SessionsSurfaceProps, "now" | "onMarksChange" | "state" | "onStateChange">;
 
 function renderSurface(
-  overrides: Partial<Omit<SessionsSurfaceProps, "state" | "onStateChange">> = {},
+  overrides: Partial<Omit<SessionsSurfaceProps, "onMarksChange" | "state" | "onStateChange">> = {},
   initialState: SessionsViewState = createInitialSessionsViewState(),
 ) {
   const props = { now: Date.now(), ...baseProps, ...overrides };
@@ -132,7 +135,12 @@ function renderSurface(
   function Harness(changes: Partial<typeof props>) {
     const [state, setState] = useState(initialState);
     currentState = state;
-    return <SessionsSurface {...props} {...changes} state={state} onStateChange={setState} />;
+    const [marks, setMarks] = useState<ArchiveMarks>(props.marks);
+    return (
+      <PreferencesContext value={{ prefs: { ...defaults, autoArchive: "Never" }, update: () => undefined, error: false }}>
+        <SessionsSurface {...props} {...changes} marks={marks} onMarksChange={setMarks} state={state} onStateChange={setState} />
+      </PreferencesContext>
+    );
   }
 
   const view = render(<Harness />);
@@ -389,7 +397,7 @@ describe("SessionsSurface", () => {
     const navigator = screen.getByRole("complementary", { name: "History" });
     const heading = screen.getByRole("heading", { name: "History" });
     const scopeControls = within(heading.closest("header")!).getByRole("group", { name: "Session scope controls" });
-    expect(within(scopeControls).queryByRole("combobox")).toBeNull();
+    expect(within(scopeControls).queryByRole("combobox", { name: "Project scope" })).toBeNull();
     await userEvent.setup().click(screen.getByRole("button", { name: "Filters" }));
     expect(within(scopeControls).getByRole("combobox", { name: "Project scope" })).toBeVisible();
     expect(within(scopeControls).getByRole("status", { name: "Session count" })).toHaveTextContent("1");
@@ -952,7 +960,7 @@ describe("SessionsSurface", () => {
     // The row is one Tab stop: the selected tab.
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
 
-    screen.getByRole("button", { name: "Refresh external sessions" }).focus();
+    screen.getByRole("combobox", { name: "Archive asleep sessions" }).focus();
     await user.tab();
     expect(screen.getByRole("combobox", { name: "Project scope" })).toHaveFocus();
     await user.tab();
@@ -986,7 +994,7 @@ describe("SessionsSurface", () => {
 
     await user.tab();
     expect(screen.getByRole("button", { name: "Filters" })).toHaveFocus();
-    await user.tab();
+    screen.getByRole("combobox", { name: "Archive asleep sessions" }).focus();
     await user.tab();
     expect(listbox).toHaveFocus();
     fireEvent.keyDown(listbox, { key: "End" });
@@ -1219,6 +1227,77 @@ describe("SessionsSurface", () => {
 
     expect(await screen.findByRole("article", { name: "Parked refactor" })).toHaveTextContent("asleep output");
     expect(screen.getByRole("option", { name: /Parked refactor/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  describe("archive", () => {
+    const asleep = (index: number, title: string) => managedSession(index, {
+      title, runtimeStatus: "restored", initialBuffer: `${title} output`,
+      resumeTarget: { agentKind: "codex", sessionId: `content-${index}`, source: "codex-session-index" },
+    });
+    const titles = () => within(screen.getByRole("listbox", { name: "Session results" })).queryAllByRole("option").map((row) => row.querySelector(".sessions-result__title")?.textContent);
+    const tab = (name: RegExp) => screen.getByRole("button", { name });
+    const setup = () => {
+      renderSurface({
+        sessions: [managedSession(0, { title: "Working now" }), asleep(1, "Old one"), asleep(2, "Old two"), asleep(3, "Old three")],
+      });
+      return { user: userEvent.setup() };
+    };
+
+    it("archives a range at once, takes it back with Undo, and moves it back from Archived", async () => {
+      const { user } = setup();
+      expect(screen.queryByRole("checkbox", { name: "Select Working now" })).toBeNull();
+      await user.click(screen.getByRole("checkbox", { name: "Select Old one" }));
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("option", { name: /Old three/ }));
+      await user.keyboard("{/Shift}");
+      expect(screen.getByRole("main", { name: "Selected sessions" })).toHaveTextContent("3 sessions selected");
+
+      await user.click(screen.getByRole("button", { name: "Archive" }));
+      expect(titles()).toEqual(["Working now"]);
+      expect(tab(/^Archived/)).toHaveTextContent("3");
+      await user.click(screen.getByRole("button", { name: /^Undo/ }));
+      expect(titles()).toEqual(["Working now", "Old one", "Old two", "Old three"]);
+
+      await user.click(screen.getByRole("button", { name: /^Select all/ }));
+      await user.click(screen.getByRole("button", { name: "Archive" }));
+      await user.click(tab(/^Archived/));
+      expect(titles()).toEqual(["Old one", "Old two", "Old three"]);
+      await user.click(screen.getByRole("checkbox", { name: "Select Old two" }));
+      await user.click(screen.getByRole("button", { name: "Move back" }));
+      expect(titles()).toEqual(["Old one", "Old three"]);
+      expect(tab(/^Recent/)).toHaveTextContent("2");
+    });
+
+    it("discards after a second click and hides the conversation its program still keeps", async () => {
+      const onDiscardSavedSession = vi.fn(async (id: string) => id !== "managed-2");
+      const user = userEvent.setup();
+      renderSurface({
+        onDiscardSavedSession,
+        sessions: [asleep(1, "Old one"), asleep(2, "Old two")],
+        externalSessions: [externalSession(1, { title: "Old one", lineageKey: "external-codex:content-1" })],
+      });
+      await user.click(screen.getByRole("button", { name: /^Select all/ }));
+      await user.click(screen.getByRole("button", { name: "Discard…" }));
+      expect(onDiscardSavedSession).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Discard 2?" }));
+      expect(onDiscardSavedSession.mock.calls).toEqual([["managed-1"], ["managed-2"]]);
+      // Alfred could not discard the second one, so it stays.
+      await waitFor(() => expect(titles()).toEqual(["Old two"]));
+      expect(tab(/^Archived/)).toHaveTextContent("0");
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    });
+
+    it("clears a selection with Escape before leaving History, and Space selects from the keyboard", async () => {
+      const onBackToWork = vi.fn();
+      renderSurface({ onBackToWork, sessions: [asleep(1, "Old one")] });
+      const user = userEvent.setup();
+      act(() => screen.getByRole("listbox").focus());
+      await user.keyboard(" ");
+      expect(screen.getByRole("main", { name: "Selected sessions" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("main", { name: "Selected sessions" })).toBeNull();
+      expect(onBackToWork).not.toHaveBeenCalled();
+    });
   });
 
   it("restores scroll offsets without making the transcript live", async () => {

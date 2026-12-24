@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { expect, test } from "./support/electron-app";
-import { listMainProcessTerminals } from "./support/app-state";
+import { listMainProcessTerminals, setWindowSize } from "./support/app-state";
 import { surfaceButton } from "./support/work-layout";
 
 test.use({ fixtureOptions: { restoredSessions: 6, unsafeRecoveryItem: 1 } });
@@ -67,3 +67,26 @@ test("History recovery safety requires review, supports Escape disarm, and start
 
 });
 
+
+test("archives selected sessions out of Recent and keeps them there after a reload", async ({ harness }, info) => {
+  const { app, page } = harness;
+  await setWindowSize(app, page, 1440, 900);
+  await surfaceButton(page, "History").click();
+  const history = page.getByRole("region", { name: "History" });
+  const rows = history.getByRole("listbox", { name: "Session results" }).getByRole("option");
+  await expect(rows.first()).toBeVisible();
+  const total = await rows.count();
+  await history.getByRole("option", { name: /Restored fixture 1\b/ }).hover();
+  await history.getByRole("checkbox", { name: /Restored fixture 1\b/ }).click();
+  await expect(history.getByRole("main", { name: "Selected sessions" })).toContainText("1 session selected");
+  await page.screenshot({ path: info.outputPath("archive-selected-1440x900.png") });
+  await history.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(rows).toHaveCount(total - 1);
+  await expect(history.getByRole("button", { name: /^Undo/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("archive-undo-1440x900.png") });
+
+  await page.reload();
+  await surfaceButton(page, "History").click();
+  await history.getByRole("button", { name: /^Archived/ }).click();
+  await expect(history.getByRole("option", { name: /Restored fixture 1\b/ })).toBeVisible();
+});
