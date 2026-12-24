@@ -50,6 +50,13 @@ test("the rail shows one state glyph per project and folds rootless projects int
     // The open project's tree shows its states; the row keeps the summary for assistive tech only.
     await expect(alpha.locator(".project-row-state")).toHaveCount(0);
     await expect(alpha).toHaveAccessibleDescription("needs you");
+    // Beta's chat is still running, so its tree stays open after the switch.
+    const betaTree = rail.getByRole("list", { name: "Sessions in Fixture Beta" });
+    await expect(betaTree.locator(".session-status-glyph.status-working")).toBeVisible();
+    await page.mouse.move(neutralScreenshotPointer.x, neutralScreenshotPointer.y);
+    await page.screenshot({ path: testInfo.outputPath("deck-rail-running-1440x900.png") });
+    await rail.getByRole("button", { name: "Collapse Fixture Beta" }).click();
+    await expect(betaTree).toHaveCount(0);
     await expect(beta.locator(".project-row-state")).toHaveClass(/status-working/);
     const sandboxes = rail.getByRole("button", { name: "Sandboxes, 5 projects" });
     await expect(sandboxes).toHaveAttribute("aria-expanded", "false");
