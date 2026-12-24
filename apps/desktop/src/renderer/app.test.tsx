@@ -7760,6 +7760,38 @@ showDetailsTab();
     expect(focused).not.toHaveAttribute("aria-hidden");
   });
 
+  it("tells macOS about an agent that starts waiting off screen, and its notice opens that session", async () => {
+    const bridge = installDesktopBridge(undefined, null, [liveSnapshot("one"), liveSnapshot("three")]);
+    let openNotice: (sessionId: string) => void = () => undefined;
+    const notices = {
+      show: vi.fn().mockResolvedValue(true), dismiss: vi.fn(), setBadge: vi.fn(),
+      onOpen: vi.fn((callback: typeof openNotice) => { openNotice = callback; return () => undefined; }),
+    };
+    window.alfredDesktop!.notices = notices;
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const approval = { kind: "approval" as const, title: "Waiting for approval", detail: "Allow the edit?", payload: { type: "approval" as const, prompt: "Allow the edit?" } };
+
+    render(<App />);
+    await screen.findByRole("article", { name: /Codex · one/i });
+    await waitFor(() => expect(bridge.reconcileTerminal).toHaveBeenCalledWith({ id: "runtime-three", clientId: "three" }));
+    for (const id of ["one", "three"]) {
+      await bridge.emitData({
+        id: `runtime-${id}`, clientId: id, data: "",
+        activities: [{ ...approval, id: `${id}-approval`, at: Date.now() }],
+        agentSignal: { state: "needs-you", source: "hook", at: Date.now(), detail: "Allow the edit?" },
+      });
+    }
+
+    await waitFor(() => expect(notices.setBadge).toHaveBeenLastCalledWith(2));
+    expect(notices.show.mock.calls).toEqual([[
+      { sessionId: "three", title: "Codex needs you", body: "Codex · three, in Alfred", sound: false },
+    ]]);
+
+    act(() => openNotice("three"));
+    expect(await screen.findByRole("article", { name: /Codex · three/i })).not.toHaveAttribute("aria-hidden");
+    await waitFor(() => expect(notices.dismiss).toHaveBeenCalledWith("three"));
+  });
+
   it("keeps a waiting session counted, listed and described when activity follows its prompt", async () => {
     const user = userEvent.setup();
     const bridge = installDesktopBridge(undefined, null, [liveSnapshot("one")]);

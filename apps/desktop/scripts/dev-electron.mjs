@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { devServerOwner, electronArguments } from "./dev-electron-config.mjs";
+import { namedElectron } from "./named-electron.mjs";
 
 const require = createRequire(import.meta.url);
 const electron = require("electron");
@@ -31,7 +32,12 @@ try {
     await waitForServer(devServerUrl, viteProcess);
   }
 
-  electronProcess = spawn(electron, electronArguments(process.env.ALFRED_DESKTOP_USER_DATA_DIR), {
+  const executable = namedElectron(electron, {
+    name: "Alfred",
+    identifier: "dev.patryk.alfred.electron",
+    directory: fileURLToPath(new URL("../node_modules/.alfred", import.meta.url)),
+  });
+  electronProcess = spawn(executable, electronArguments(process.env.ALFRED_DESKTOP_USER_DATA_DIR), {
     cwd: appDirectory,
     env: {
       ...process.env,

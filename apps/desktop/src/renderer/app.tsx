@@ -85,6 +85,7 @@ import {
   type SessionTile,
 } from "./session-state";
 import { isAgentSession, nextApprovalRevealAt, sessionState } from "./session-status";
+import { useSessionNotices } from "./use-session-notices";
 import { createInitialSessionsViewState } from "./sessions-view-state";
 import {
   recordPreviewUrlsFromText,
@@ -1455,6 +1456,22 @@ export function App() {
     else showSession(target);
     void refreshLiveSessions();
   }, [applyLayout, layout, refreshLiveSessions, revealShell, showSession, splitAnchor, visibleLayout]);
+
+  const openNotice = useCallback((sessionId: string) => {
+    const session = terminalSessionsRef.current.find((candidate) => candidate.id === sessionId);
+    if (session) handleFocusSessionInWorkspace(session.workspaceId, sessionId);
+  }, [handleFocusSessionInWorkspace]);
+  const paneIds = visibleLayout
+    ? visibleLayout.maximized ? [visibleLayout.focus] : visibleLayout.ids
+    : activeSelectedSession ? [activeSelectedSession.id] : [];
+  const noticesBlocked = useSessionNotices({
+    sessions: terminalSessions,
+    projectLabel: (workspaceId) => workspaces.find((workspace) => workspace.id === workspaceId)?.label,
+    shownIds: activeSurface !== "work" ? [] : activeDrawerOpen && activeDrawerShell ? [...paneIds, activeDrawerShell.id] : paneIds,
+    needsYouCount,
+    now,
+    onOpen: openNotice,
+  });
 
   useEffect(() => {
     for (const [conversationId, reservation] of externalResumeReservationsRef.current) {
@@ -3324,6 +3341,7 @@ export function App() {
                   sidebarControls={sidebarControls}
                   gemini={geminiAvailable}
                   deepSeek={deepSeekAvailable}
+                  noticesBlocked={noticesBlocked}
                   saveStatus={desktopSaveStatus}
                   settings={privacySettings}
                   onClearSavedTerminalData={handleClearSavedTerminalData}
