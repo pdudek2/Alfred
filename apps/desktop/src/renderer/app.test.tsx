@@ -985,6 +985,111 @@ describe("App integration", () => {
     expect(bridge.createTerminal).toHaveBeenCalledOnce();
   });
 
+  describe("with a visit or a split", () => {
+    const split = { ids: ["codex-1", "codex-2"], focus: "codex-1", pinned: ["codex-2"], x: 0.6, y: 0.5, stacked: false, maximized: false };
+    const plan: AlfredStagedPlanSnapshot = {
+      id: "plan", workspaceId: "A", prompt: "clean up", name: "Cleanup",
+      sessions: [{ id: "alfred-1", kind: "shell", title: "Wipe dist", workspaceId: "A", command: "rm", args: ["-rf", "dist"], safetyNote: "rm -rf detected" }],
+    };
+    const asleepAgent: PersistedTerminalSessionSnapshot = {
+      clientId: "codex-9", title: "Old agent", source: "manual", workspaceId: "A", cwd: "/Users/sample/Desktop/Alfred", shell: "/bin/zsh",
+      command: "codex", args: [], agentKind: "codex", resumeTarget: { agentKind: "codex", sessionId: "conversation-9", source: "agent-hook" },
+    };
+    const shownPanes = () => [...document.querySelectorAll<HTMLElement>("article.terminal-tile")]
+      .filter((tile) => tile.getAttribute("aria-hidden") !== "true").map((tile) => tile.dataset.sessionId);
+    const railRow = (sessionId: string) => document.querySelector<HTMLElement>(`.session-tree-row[data-session-id="${sessionId}"]`)!;
+
+    async function visit(user: ReturnType<typeof userEvent.setup>) {
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1"]));
+      await user.keyboard("{Alt>}");
+      await user.click(railRow("codex-2"));
+      await user.keyboard("{/Alt}");
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-2"]));
+    }
+
+    function installSplit(plans: AlfredStagedPlanSnapshot[] | null, restored: PersistedTerminalSessionSnapshot[] = []) {
+      return installDesktopBridge(undefined, plans, [liveSnapshot("codex-1"), liveSnapshot("codex-2")], undefined,
+        { viewStateByWorkspace: { A: {} }, paneLayout: split }, undefined, restored);
+    }
+
+    it("shows a shell opened during a visit and gives it the keyboard", async () => {
+      const user = userEvent.setup();
+      installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), liveSnapshot("codex-2")]);
+      render(<App />);
+      await visit(user);
+      await user.keyboard("{Meta>}t{/Meta}");
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-2", "manual-1"]));
+      await waitFor(() => expect(terminalFocusSessionIds.at(-1)).toBe("manual-1"));
+    });
+
+    it("shows an agent started during a visit", async () => {
+      const user = userEvent.setup();
+      installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), liveSnapshot("codex-2")]);
+      render(<App />);
+      await visit(user);
+      await openComposer(user);
+      await user.type(screen.getByRole("textbox", { name: "First prompt" }), "fix the build{Enter}");
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-3"]));
+    });
+
+    it("ends the visit when another project opens", async () => {
+      const user = userEvent.setup();
+      installDesktopBridge(undefined, null, [liveSnapshot("codex-1"), liveSnapshot("codex-2")]);
+      render(<App />);
+      await visit(user);
+      await addScratchProject(user);
+      await waitFor(() => expect(shownPanes()).not.toContain("codex-2"));
+    });
+
+    it("resumes an asleep session into the split and keeps its pinned pane", async () => {
+      const user = userEvent.setup();
+      installSplit(null, [asleepAgent]);
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1", "codex-2"]));
+      const history = await openHistorySession(user, "Old agent");
+      await user.click(within(history).getByRole("button", { name: "Resume" }));
+      await waitFor(() => expect(shownPanes().sort()).toEqual(["codex-2", "codex-9"]));
+      expect(document.querySelector('article[data-session-id="codex-2"]')).toHaveAccessibleName(/^Pinned: /);
+    });
+
+    it("resumes a shell in the drawer and leaves the split as it was", async () => {
+      const user = userEvent.setup();
+      installSplit(null, [{ clientId: "manual-9", title: "Old shell", source: "manual", workspaceId: "A", cwd: "/Users/sample/Desktop/Alfred", shell: "/bin/zsh" }]);
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1", "codex-2"]));
+      const history = await openHistorySession(user, "Old shell");
+      await user.click(within(history).getByRole("button", { name: "Resume" }));
+      await waitFor(() => expect(shownPanes().sort()).toEqual(["codex-1", "codex-2", "manual-9"]));
+      expect(drawerTile("manual-9")).not.toBeNull();
+    });
+
+    it("edits a blocked draft beside a split, and Details returns to the pane you go back to", async () => {
+      const user = userEvent.setup();
+      installSplit([plan]);
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1", "codex-2"]));
+      await openPlan(user);
+      await user.click(await screen.findByRole("button", { name: "Edit Wipe dist" }));
+      expect(await screen.findByRole("region", { name: /Edit draft command/ })).toBeVisible();
+      expect(shownPanes()).toEqual(["codex-1", "codex-2"]);
+      await user.click(document.querySelector<HTMLElement>('article[data-session-id="codex-1"]')!);
+      await waitFor(() => expect(screen.queryByRole("region", { name: /Edit draft command/ })).toBeNull());
+    });
+
+    it("gives a new project an id no closed project or saved session holds", async () => {
+      const user = userEvent.setup();
+      const { setWorkspaceState } = installDesktopBridge(undefined, null, [liveSnapshot("codex-1")], undefined, undefined, {
+        workspaces: [{ id: "A", label: "Alfred", shortLabel: "A", rootPath: "/Users/sample/Desktop/Alfred" }],
+        activeWorkspaceId: "A",
+        closedWorkspaces: [{ id: "W2", label: "Old experiment", shortLabel: "OE" }],
+      }, [{ ...asleepAgent, workspaceId: "W3" }]);
+      render(<App />);
+      await waitFor(() => expect(shownPanes()).toEqual(["codex-1"]));
+      await addScratchProject(user);
+      await waitFor(() => expect(setWorkspaceState).toHaveBeenCalledWith(expect.objectContaining({ activeWorkspaceId: "W4" })));
+    });
+  });
+
   it("releases a rejected pending start after close, and the next terminal takes a new client ID", async () => {
     const user = userEvent.setup();
     const bridge = installDesktopBridge();

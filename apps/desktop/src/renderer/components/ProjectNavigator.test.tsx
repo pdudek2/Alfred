@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PreferencesContext, usePreferenceStore } from "../preferences";
@@ -435,6 +435,8 @@ describe("ProjectNavigator", () => {
     expect(onSelectSurface).toHaveBeenCalledWith("sessions");
     await user.click(views);
     expect(screen.getByRole("menuitemcheckbox", { name: "Pin History" })).toBeChecked();
+    // The keyboard starts on a view, not on the pin that is on.
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: /^History/ })).toHaveFocus());
     await user.click(screen.getByRole("menuitemcheckbox", { name: "Pin Analytics" }));
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Analytics" }));
