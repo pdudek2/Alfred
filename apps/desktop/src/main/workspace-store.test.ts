@@ -426,6 +426,21 @@ describe("workspace-store", () => {
     expect(snapshot.workspaces.map((workspace) => workspace.id)).toEqual(["A", "CLIENT-APP", "CLIENT-APP-2"]);
   });
 
+  it("keeps a closed project's id for its own folder", async () => {
+    const store = createWorkspaceStore({ filePath: await temporaryStateFile(), resolveGitBranch: async () => undefined });
+    const open = { id: "A", label: "Alfred", shortLabel: "A" };
+    const closed = { id: "APP", label: "Renamed app", shortLabel: "RA", rootPath: "/old/app" };
+    await store.setWorkspaceState({ workspaces: [open], activeWorkspaceId: "A", closedWorkspaces: [closed] });
+
+    const other = await store.createWorkspaceFromPath("/new/app");
+    expect(other.workspaces.at(-1)).toMatchObject({ id: "APP-2", rootPath: "/new/app" });
+    expect(other.closedWorkspaces).toEqual([closed]);
+
+    const reopened = await store.createWorkspaceFromPath("/old/app");
+    expect(reopened.workspaces.at(-1)).toMatchObject(closed);
+    expect(reopened.closedWorkspaces).toBeUndefined();
+  });
+
   it("normalizes invalid updates before persisting them", async () => {
     const filePath = await temporaryStateFile();
     const store = createWorkspaceStore({ filePath });

@@ -78,17 +78,27 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions = {}): Works
         const existing = latest.workspaces.find((workspace) => workspace.rootPath === normalizedRootPath);
         if (existing) return { ...latest, activeWorkspaceId: existing.id };
 
-        const id = uniqueWorkspaceId(label, latest.workspaces.map((workspace) => workspace.id));
+        const { closedWorkspaces = [], ...rest } = latest;
+        // A closed project's sessions still carry its id, so its folder brings it back and no other folder takes the id.
+        const closed = closedWorkspaces.find((workspace) => workspace.rootPath === normalizedRootPath);
+        const stillClosed = closedWorkspaces.filter((workspace) => workspace !== closed);
+        const heldIds = [
+          ...[...latest.workspaces, ...closedWorkspaces].map((workspace) => workspace.id),
+          ...latest.restoredTerminalSessions.flatMap((session) => session.workspaceId ?? []),
+        ];
         const workspace = {
-          id,
-          label,
-          shortLabel: shortLabelForWorkspace(label),
-          rootPath: normalizedRootPath,
+          ...(closed ?? {
+            id: uniqueWorkspaceId(label, heldIds),
+            label,
+            shortLabel: shortLabelForWorkspace(label),
+            rootPath: normalizedRootPath,
+          }),
           ...(gitBranch === undefined ? {} : { gitBranch }),
         };
 
         return {
-          ...latest,
+          ...rest,
+          ...(stillClosed.length > 0 ? { closedWorkspaces: stillClosed } : {}),
           workspaces: [...latest.workspaces, workspace],
           activeWorkspaceId: workspace.id,
         };

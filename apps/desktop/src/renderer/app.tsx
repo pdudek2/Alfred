@@ -767,14 +767,17 @@ export function App() {
   }, [workspacesReady]);
 
   const handleAddWorkspace = useCallback(async () => {
-    const snapshot = createScratchWorkspaceState(workspaces);
+    const snapshot = createScratchWorkspaceState(workspaces, [
+      ...closedWorkspaces.map((workspace) => workspace.id),
+      ...terminalSessionsRef.current.map((session) => session.workspaceId),
+    ]);
     const workspaceApi = getDesktopWorkspaceApi();
 
     const persisted = workspaceApi ? await workspaceApi.setWorkspaceState(snapshot) : snapshot;
     setWorkspaces(persisted.workspaces);
     setActiveWorkspaceId(persisted.activeWorkspaceId);
     return persisted.workspaces.find(item => item.id === snapshot.activeWorkspaceId);
-  }, [workspaces]);
+  }, [closedWorkspaces, workspaces]);
 
   const handleBindWorkspaceFromFolder = useCallback(async () => {
     const workspaceApi = getDesktopWorkspaceApi();
@@ -3637,8 +3640,8 @@ function workspaceRootPath(state: WorkspaceStateSnapshot | null, workspaceId: st
   return state?.workspaces.find((workspace) => workspace.id === workspaceId)?.rootPath ?? "";
 }
 
-function createScratchWorkspaceState(workspaces: Workspace[]): WorkspaceStateSnapshot {
-  const usedIds = new Set(workspaces.map((workspace) => workspace.id));
+function createScratchWorkspaceState(workspaces: Workspace[], heldIds: string[]): WorkspaceStateSnapshot {
+  const usedIds = new Set([...workspaces.map((workspace) => workspace.id), ...heldIds]);
   let index = workspaces.length + 1;
   let id = `W${index}`;
 
