@@ -13,7 +13,7 @@ import {
   type WorkerTurn,
 } from "./worker-tools";
 
-const idle: WorkerTurn = { lastPrompt: 0, lastTurnEnd: 0, lastActivityAt: Date.now(), waitingApproval: false, exited: false };
+const idle: WorkerTurn = { lastPrompt: 0, lastTurnEnd: 0, lastActivityAt: Date.now(), waitingApproval: false, questionOpen: false, exited: false };
 
 function fakeHost(workers: WorkerRecord[] = []) {
   const listeners = new Set<() => void>();
@@ -78,6 +78,9 @@ describe("a worker's state for its orchestrator", () => {
     const prompted = { ...idle, lastPrompt: 1, lastActivityAt: 1_000 };
     expect(workerState(prompted, 1_000 + 60_000)).toBe("working");
     expect(workerState(prompted, 1_000 + 60_001)).toBe("your turn");
+    // Quiet with its question still open, it waits for the answer.
+    expect(workerState({ ...prompted, questionOpen: true }, 1_000 + 60_000)).toBe("working");
+    expect(workerState({ ...prompted, questionOpen: true }, 1_000 + 60_001)).toBe("needs you");
   });
 });
 

@@ -31,6 +31,8 @@ export type WorkerTurn = {
   /** The latest signal or output, in ms: a turn silent for longer than the rail allows is over. */
   lastActivityAt: number;
   waitingApproval: boolean;
+  /** It asked something and has not moved on since, though the user may have pressed a key there. */
+  questionOpen: boolean;
   exited: boolean;
 };
 
@@ -95,7 +97,9 @@ export class WorkerToolError extends Error {}
 export function workerState(turn: WorkerTurn, now = Date.now()): WorkerState {
   if (turn.exited) return "ended";
   if (turn.waitingApproval) return "needs you";
-  if (turn.lastPrompt > turn.lastTurnEnd) return now - turn.lastActivityAt <= SIGNALLED_WORKING_STALE_MS ? "working" : "your turn";
+  if (turn.lastPrompt > turn.lastTurnEnd && now - turn.lastActivityAt <= SIGNALLED_WORKING_STALE_MS) return "working";
+  if (turn.questionOpen) return "needs you";
+  if (turn.lastPrompt > turn.lastTurnEnd) return "your turn";
   return turn.lastTurnEnd > 0 ? "your turn" : "starting";
 }
 
