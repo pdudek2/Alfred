@@ -174,6 +174,7 @@ export function App() {
   const startBeside = useRef<PaneLayout | null>(null);
   const [visit, setVisit] = useState<{ targetId: string; origin: VisitOrigin } | null>(null);
   const [lastTerminalId, setLastTerminalId] = useState<string | null>(null);
+  const [reviewedDraftId, setReviewedDraftId] = useState<string | null>(null);
   const [splitSource, setSplitSource] = useState<string | null>(null);
   const [alfredStatus, setAlfredStatus] = useState<AlfredStatus>(idle());
   const [shellActionError, setShellActionError] = useState<string | { message: string; text: string } | null>(null);
@@ -362,7 +363,10 @@ export function App() {
   );
   const activeSelectedSession = focusedPane ??
     activeFocusableSessions.find((session) => session.id === activeFocusSessionId) ?? activeDeckAgents[0] ?? null;
-  if (visit) {
+  if (visit && visitor && visitor.workspaceId !== activeWorkspaceId) {
+    // Another project was opened, so the view stays there.
+    setVisit(null);
+  } else if (visit) {
     const previous = resolveVisitReturn(terminalSessions, visit.origin);
     if (!previous || !visitor || isAsleepOrEnded(visitor)) {
       setVisit(null);
@@ -374,7 +378,9 @@ export function App() {
     }
   }
   const visiting = (!!visit || (!!currentLayout && !visibleLayout)) && activeSurface === "work";
-  const activeInspectedSession = activeSelectedSession;
+  // A draft has no pane, so Details shows the one under review until a terminal takes the keyboard.
+  const reviewedDraft = activeWorkSessions.find((session) => session.id === reviewedDraftId && session.stage === "staged");
+  const activeInspectedSession = reviewedDraft ?? activeSelectedSession;
   const lastVisibleTerminal = !split && activeDrawerOpen && lastTerminalId === activeDrawerShell?.id ? activeDrawerShell : undefined;
   const splitAnchor = splitSource
     ? terminalSessions.find(session => session.id === splitSource)
@@ -575,6 +581,7 @@ export function App() {
 
   // A shell shows in the drawer, on its tab and with the keyboard; the deck's focus and Preview stay as they are.
   const revealShell = useCallback((workspaceId: string, sessionId: string) => {
+    setVisit(null);
     setLayoutDrawer(true);
     setNeedsYouOpen(false);
     setActiveSurface("work");
@@ -589,6 +596,7 @@ export function App() {
     setSelectedSessionIdsByWorkspace(current => current[session.workspaceId] === session.id
       ? current : { ...current, [session.workspaceId]: session.id });
     setActiveSurface("work");
+    setReviewedDraftId(null);
     setTerminalFocusRequestKey(key => key + 1);
   }, []);
 
@@ -664,6 +672,8 @@ export function App() {
       revealShell(addedSession.workspaceId, addedSession.id);
       return;
     }
+    setVisit(null);
+    setReviewedDraftId(null);
     setNeedsYouOpen(false);
     setActiveSurface("work");
     setActiveWorkspaceId(addedSession.workspaceId);
@@ -1574,13 +1584,13 @@ export function App() {
     const nextArmed = new Set(armedRecoverySessionIds);
     nextArmed.delete(sessionId);
     setArmedRecoverySessionIds(nextArmed);
-    setTerminalSessions(
-      appendSessionActivity(relaunchRestoredSession(sessions, sessionId), sessionId, {
-        kind: "lifecycle",
-        title: "Resuming session",
-        detail: "Resumed",
-      }),
-    );
+    const nextSessions = appendSessionActivity(relaunchRestoredSession(sessions, sessionId), sessionId, {
+      kind: "lifecycle",
+      title: "Resuming session",
+      detail: "Resumed",
+    });
+    terminalSessionsRef.current = nextSessions;
+    setTerminalSessions(nextSessions);
     if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
     else if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
   }, [applyLayout, armedRecoverySessionIds, layout, revealShell]);
@@ -1603,13 +1613,13 @@ export function App() {
     const nextArmed = new Set(armedRecoverySessionIds);
     nextArmed.delete(sessionId);
     setArmedRecoverySessionIds(nextArmed);
-    setTerminalSessions(
-      appendSessionActivity(restartSession(sessions, sessionId), sessionId, {
-        kind: "lifecycle",
-        title: "Resuming session",
-        detail: "Resumed",
-      }),
-    );
+    const nextSessions = appendSessionActivity(restartSession(sessions, sessionId), sessionId, {
+      kind: "lifecycle",
+      title: "Resuming session",
+      detail: "Resumed",
+    });
+    terminalSessionsRef.current = nextSessions;
+    setTerminalSessions(nextSessions);
     if (layout?.ids.includes(sessionId)) applyLayout({ ...layout, focus: sessionId });
     else if (isShellSession(session)) revealShell(session.workspaceId, sessionId);
   }, [applyLayout, armedRecoverySessionIds, layout, revealShell]);
@@ -1966,13 +1976,16 @@ export function App() {
     } else {
       return;
     }
-    if (shouldFocusAfterRecovery) handleFocusSessionInWorkspace(targetWorkspaceId, sessionId, beside);
+    // Beside a split a resumed shell is already in the drawer, as a new one would be.
+    const staysInDrawer = !beside && layout && !layout.ids.includes(sessionId) && isShellSession(session);
+    if (shouldFocusAfterRecovery && !staysInDrawer) handleFocusSessionInWorkspace(targetWorkspaceId, sessionId, beside);
   }, [
     armedRecoverySessionIds,
     closedWorkspaces,
     handleContinueRestoredSession,
     handleFocusSessionInWorkspace,
     handleRestartSession,
+    layout,
     terminalSessions,
     workspaces,
   ]);
@@ -2266,6 +2279,7 @@ export function App() {
       // Drafts are not in the grid, so select the draft for Details instead of focusing a tile.
       setActiveSurface("work");
       setActiveWorkspaceId(workspaceId);
+      setReviewedDraftId(sessionId);
       setSelectedSessionIdsByWorkspace((current) => ({ ...current, [workspaceId]: sessionId }));
       void layoutApi?.setWorkspaceViewState({ workspaceId, viewState: { selectedSessionId: sessionId } });
     } else {
@@ -2901,7 +2915,10 @@ export function App() {
           && event.target.closest("[data-testid='workbench-shell']")
         ) {
           const terminalId = event.target.closest<HTMLElement>("article.terminal-tile")?.dataset.sessionId;
-          if (terminalId) setLastTerminalId(terminalId);
+          if (terminalId) {
+            setLastTerminalId(terminalId);
+            setReviewedDraftId(null);
+          }
           workReturnFocusRef.current = event.target;
           workReturnFocusLabelRef.current = event.target.getAttribute("aria-label");
         }
