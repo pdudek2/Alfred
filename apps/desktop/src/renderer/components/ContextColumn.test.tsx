@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionTile } from "../session-state";
 import { ContextColumn, type ContextColumnProps } from "./ContextColumn";
 
@@ -59,6 +60,97 @@ function renderContext(overrides: ContextOverrides = {}) {
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
+});
+
+describe("Files tab", () => {
+  const dir = (name: string) => ({ name, kind: "dir" as const });
+  const file = (name: string) => ({ name, kind: "file" as const });
+  const folders: Record<string, ReturnType<typeof dir | typeof file>[]> = {
+    "/r": [dir("apps"), dir("locked"), dir("src")],
+    "/r/apps": [dir("desktop")],
+    "/r/apps/desktop": [file("main.ts"), file("window.ts")],
+    "/r/src": [file("index.ts")],
+  };
+  const onOpen = vi.fn();
+  const listFiles = vi.fn();
+  const filesOf = (folder: string, tab: ContextColumnProps["tab"] = "files") => ({
+    tab,
+    session: { folder, changedFiles: [], activePath: null, onOpen, onPastePath: () => {}, onPathChange: () => {} },
+  });
+  const row = (title: string) => screen.findByTitle(title);
+
+  beforeEach(() => {
+    onOpen.mockReset();
+    listFiles.mockReset();
+    vi.stubGlobal("alfredDesktop", {
+      workspace: {
+        listDir: async ({ path }: { path: string }) => folders[path]
+          ? { ok: true, entries: folders[path], truncated: false } : { ok: false, error: "Folder cannot be read." },
+        fileMarks: async () => ({ ok: true, marks: {} }),
+        watchFiles: () => () => {},
+        listFiles,
+      },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens a folder that holds one folder at once, keeps the keyboard on it, and says when a folder cannot be read", async () => {
+    const user = userEvent.setup();
+    renderContext(filesOf("/r"));
+    (await row("apps")).focus();
+    await user.keyboard("{ArrowRight}");
+
+    expect(await row("apps/desktop/main.ts")).toBeVisible();
+    expect(await row("apps/desktop")).toHaveAttribute("aria-expanded", "true");
+    expect(await row("apps/desktop")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(await row("apps/desktop/main.ts")).toHaveFocus();
+
+    await user.click(await row("locked"));
+    expect(await screen.findByText("Folder cannot be read.")).toBeVisible();
+  });
+
+  it("finds the tree as it was after another tab or session", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderContext(filesOf("/r"));
+    await user.click(await row("src"));
+    expect(await row("src/index.ts")).toBeVisible();
+
+    rerender(contextWith(filesOf("/r", "details")));
+    rerender(contextWith(filesOf("/r/apps/desktop")));
+    expect(await row("main.ts")).toBeVisible();
+    rerender(contextWith(filesOf("/r")));
+    expect(await row("src/index.ts")).toBeVisible();
+  });
+
+  it("opens the first match for an Enter pressed before the files are read, and keeps the picked row in view", async () => {
+    const user = userEvent.setup();
+    const scrolled: string[] = [];
+    // jsdom has no scrollIntoView.
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value(this: Element) { scrolled.push(this.getAttribute("title") ?? ""); } });
+    let answer: (result: object) => void = () => {};
+    listFiles.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    renderContext(filesOf("/r"));
+
+    await user.type(screen.getByRole("combobox", { name: "Filter files" }), "index{Enter}");
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: true, files: ["src/index.ts", "src/index.css"], truncated: false }));
+    expect(onOpen.mock.calls).toEqual([["/r/src/index.ts", false]]);
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("option", { selected: true })).toHaveAttribute("title", "src/index.css");
+    expect(scrolled.at(-1)).toBe("src/index.css");
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+
+  it("says why the files cannot be searched", async () => {
+    const user = userEvent.setup();
+    listFiles.mockResolvedValue({ ok: false, error: "Folder does not exist." });
+    renderContext(filesOf("/r"));
+    await user.type(screen.getByRole("combobox", { name: "Filter files" }), "index");
+    expect(await screen.findByText("Folder does not exist.")).toBeVisible();
+    expect(screen.queryByText("No file matches")).toBeNull();
+  });
 });
 
 describe("Details tab", () => {

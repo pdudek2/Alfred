@@ -68,6 +68,8 @@ export type TranscriptPage = {
   nextCursor: string | null;
   revision: string;
   partial: boolean;
+  /** Older messages exist that the reader does not page back to. */
+  earlier?: true;
 };
 
 export type TranscriptReadMode = "conversation" | "raw";
@@ -76,6 +78,8 @@ export type ReadTranscriptPageRequest = {
   cursor?: string;
   mode?: TranscriptReadMode;
 };
+
+export type ReadTranscriptRequest = { sessionKey: string; mode?: TranscriptReadMode };
 
 export type SessionsDiagnostics = {
   cachedSessionCount: number;
@@ -91,6 +95,8 @@ export type SessionsApi = {
   releaseListSnapshot(request: { cursor: string }): Promise<void>;
   resolveExternalSession(request: { sessionKey: string }): Promise<ResolveExternalSessionResult>;
   readTranscriptPage(request: ReadTranscriptPageRequest): Promise<TranscriptPage>;
+  /** Everything in the transcript, oldest first: what Copy takes. */
+  readTranscript(request: ReadTranscriptRequest): Promise<TranscriptBlock[]>;
   getDiagnostics(): Promise<SessionsDiagnostics>;
 };
 
@@ -99,6 +105,7 @@ export const sessionsChannels = {
   releaseListSnapshot: "alfred:sessions:release-list-snapshot",
   resolveExternal: "alfred:sessions:resolve-external",
   readTranscriptPage: "alfred:sessions:read-transcript-page",
+  readTranscript: "alfred:sessions:read-transcript",
   getDiagnostics: "alfred:sessions:get-diagnostics",
 } as const;
 

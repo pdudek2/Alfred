@@ -231,6 +231,8 @@ export function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<AlfredRuntimeStatus | null>(null);
   const [previewCandidates, setPreviewCandidates] = useState<PreviewUrlCandidate[]>([]);
   const [selectedPreviewUrlsByWorkspace, setSelectedPreviewUrlsByWorkspace] = useState<Record<string, string>>({});
+  // What Preview shows while it is open, by pane or project: a newer address in the terminal does not replace the page.
+  const [shownPreviewUrls, setShownPreviewUrls] = useState<Record<string, string | undefined>>({});
   const [previewRefreshKeysByWorkspace, setPreviewRefreshKeysByWorkspace] = useState<Record<string, number>>({});
   const [previewDockOpenByWorkspace, setPreviewDockOpenByWorkspace] = useState<Record<string, boolean>>({});
   const [previewBehindByWorkspace, setPreviewBehindByWorkspace] = useState<Record<string, boolean>>({});
@@ -238,6 +240,9 @@ export function App() {
   const [filterFocusKey, setFilterFocusKey] = useState(0);
   const [threeColumns, setThreeColumns] = useState(() => window.matchMedia(THREE_COLUMN_QUERY).matches);
   const [pointNotes, setPointNotes] = useState<Record<string, PreviewPointNote>>({});
+  const [fileReads, setFileReads] = useState(0);
+  // The tab just opened from Tools, until its content has the keyboard.
+  const [focusFile, setFocusFile] = useState<string | null>(null);
   const [comparison, setComparison] = useState<{ key: string; reference?: string } | null>(null);
   const [besidePicker, setBesidePicker] = useState<string | null>(null);
   const [pagePanelStates, setPagePanelStates] = useState<Record<string, PagePanelState>>({});
@@ -343,9 +348,11 @@ export function App() {
     // Named as the session is now: a shell takes its program's name after that program has printed its address.
     return source ? [{ ...candidate, sessionTitle: source.title }] : [];
   });
+  const previewScope = focusedPane?.id ?? activeWorkspace.id;
   const activeSelectedPreviewUrl =
     activePreviewCandidates.find((candidate) => candidate.url === selectedPreviewUrlsByWorkspace[activeWorkspace.id])
       ?.url ??
+    activePreviewCandidates.find((candidate) => candidate.url === shownPreviewUrls[previewScope])?.url ??
     activePreviewCandidates[0]?.url ??
     null;
   const activePreviewRefreshKey = previewRefreshKeysByWorkspace[activeWorkspace.id] ?? 0;
@@ -411,6 +418,9 @@ export function App() {
   const comparisonOpen = comparison?.key === pageKey && pageInColumn
     && (comparison.reference ? !!reference && reference !== activePage : canCompare);
   if (comparison && !comparisonOpen) setComparison(null);
+  const previewOpen = activePreviewDockOpen || (comparisonOpen && !reference);
+  const shownPreviewUrl = previewOpen ? activeSelectedPreviewUrl ?? undefined : undefined;
+  if (shownPreviewUrls[previewScope] !== shownPreviewUrl) setShownPreviewUrls({ ...shownPreviewUrls, [previewScope]: shownPreviewUrl });
   const comparing = comparisonOpen && !newSessionOpen;
   const toolsBeside = threeColumns && !comparing;
   // Preview and the files share one place and hide each other without closing; with the files gone Preview shows
@@ -910,6 +920,8 @@ export function App() {
     if (!session) return;
     const key = panelKey(session);
     setPagePanelStates((current) => ({ ...current, [key]: openTab(current[key], session.changedFiles, tab) }));
+    // A table's own state comes back as a tab too; picking a row is not opening the file.
+    if (!tab.csv) setFileReads((count) => count + 1);
     if (comparison?.key !== key) putPreviewBehind(session.workspaceId, true);
     coverWithTools(session.workspaceId, false);
   }, [comparison, coverWithTools, putPreviewBehind]);
@@ -2611,7 +2623,7 @@ export function App() {
       if (primary && event.shiftKey && event.key.toLowerCase() === "o") {
         if (activeSelectedSession?.cwd) {
           event.preventDefault();
-          void handleOpenSessionTerminal(activeSelectedSession.cwd);
+          void handleOpenSessionTerminal(sessionFolder(activeSelectedSession));
         }
         return;
       }
@@ -2810,11 +2822,15 @@ export function App() {
     void workspaceApi.setWorkspaceState(snapshot);
   }, [activeWorkspaceId, closedWorkspaces, workspaces]);
 
+  const forgetFocusFile = useCallback(() => setFocusFile(null), []);
   const workSurfaceHidden = activeSurface !== "work";
   const renderPanel = (shown: PanelTab, secondary: boolean) => pageSession ? (
     <PagePanel
       key={secondary ? pageKey + "-reference" : pageKey}
       hidden={previewInColumn && !comparing}
+      reads={fileReads}
+      takeFocus={focusFile === tabKey(shown)}
+      onTookFocus={forgetFocusFile}
       onOpenFile={pageInColumn && !secondary ? handleFilterFiles : undefined}
       agentLabel={tileKindMeta(sessionTileKind(pageSession)).label}
       folder={sessionFolder(pageSession)}
@@ -2837,7 +2853,7 @@ export function App() {
       onSelect={(tab) => secondary ? openTabBeside(tab) : handleOpenTab(pageSession.id, tab)}
       onCloseTab={(tab) => {
         handleCloseTab(pageSession.id, tab);
-        if (!pageInColumn) returnToTerminal();
+        if (!pageInColumn && pageView.tabs.length === 1) returnToTerminal();
       }}
       onPastePath={(path) => void pasteContext(pageSession, droppedPathsText([path]))}
       onPasteText={(text) => void pasteContext(pageSession, text)}
@@ -2855,7 +2871,7 @@ export function App() {
   ) : null;
   const pagePanel = activePage && renderPanel(activePage, false);
   const pointSession = activeSelectedSession && !isShellSession(activeSelectedSession) ? activeSelectedSession : null;
-  const previewPanel = activePreviewDockOpen || (comparisonOpen && !reference) ? (
+  const previewPanel = previewOpen ? (
     <WorkspacePreviewPanel
       key={activeWorkspace.id}
       pointNote={pointNotes[activeWorkspace.id] ?? null}
@@ -3362,8 +3378,11 @@ export function App() {
                   path,
                   cwd: sessionFolder(activeInspectedSession),
                 };
-                if (canPair && (beside || besidePicker === pageKey)) openTabBeside(tab);
+                const pair = canPair && (beside || besidePicker === pageKey);
+                if (pair) openTabBeside(tab);
                 else handleOpenTab(activeInspectedSession.id, tab);
+                // A row in a tree or list that stays on screen keeps the keyboard, to go on to the next file.
+                if (pair || !toolsBeside || document.activeElement?.closest(".files-filter")) setFocusFile(tabKey(tab));
               },
               onPathChange: handleFilePathChange,
               onPastePath: (path: string) => void pasteContext(activeInspectedSession, droppedPathsText([path])),

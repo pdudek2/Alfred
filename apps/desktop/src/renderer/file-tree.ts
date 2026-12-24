@@ -3,6 +3,8 @@ import { compareDirEntries, type WorkspaceDirEntry, type WorkspaceFileMark } fro
 /** One visible row: a folder chain with one folder each ("apps/desktop/src") is one row, named by its last folder. */
 export type TreeRow = {
   path: string;
+  /** The first folder of the chain, which stays the same as the folders in it are read. */
+  key: string;
   label: string;
   depth: number;
   kind: "dir" | "file";
@@ -34,6 +36,13 @@ export function markFor(relative: string, kind: "dir" | "file", marks: Readonly<
   return undefined;
 }
 
+/** The folder a row for `path` names: the last one of a chain of folders holding one folder each. */
+export function chainEnd(children: Readonly<Record<string, readonly WorkspaceDirEntry[]>>, path: string): string {
+  let end = path;
+  for (let only = children[end]; only?.length === 1 && only[0]!.kind === "dir"; only = children[end]) end = childPath(end, only[0]!.name);
+  return end;
+}
+
 /** The rows under `root`, folders first, expanded folders followed by their loaded children. */
 export function treeRows(
   root: string,
@@ -45,17 +54,12 @@ export function treeRows(
   const rows: TreeRow[] = [];
   const walk = (folder: string, depth: number) => {
     for (const entry of [...(children[folder] ?? [])].sort(compareDirEntries)) {
-      let path = childPath(folder, entry.name);
-      let label = entry.name;
-      if (entry.kind === "dir") {
-        for (let only = children[path]; only?.length === 1 && only[0]!.kind === "dir"; only = children[path]) {
-          path = childPath(path, only[0]!.name);
-          label = `${label}/${only[0]!.name}`;
-        }
-      }
+      const key = childPath(folder, entry.name);
+      const path = entry.kind === "dir" ? chainEnd(children, key) : key;
+      const label = entry.name + path.slice(key.length);
       const open = entry.kind === "dir" && expanded.has(path);
       const mark = markFor(path.slice(base.length + 1), entry.kind, marks);
-      rows.push({ path, label, depth, kind: entry.kind, expanded: open, ...(mark ? { mark } : {}) });
+      rows.push({ path, key, label, depth, kind: entry.kind, expanded: open, ...(mark ? { mark } : {}) });
       if (open) walk(path, depth + 1);
     }
   };

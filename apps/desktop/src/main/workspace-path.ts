@@ -79,10 +79,10 @@ export async function resolveLinkedImage(
     // A link named page.html can point at an app or script, which opening it would run.
     if (!accept.test(await fs.realpath(resolvedPath))) return { ok: false, error: "Invalid image path." };
     const stat = await fs.stat(resolvedPath);
-    if (!stat.isFile()) return { ok: false, error: "Not an image file." };
-    if (stat.size > maxBytes) return { ok: false, error: "Image is too large." };
+    if (!stat.isFile()) return { ok: false, error: "Not a file." };
+    if (stat.size > maxBytes) return { ok: false, error: "File is too large." };
   } catch {
-    return { ok: false, error: "Image does not exist." };
+    return { ok: false, error: "File does not exist." };
   }
 
   return { ok: true, resolvedPath };
@@ -271,12 +271,16 @@ async function projectFiles(folder: string, allowedRoots: string[], technical: b
   const scope = path.relative(repo.root, folder).split(path.sep).join("/");
   const prefix = scope ? scope + "/" : "";
   try {
-    const { stdout } = await repo.git(["ls-files", "-z", "-t", "--cached", "--others", "--deleted", "--exclude-standard",
+    const { stdout } = await repo.git(["ls-files", "-z", "-t", "--stage", "--cached", "--others", "--deleted", "--exclude-standard",
       "--", ...(prefix ? [":(literal)" + prefix] : [])]);
     const files = new Set<string>();
     for (const entry of stdout.split("\0")) {
-      const file = entry.slice(2 + prefix.length);
-      if (!file || file.endsWith("/") || !entry.slice(2).startsWith(prefix)) continue;
+      // Tracked: "H <mode> <object> <stage>\t<path>"; untracked: "? <path>". Mode 160000 is a submodule, a folder here.
+      const staged = !entry.startsWith("? ");
+      if (staged && entry.startsWith("160000 ", 2)) continue;
+      const listed = entry.slice(staged ? entry.indexOf("\t") + 1 : 2);
+      const file = listed.slice(prefix.length);
+      if (!file || file.endsWith("/") || !listed.startsWith(prefix)) continue;
       if (!technical && file.split("/").slice(0, -1).some(dir => technicalFolders.has(dir))) continue;
       // --deleted emits a second record for a missing index entry.
       if (entry.startsWith("R ")) files.delete(file);

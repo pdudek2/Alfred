@@ -470,7 +470,7 @@ describe("Codex sessions reader", () => {
     expect(file).toContain("roles.jsonl");
   });
 
-  it("shows only the six latest clean conversation messages", async () => {
+  it("shows only the six latest clean conversation messages, and says so, but reads them all to copy", async () => {
     const records = [
       { type: "session_meta", payload: { id: "latest-messages", cwd: "/repo" } },
       ...Array.from({ length: 12 }, (_, index) => ({
@@ -492,7 +492,12 @@ describe("Codex sessions reader", () => {
       "message-10",
       "message-11",
     ]);
-    expect(conversation.nextCursor).toBeNull();
+    expect(conversation).toMatchObject({ nextCursor: null, earlier: true });
+
+    const { sessionKey } = listed.sessions[0]!;
+    const whole = await reader.readTranscript({ sessionKey });
+    expect(whole.map((block) => block.text)).toEqual(Array.from({ length: 12 }, (_, index) => `message-${index}`));
+    await expect(reader.readTranscript({ sessionKey: "external-codex:unknown" })).rejects.toThrow("Unknown external session.");
   });
 
   it("finds the latest messages across reverse-read chunks without corrupting UTF-8", async () => {

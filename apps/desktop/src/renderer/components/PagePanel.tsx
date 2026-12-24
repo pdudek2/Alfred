@@ -1,14 +1,17 @@
 import { usePreferences, shortcutLabel } from "../preferences";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ClipboardPaste, ExternalLink, FileText, Image as ImageIcon, Plus, RotateCw, Table2, X } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { fileName, filePathOf, tabKey, type PanelTab } from "../page-panel-state";
+import { moveTabFocus } from "../tab-keys";
 import { PAGE_CSP, PDF_PATH } from "../../shared/workspace-ipc";
 import { CodeView } from "./CodeView";
 import { CSV_PATH } from "./csv-table";
 import { CSV_VIEW_START, CsvView } from "./CsvView";
 import { FileView } from "./FileView";
+import { focusPanelBody } from "./panel-focus";
 import "./page-panel.css";
 
 const TAB_DRAG = "application/x-alfred-file-tab";
@@ -27,6 +30,11 @@ export type PagePanelProps = {
   onMove: (from: string, onto: string) => void;
   onOpenFile?: (() => void) | undefined;
   hidden?: boolean;
+  /** Goes up when a file is opened, also one already showing: its content is read again. */
+  reads?: number;
+  /** The file was just opened from Tools, so its content takes the keyboard. */
+  takeFocus?: boolean;
+  onTookFocus?: () => void;
   onCloseTab: (tab: PanelTab) => void;
   onFocusTerminal: () => void;
   onPastePath: (path: string) => void;
@@ -58,7 +66,7 @@ export function TabMark({ tab }: { tab: PanelTab }) {
  * Pages the session's agent wrote, live beside its terminal (board A), with images and PDFs a terminal linked to and
  * code opened from Details, one tab each. A page's scripts run in a sandboxed frame; code is read-only.
  */
-export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, hidden, onBeside, onMove, onOpenFile, onCloseTab, onFocusTerminal, onPastePath, onPasteText, onSelect }: PagePanelProps) {
+export function PagePanel({ active, agentLabel, changedFiles, folder, now, since, tabs, tools, hidden, reads = 0, takeFocus = false, onTookFocus, onBeside, onMove, onOpenFile, onCloseTab, onFocusTerminal, onPastePath, onPasteText, onSelect }: PagePanelProps) {
   const { prefs } = usePreferences();
   const [content, setContent] = useState<PageContent | null>(null);
   const change = (tab: PanelTab) => (changedFiles ?? []).find((item) => filePathOf({ ...tab, path: item.path }) === filePathOf(tab));
@@ -80,14 +88,38 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
     };
   }, [folder, pagePath, version]);
 
+  const [returns, setReturns] = useState(0);
+  useEffect(() => {
+    const onReturn = () => setReturns((count) => count + 1);
+    window.addEventListener("focus", onReturn);
+    return () => window.removeEventListener("focus", onReturn);
+  }, []);
+  const revision = `${reads}:${returns}`;
+
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!takeFocus) return;
+    if (bodyRef.current) focusPanelBody(bodyRef.current);
+    onTookFocus?.();
+  }, [onTookFocus, takeFocus]);
+
   const shown = page && content?.path === pagePath ? content : null;
   const activeKey = tabKey(active);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
-  const menu = async (tab: PanelTab) => {
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  // A closed tab takes the focus inside it along, so the tab in its place gets the keyboard.
+  const close = (tab: PanelTab, index: number) => {
+    const focused = tabsRef.current?.children[index]?.contains(document.activeElement);
+    flushSync(() => onCloseTab(tab));
+    if (!focused) return;
+    const rest = tabsRef.current?.querySelectorAll<HTMLElement>('[role="tab"]');
+    rest?.[Math.min(index, rest.length - 1)]?.focus();
+  };
+  const menu = async (tab: PanelTab, index: number) => {
     const choice = await getDesktopWorkspaceApi()?.fileMenu({ kind: "tab", canPair: !!onBeside }).catch(() => null);
     if (choice === "beside") onBeside?.(tab);
     else if (choice === "copy") await navigator.clipboard.writeText(filePathOf(tab));
-    else if (choice === "close") onCloseTab(tab);
+    else if (choice === "close") close(tab, index);
   };
   const selectedTab = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -105,7 +137,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
   return (
     <section className="page-panel" hidden={hidden} aria-label={`${active.view === "page" ? "Page" : active.view === "code" ? "Code" : "File"} ${fileName(active.path)}`}>
       <header className="page-panel-top">
-        <div className="page-panel-tabs" role="tablist" aria-label="Pages and files">
+        <div ref={tabsRef} className="page-panel-tabs" role="tablist" aria-label="Pages and files" onKeyDown={moveTabFocus}>
           {tabs.map((tab, index) => {
             const selected = tabKey(tab) === activeKey;
             return (
@@ -113,7 +145,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
                 data-insert={drag?.over === index && drag.from !== index ? drag.from < index ? "after" : "before" : undefined}
                 onContextMenu={event => {
                   event.preventDefault();
-                  void menu(tab);
+                  void menu(tab, index);
                 }}
                 onDragOver={event => {
                   if (!drag || !event.dataTransfer.types.includes(TAB_DRAG)) return;
@@ -134,6 +166,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
                   role="tab"
                   aria-selected={selected}
                   aria-keyshortcuts="Delete"
+                  tabIndex={selected ? 0 : -1}
                   className="page-panel-tab"
                   title={tab.path}
                   draggable={tabs.length > 1}
@@ -145,7 +178,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
                   onDragEnd={() => setDrag(null)}
                   onClick={event => event.shiftKey && onBeside && !selected ? onBeside(tab) : onSelect(tab)}
                   onKeyDown={(event) => {
-                    if (event.key === "Delete" || event.key === "Backspace") onCloseTab(tab);
+                    if (event.key === "Delete" || event.key === "Backspace") close(tab, index);
                   }}
                 >
                   <TabMark tab={tab} />
@@ -158,7 +191,7 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
                   aria-hidden="true"
                   className="page-panel-tab-close"
                   title={`Close ${fileName(tab.path)}`}
-                  onClick={() => onCloseTab(tab)}
+                  onClick={() => close(tab, index)}
                 >
                   <X size={11} />
                 </button>
@@ -202,9 +235,9 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
           </div>
         )}
       </header>
-      {active.view === "file" && <div className="page-panel-body"><FileView file={active} /></div>}
+      {active.view === "file" && <div ref={bodyRef} tabIndex={-1} className="page-panel-body"><FileView file={active} revision={revision} /></div>}
       {active.view === "code" && (
-        <div className="page-panel-body">
+        <div ref={bodyRef} tabIndex={-1} className="page-panel-body">
           {CSV_PATH.test(active.path) ? (
             <CsvView
               key={activeKey}
@@ -212,12 +245,13 @@ export function PagePanel({ active, agentLabel, changedFiles, folder, now, since
               folder={folder}
               since={since}
               change={codeChange}
+              revision={revision}
               state={active.csv ?? CSV_VIEW_START}
               onStateChange={(csv) => onSelect({ ...active, csv })}
               onPastePath={onPastePath}
               onPasteText={onPasteText}
             />
-          ) : <CodeView key={activeKey} file={active} folder={folder} since={since} change={codeChange} onPastePath={onPastePath} onPasteText={onPasteText} />}
+          ) : <CodeView key={activeKey} file={active} folder={folder} since={since} change={codeChange} revision={revision} onPastePath={onPastePath} onPasteText={onPasteText} />}
         </div>
       )}
       {page && <PageBody agentLabel={agentLabel} folder={folder} page={page} shown={shown} onFocusTerminal={onFocusTerminal} />}

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createExternalSessionsReader } from "./external-sessions.js";
 import { isAllowedWorkspacePath } from "./workspace-path.js";
-import { sessionsChannels, type ReadTranscriptPageRequest, type ResolveExternalSessionResult, type TranscriptPage } from "../shared/sessions-ipc.js";
+import { sessionsChannels, type ReadTranscriptPageRequest, type ReadTranscriptRequest, type ResolveExternalSessionResult, type TranscriptBlock, type TranscriptPage } from "../shared/sessions-ipc.js";
 import type { SessionsProjectInput } from "../shared/sessions-ipc.js";
 import type { WorkspaceStore } from "./workspace-store.js";
 
@@ -60,6 +60,10 @@ export function registerSessionsIpc(options: RegisterSessionsOptions = {}): void
     if (!isTranscriptPageRequest(request)) throw new Error("Invalid transcript page request.");
     return queueMutation(() => reader.readTranscriptPage(request));
   });
+  trustedIpc.handle(sessionsChannels.readTranscript, async (_event, request): Promise<TranscriptBlock[]> => {
+    if (!isTranscriptRequest(request)) throw new Error("Invalid transcript request.");
+    return reader.readTranscript(request);
+  });
   trustedIpc.handle(sessionsChannels.getDiagnostics, () => queueMutation(() => reader.getDiagnostics()));
 }
 
@@ -70,10 +74,14 @@ function isListSnapshotReleaseRequest(value: unknown): value is { cursor: string
 }
 
 function isTranscriptPageRequest(value: unknown): value is ReadTranscriptPageRequest {
+  return isTranscriptRequest(value)
+    && ((value as { cursor?: unknown }).cursor === undefined || typeof (value as { cursor?: unknown }).cursor === "string");
+}
+
+function isTranscriptRequest(value: unknown): value is ReadTranscriptRequest {
   return typeof value === "object" && value !== null
     && typeof (value as { sessionKey?: unknown }).sessionKey === "string"
     && (value as { sessionKey: string }).sessionKey.length > 0
-    && ((value as { cursor?: unknown }).cursor === undefined || typeof (value as { cursor?: unknown }).cursor === "string")
     && ((value as { mode?: unknown }).mode === undefined || (value as { mode?: unknown }).mode === "conversation" || (value as { mode?: unknown }).mode === "raw");
 }
 

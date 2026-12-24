@@ -6,6 +6,7 @@ import { droppedPathsText } from "../dropped-paths";
 import { lineChanges } from "../line-changes";
 import { fileName, type PanelFile } from "../page-panel-state";
 import type { CodeEditor } from "./code-editor";
+import { takeWaitingFocus } from "./panel-focus";
 
 type Loaded = { key: string; text: string } | { key: string; error: string };
 type Base = { key: string; text: string | null };
@@ -15,12 +16,14 @@ type Base = { key: string; text: string | null };
  * view then reads it again and keeps its scroll position. Lines changed since `since` (the session's start) are marked
  * against the commit checked out then. The editor loads on first use, in its own chunk.
  */
-export function CodeView({ file, folder, since, change, onPastePath, onPasteText }: {
+export function CodeView({ file, folder, since, change, revision, onPastePath, onPasteText }: {
   file: PanelFile;
   folder: string;
   since: number | undefined;
   /** The agent's counts for this file; an edit changes them, so the view reads the file again. */
   change: { additions: number; deletions: number } | undefined;
+  /** Changes when the file should be read again without an agent's edit. */
+  revision: string;
   onPastePath: (path: string) => void;
   onPasteText: (text: string) => void;
 }) {
@@ -57,7 +60,7 @@ export function CodeView({ file, folder, since, change, onPastePath, onPasteText
     return () => {
       current = false;
     };
-  }, [file.cwd, file.path, key, version]);
+  }, [file.cwd, file.path, key, revision, version]);
 
   const text = loaded?.key === key && "text" in loaded ? loaded.text : null;
   const baseText = since !== undefined && base?.key === key ? base.text : null;
@@ -76,6 +79,7 @@ export function CodeView({ file, folder, since, change, onPastePath, onPasteText
       editorRef.current?.editor.destroy();
       editorRef.current = { key, editor: createCodeEditor(host, file.path, text, setSelection) };
       setEditorKey(key);
+      takeWaitingFocus(host);
     });
     return () => {
       current = false;

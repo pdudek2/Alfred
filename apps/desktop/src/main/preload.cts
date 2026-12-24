@@ -99,6 +99,7 @@ const sessionsChannels = {
   releaseListSnapshot: "alfred:sessions:release-list-snapshot",
   resolveExternal: "alfred:sessions:resolve-external",
   readTranscriptPage: "alfred:sessions:read-transcript-page",
+  readTranscript: "alfred:sessions:read-transcript",
   getDiagnostics: "alfred:sessions:get-diagnostics",
 } as const satisfies SessionsChannels;
 
@@ -254,6 +255,8 @@ const sessions: SessionsApi = {
     ipcRenderer.invoke(sessionsChannels.resolveExternal, request) as ReturnType<SessionsApi["resolveExternalSession"]>,
   readTranscriptPage: (request) =>
     ipcRenderer.invoke(sessionsChannels.readTranscriptPage, request) as ReturnType<SessionsApi["readTranscriptPage"]>,
+  readTranscript: (request) =>
+    ipcRenderer.invoke(sessionsChannels.readTranscript, request) as ReturnType<SessionsApi["readTranscript"]>,
   getDiagnostics: () => ipcRenderer.invoke(sessionsChannels.getDiagnostics) as ReturnType<SessionsApi["getDiagnostics"]>,
 };
 
