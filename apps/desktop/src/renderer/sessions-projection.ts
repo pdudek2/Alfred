@@ -8,6 +8,7 @@ import {
 } from "../shared/sessions-ipc";
 import { sessionPresentationText, sessionPresentationTitle } from "../shared/session-presentation";
 import { isFreeChatScope } from "./session-scope";
+import type { ArchivePlace } from "./session-archive";
 import { canRelaunchRestoredSession, type SessionTile } from "./session-state";
 import { AGENT_LABELS, isDeepSeekLaunch, launchedAgent } from "../shared/agent-command";
 
@@ -29,6 +30,8 @@ export type SessionsProjectionPage = {
   total: number;
   technicalRunCount: number;
   projectCounts: Record<string, number>;
+  /** What the current filters match in each tab. */
+  placeCounts: { recent: number; archived: number };
 };
 
 export function sessionsPrimaryAction(summary: SessionSummary): SessionsPrimaryAction | null {
@@ -58,6 +61,8 @@ export type BuildSessionsProjectionInput = {
   pageIndex?: number;
   projectId?: string;
   source?: SessionSummary["source"] | "all";
+  /** Lists one tab; without it every session is listed. */
+  archive?: { archived: boolean; placeOf: (summary: SessionSummary) => ArchivePlace };
 };
 
 type ProjectedSession = {
@@ -77,6 +82,7 @@ export function buildSessionsProjection({
   pageIndex = 0,
   projectId = "all",
   source = "all",
+  archive,
 }: BuildSessionsProjectionInput): SessionsProjectionPage {
   const workspacesById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
   const byLineage = new Map<string, ProjectedSession>();
@@ -147,7 +153,9 @@ export function buildSessionsProjection({
     }
   }
 
-  const allProjected = [...byLineage.values()];
+  const allProjected = [...byLineage.values()]
+    .map((item) => ({ ...item, place: archive?.placeOf(item.summary) ?? "recent" }))
+    .filter((item) => item.place !== "discarded");
   const projectCounts: Record<string, number> = {};
   for (const item of allProjected) {
     const countKey = item.group.id === "free-chats"
@@ -155,7 +163,7 @@ export function buildSessionsProjection({
       : item.summary.project.id ?? "unassigned";
     projectCounts[countKey] = (projectCounts[countKey] ?? 0) + 1;
   }
-  const filtered = allProjected
+  const matching = allProjected
     .filter((item) => projectId === "all" || (
       projectId === "free-chats"
         ? item.group.id === "free-chats"
@@ -166,6 +174,9 @@ export function buildSessionsProjection({
       || (source === "managed" ? item.target !== undefined : item.externalContentSessionKey?.startsWith(`${source}:`)))
     .filter((item) => summaryMatchesQuery(item.summary, item.group.label, query))
     .sort(compareProjectedSessions);
+  const archivedCount = matching.filter((item) => item.place === "archived").length;
+  const placeCounts = { recent: matching.length - archivedCount, archived: archivedCount };
+  const filtered = archive ? matching.filter((item) => (item.place === "archived") === archive.archived) : matching;
   const normalizedPageIndex = Math.max(0, Math.floor(pageIndex));
   const pageItems = filtered.slice(
     normalizedPageIndex * SESSIONS_PAGE_SIZE,
@@ -184,6 +195,7 @@ export function buildSessionsProjection({
     total: filtered.length,
     technicalRunCount,
     projectCounts,
+    placeCounts,
   };
 }
 

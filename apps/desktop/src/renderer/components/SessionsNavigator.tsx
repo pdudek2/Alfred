@@ -1,5 +1,5 @@
-import { ArrowLeft, ChevronDown, ListFilter, RefreshCcw, Search } from "lucide-react";
-import type { ChangeEvent, KeyboardEvent, ReactNode, RefObject } from "react";
+import { ArrowLeft, Check, ChevronDown, ListFilter, RefreshCcw, Search } from "lucide-react";
+import type { ChangeEvent, KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 import {
   SESSIONS_PAGE_SIZE,
   type SessionSummary,
@@ -7,6 +7,8 @@ import {
 } from "../../shared/sessions-ipc";
 import { timeOfDay, type HistoryRow } from "../history-presentation";
 import type { SessionsProjectionPage } from "../sessions-projection";
+import { usePreferences } from "../preferences";
+import { autoArchiveChoices, type AutoArchive } from "../session-archive";
 import { isFreeChatPath } from "../session-scope";
 import type { SessionsViewState } from "../sessions-view-state";
 import { historyDayGroup, sessionAgeShort, sessionDateTimeLabel, type HistoryDayGroup } from "../session-time";
@@ -41,6 +43,10 @@ type SessionsNavigatorProps = {
   onActiveSessionKeyChange: (sessionKey: string | null) => void;
   onRefreshExternalSessions: () => void;
   onSelectSession: (session: SessionSummary) => void;
+  picked: ReadonlySet<string>;
+  onPick: (keys: string[], on: boolean) => void;
+  /** `range` extends the selection from the last row picked. */
+  onPickOne: (session: SessionSummary, range: boolean) => void;
   onSelectProject: (projectId: string) => void;
   onFocusTargetChange: (target: "search" | "results") => void;
   onStatePatch: (patch: Partial<SessionsViewState>) => void;
@@ -65,10 +71,14 @@ export function SessionsNavigator({
   onActiveSessionKeyChange,
   onRefreshExternalSessions,
   onSelectSession,
+  picked,
+  onPick,
+  onPickOne,
   onSelectProject,
   onFocusTargetChange,
   onStatePatch,
 }: SessionsNavigatorProps) {
+  const { prefs, update } = usePreferences();
   const filterCount = Number(state.selectedProjectId !== "all") + Number(state.source !== "all");
   const filtersOpen = !day && (state.filtersOpen ?? filterCount > 0);
   const activeIndex = Math.max(0, projection.items.findIndex((item) => item.sessionKey === activeSessionKey));
@@ -102,6 +112,12 @@ export function SessionsNavigator({
       if (session) onSelectSession(session);
       return;
     }
+    if (event.key === " ") {
+      event.preventDefault();
+      const session = projection.items[activeIndex];
+      if (session) onPickOne(session, event.shiftKey);
+      return;
+    }
     const nextIndex = event.key === "ArrowDown"
       ? Math.min(projection.items.length - 1, activeIndex + 1)
       : event.key === "ArrowUp"
@@ -131,7 +147,7 @@ export function SessionsNavigator({
             <h1>History</h1>
             {showControls && (
               <>
-                <span aria-label="Session count" aria-live="polite" aria-atomic="true" role="status">{resultStatus}</span>
+                <span className={!day && projection.items.length > 0 ? "visually-hidden" : undefined} aria-label="Session count" aria-live="polite" aria-atomic="true" role="status">{resultStatus}</span>
                 <label className="sessions-navigator__search">
                   <Search aria-hidden="true" size={15} />
                   <input
@@ -159,6 +175,22 @@ export function SessionsNavigator({
             )}
           </div>
           {day}
+          {!day && (
+            <div className="history-places">
+              {([["Recent", false], ["Archived", true]] as const).map(([label, archived]) => (
+                <button type="button" key={label} aria-pressed={Boolean(state.archived) === archived}
+                  onClick={() => onStatePatch({ archived, pageIndex: 0, navigatorScrollTop: 0 })}>
+                  {label} <span>{archived ? projection.placeCounts.archived : projection.placeCounts.recent}</span>
+                </button>
+              ))}
+              <label>
+                Archive asleep sessions
+                <select value={prefs.autoArchive} onChange={(event) => update({ autoArchive: event.target.value as AutoArchive })}>
+                  {autoArchiveChoices.map((choice) => <option key={choice}>{choice}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
           {showControls && filtersOpen && (
             <div className="sessions-navigator__filters">
               <label className="sessions-navigator__project">
@@ -202,6 +234,8 @@ export function SessionsNavigator({
           ref={navigatorRef}
           id={RESULTS_DOM_ID}
           className="sessions-results"
+          data-picking={picked.size > 0 || undefined}
+          aria-multiselectable="true"
           role="listbox"
           aria-label="Session results"
           aria-activedescendant={selectedDomId}
@@ -212,20 +246,27 @@ export function SessionsNavigator({
         >
           {dayGroups.map((group) => (
             <div className="sessions-results__day" role="group" aria-label={group.label} key={group.label}>
-              <div className="sessions-results__day-label" aria-hidden="true">{group.label}</div>
+              <DayLabel label={group.label} keys={group.rows.filter(({ session }) => session.lifecycle !== "live").map(({ session }) => session.sessionKey)}
+                picked={picked} onPick={onPick} />
               {group.rows.map(({ session, index }) => {
                 const { kind, status, stateLabel, program, project } = rowsByKey.get(session.sessionKey)!;
                 const signal = status.kind === "needs-you" || status.kind === "your-turn" || status.kind === "failed";
+                const live = session.lifecycle === "live";
+                const on = picked.has(session.sessionKey);
                 return (
+                  <div className="sessions-result-row" data-picked={on || undefined} key={session.sessionKey}>
                   <button
                     type="button"
                     role="option"
                     id={optionDomId(index)}
-                    aria-selected={state.selectedSessionKey === session.sessionKey}
+                    aria-selected={picked.size > 0 ? on : state.selectedSessionKey === session.sessionKey}
                     className={index === activeIndex ? "sessions-result active" : "sessions-result"}
-                    key={session.sessionKey}
                     tabIndex={-1}
-                    onClick={() => {
+                    onClick={(event: MouseEvent) => {
+                      if (event.metaKey || event.shiftKey || picked.size > 0) {
+                        onPickOne(session, event.shiftKey);
+                        return;
+                      }
                       onActiveSessionKeyChange(session.sessionKey);
                       onSelectSession(session);
                     }}
@@ -249,6 +290,14 @@ export function SessionsNavigator({
                       <span data-state={status.kind}>{stateLabel}</span>
                     </span>
                   </button>
+                  {!live && (
+                    <button type="button" className="sessions-result__tick" role="checkbox" aria-checked={on}
+                      aria-label={`Select ${session.title}`} tabIndex={-1}
+                      onClick={(event) => onPickOne(session, event.shiftKey)}>
+                      <span>{on && <Check size={11} strokeWidth={3} aria-hidden="true" />}</span>
+                    </button>
+                  )}
+                  </div>
                 );
               })}
             </div>
@@ -271,6 +320,22 @@ export function SessionsNavigator({
         )}
       </aside>
     </>
+  );
+}
+
+function DayLabel({ label, keys, picked, onPick }: {
+  label: string; keys: string[]; picked: ReadonlySet<string>; onPick: (keys: string[], on: boolean) => void;
+}) {
+  const all = keys.length > 0 && keys.every((key) => picked.has(key));
+  return (
+    <div className="sessions-results__day-label">
+      <span aria-hidden="true">{label}</span>
+      {keys.length > 0 && (
+        <button type="button" aria-label={`${all ? "Select none" : "Select all"}, ${label}`} onClick={() => onPick(keys, !all)}>
+          {all ? "Select none" : "Select all"}
+        </button>
+      )}
+    </div>
   );
 }
 

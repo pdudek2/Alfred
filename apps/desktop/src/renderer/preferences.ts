@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, useEffect, useMemo } from "react";
 import { initialDetailsColumnState, NARROW_WINDOW_QUERY } from "./details-column";
+import { autoArchiveChoices, type AutoArchive } from "./session-archive";
 import type { ToolsTab } from "./components/ContextColumn";
 import { ghosttyVesperTerminalProfile as profile } from "./terminal-visual-profile";
 
@@ -17,11 +18,19 @@ export const programs = { last: "Last used", codex: "Codex", claude: "Claude", t
 export type Program = Exclude<keyof typeof programs, "last">;
 export const faces = { "Geist Mono": profile.fontFamily, Menlo: "Menlo, monospace", Monaco: "Monaco, monospace", System: "ui-monospace, monospace" };
 
+export const finishedNotices = ["Always", "After a minute", "Never"] as const;
+
 export type Preferences = {
   solid: boolean;
   compact: boolean;
   preview: boolean;
   restore: boolean;
+  noticeNeedsYou: boolean;
+  noticeFinished: (typeof finishedNotices)[number];
+  noticeFailed: boolean;
+  noticeSound: boolean;
+  dockBadge: boolean;
+  autoArchive: AutoArchive;
   pin: "sessions" | "analytics" | null;
   projects: string[];
   keys: typeof defaultKeys;
@@ -36,8 +45,9 @@ export type Preferences = {
 };
 
 export const defaults: Preferences = {
-  solid: false, compact: false, preview: true, restore: true, pin: "sessions", projects: [],
+  solid: false, compact: false, preview: true, restore: true, autoArchive: "After 14 days", pin: "sessions", projects: [],
   toolsTabs: {}, wide: {},
+  noticeNeedsYou: true, noticeFinished: "After a minute", noticeFailed: true, noticeSound: false, dockBadge: true,
   keys: defaultKeys, program: "last", last: "codex", size: profile.fontSize, face: "Geist Mono",
   line: "Default", cursor: "bar",
 };
@@ -61,7 +71,7 @@ export function parsePreferences(value: unknown): Preferences {
   if (!value || typeof value !== "object") return defaults;
   const raw = value as Partial<Preferences>;
   const prefs = { ...defaults };
-  for (const key of ["solid", "compact", "preview", "restore"] as const) {
+  for (const key of ["solid", "compact", "preview", "restore", "noticeNeedsYou", "noticeFailed", "noticeSound", "dockBadge"] as const) {
     if (typeof raw[key] === "boolean") prefs[key] = raw[key];
   }
   if (raw.toolsTabs && typeof raw.toolsTabs === "object") {
@@ -70,6 +80,8 @@ export function parsePreferences(value: unknown): Preferences {
   if (raw.wide && typeof raw.wide === "object") {
     prefs.wide = Object.fromEntries(Object.entries(raw.wide).filter(([, value]) => typeof value === "boolean"));
   }
+  if (raw.noticeFinished && finishedNotices.includes(raw.noticeFinished)) prefs.noticeFinished = raw.noticeFinished;
+  if (raw.autoArchive && autoArchiveChoices.includes(raw.autoArchive)) prefs.autoArchive = raw.autoArchive;
   if (raw.pin === "analytics" || raw.pin === null) prefs.pin = raw.pin;
   if (Array.isArray(raw.projects)) prefs.projects = raw.projects.filter(id => typeof id === "string");
   if (typeof raw.size === "number" && Number.isInteger(raw.size) && raw.size >= 11 && raw.size <= 20) prefs.size = raw.size;

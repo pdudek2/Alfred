@@ -205,7 +205,7 @@ export async function createDesktopFixture(
           args: unsafe
             ? ["-c", "/usr/bin/printf 'unsafe recovery confirmed\\n'"]
             : [`restored fixture ${number}\n`],
-          createdAt: 1_720_000_000_000 + number,
+          createdAt: Date.now() - 3 * 86_400_000 + number,
           buffer: `restored fixture ${number}\n`,
         };
       },
@@ -222,7 +222,7 @@ export async function createDesktopFixture(
           shell: "/bin/zsh",
           command: "/usr/bin/printf",
           args: [`restored scratch fixture ${number}\n`],
-          createdAt: 1_720_100_000_000 + number,
+          createdAt: Date.now() - 2 * 86_400_000 + number,
           buffer: `restored scratch fixture ${number}\n`,
         };
       }),

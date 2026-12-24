@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { namedElectron } from "../apps/desktop/scripts/named-electron.mjs";
 
 export const DEFAULT_DEPLOY_ROOT = path.join(os.homedir(), "Library", "Application Support", "Alfred Deploy");
 
@@ -209,12 +210,18 @@ async function build({ checkout, sha, ref, releasesDir, releaseDir, run, git, lo
     await launchCheck(desktop);
     rmSync(releaseDir, { recursive: true, force: true });
     renameSync(staging, releaseDir);
+    const releaseDesktop = path.join(releaseDir, "apps", "desktop");
+    const electron = run("node", ["-p", "require('electron')"], { cwd: releaseDesktop }).trim();
     const release = {
       sha,
       ref,
       subject: git("log", "-1", "--format=%s", sha),
       mainHash: mainHash(releaseDir, electronVersion),
-      electron: run("node", ["-p", "require('electron')"], { cwd: path.join(releaseDir, "apps", "desktop") }).trim(),
+      electron: namedElectron(electron, {
+        name: "Alfred Preview",
+        identifier: "dev.patryk.alfred.electron.preview",
+        directory: path.join(releaseDesktop, "node_modules", ".alfred"),
+      }),
       builtAt: Date.now(),
     };
     writeFileSync(path.join(releaseDir, "release.json"), JSON.stringify(release, null, 2));
