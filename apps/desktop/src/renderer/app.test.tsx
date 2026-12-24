@@ -1533,6 +1533,20 @@ describe("App integration", () => {
     expect(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("keep this draft");
   });
 
+  it("rests on the last agent, not the terminal just opened, and offers no Cancel with nothing to go back to", async () => {
+    const user = userEvent.setup();
+    installDesktopBridge();
+    render(<App />);
+    await screen.findByRole("form", { name: "New session" });
+    await user.click(screen.getByRole("radio", { name: /^Claude/ }));
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: /^Terminal/ }));
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(screen.getAllByRole("tab", { name: /zsh/ })).toHaveLength(2));
+    expect(screen.getByRole("radio", { name: /^Terminal/ })).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("starts a New terminal from History into the drawer and leaves the deck's focus on its agent", async () => {
     const user = userEvent.setup();
     const { setWorkspaceViewState } = installDesktopBridge(undefined, null, [liveSnapshot("codex-1")]);

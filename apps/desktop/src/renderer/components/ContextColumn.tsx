@@ -1,6 +1,6 @@
 import { usePreferences } from "../preferences";
 import { useEffect, useRef, useState } from "react";
-import { ListCollapse } from "lucide-react";
+import { ListCollapse, PanelRightClose } from "lucide-react";
 import type { TerminalFileChange } from "../../shared/terminal-ipc";
 import { getDesktopWorkspaceApi } from "../desktop-api";
 import { moveTabFocus } from "../tab-keys";
@@ -134,9 +134,9 @@ export function ContextColumn({
               <ListCollapse aria-hidden="true" size={14} />
             </button>
           )}
-          <button type="button" className="tools-action tools-shortcut" aria-label="Close tools" onClick={onClose}
+          <button type="button" className="tools-action" aria-label="Close tools" onClick={onClose}
             title={"Close tools (" + shortcut(prefs.keys.tools) + ")"}>
-            <kbd>{shortcut(prefs.keys.tools)}</kbd>
+            <PanelRightClose aria-hidden="true" size={14} />
           </button>
         </div>
         <div id="tools-panel" className={`tools-panel tools-panel-${tab}`} role="tabpanel" aria-labelledby={`tools-tab-${tab}`}>

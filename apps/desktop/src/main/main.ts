@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  nativeTheme,
   protocol,
   type BrowserWindowConstructorOptions,
   type MessageBoxSyncOptions,
@@ -220,6 +221,8 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.exit(0);
 } else {
+  // Alfred is dark on any system theme, and so are the menus and dialogs macOS draws for it.
+  nativeTheme.themeSource = "dark";
   registerAlfredIpc();
   registerLayoutIpc();
   protocol.registerSchemesAsPrivileged([{ scheme: AGENT_PAGE_SCHEME, privileges: { standard: true, secure: true } }]);

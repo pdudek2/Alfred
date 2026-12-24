@@ -32,6 +32,8 @@ export type NewSessionComposerProps = {
   onDraftChange: (draft: string) => void;
   onStart: (worktree: boolean) => Promise<boolean> | boolean;
   onClose: () => void;
+  /** False while closing would leave the same empty composer in place. */
+  canCancel?: boolean;
 };
 const kinds = [
   ["codex", "Codex"],
@@ -50,7 +52,7 @@ export function NewSessionComposer({ expanded, ...props }: NewSessionComposerPro
   );
 }
 
-function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, draft, initialWorktree = false, claudeTrusted = true, parentTitle, deepSeekAvailable = false, geminiAvailable = false, blockedReason, requestError, disabled = false, onProjectChange, onKindChange, onDraftChange, onStart, onClose }: Omit<NewSessionComposerProps, "expanded">) {
+function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, draft, initialWorktree = false, claudeTrusted = true, parentTitle, deepSeekAvailable = false, geminiAvailable = false, blockedReason, requestError, disabled = false, onProjectChange, onKindChange, onDraftChange, onStart, onClose, canCancel = true }: Omit<NewSessionComposerProps, "expanded">) {
   const formRef = useRef<HTMLFormElement>(null);
   const [opener] = useState(() => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
   const [worktreeChoice, setWorktree] = useState<boolean>();
@@ -173,7 +175,7 @@ function ComposerForm({ autoFocus = true, restRef, projects, projectId, kind, dr
       <div className="new-session-status" role="status">{status}</div>
       <footer>
         {kind !== "terminal" && <span className="new-session-hint" aria-hidden="true"><kbd>⇧↩</kbd> new line</span>}
-        <button type="button" className="new-session-cancel" disabled={disabled} onClick={close}>Cancel <kbd aria-hidden="true">esc</kbd></button>
+        {canCancel && <button type="button" className="new-session-cancel" disabled={disabled} onClick={close}>Cancel <kbd aria-hidden="true">esc</kbd></button>}
         <button type="submit" className="new-session-start" disabled={invalid}>Start <kbd aria-hidden="true">↩</kbd></button>
       </footer>
     </form>

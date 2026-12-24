@@ -27,7 +27,7 @@ export type Preferences = {
   keys: typeof defaultKeys;
   toolsTabs: Record<string, ToolsTab>;
   wide: Record<string, boolean>;
-  last: Program;
+  last: Exclude<Program, "terminal">;
   program: keyof typeof programs;
   size: number;
   face: keyof typeof faces;
@@ -75,7 +75,7 @@ export function parsePreferences(value: unknown): Preferences {
   if (typeof raw.size === "number" && Number.isInteger(raw.size) && raw.size >= 11 && raw.size <= 20) prefs.size = raw.size;
   if (raw.face && Object.hasOwn(faces, raw.face)) prefs.face = raw.face;
   if (raw.program && Object.hasOwn(programs, raw.program)) prefs.program = raw.program;
-  if (raw.last && String(raw.last) !== "last" && Object.hasOwn(programs, raw.last)) prefs.last = raw.last;
+  if (raw.last && !["last", "terminal"].includes(raw.last) && Object.hasOwn(programs, raw.last)) prefs.last = raw.last;
   if (raw.line === "Wide" || raw.line === "Tight") prefs.line = raw.line;
   if (raw.cursor === "block" || raw.cursor === "underline") prefs.cursor = raw.cursor;
   const keys = raw.keys;

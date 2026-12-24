@@ -72,15 +72,6 @@
   color: var(--text-primary);
 }
 
-.tools-shortcut {
-  width: auto;
-  padding: 0 6px;
-  color: var(--text-faint);
-  font: 400 12px/16px var(--sans);
-}
-
-.tools-shortcut kbd { font: inherit; }
-
 .tools-panel {
   min-height: 0;
   display: flex;

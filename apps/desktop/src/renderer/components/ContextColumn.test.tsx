@@ -179,7 +179,7 @@ describe("Details tab", () => {
     expect(column).toHaveAttribute("data-testid", "context-column");
     expect(within(column).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Files", "Changes", "Details"]);
     expect(within(column).getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
-    expect(column).toHaveTextContent("⌘I");
+    expect(within(column).getByRole("button", { name: "Close tools" })).toHaveAttribute("title", "Close tools (⌘I)");
     expect(within(column).queryByRole("button", { name: "Close Details panel" })).toBeNull();
     expect(column.querySelectorAll(".context-drawer")).toHaveLength(1);
     expect(column.querySelector(".side-dock-stack")).toBeNull();

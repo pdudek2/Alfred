@@ -255,7 +255,8 @@ export function App() {
   const newSessionRestRef = useRef<HTMLButtonElement | null>(null);
   const [planGoals, setPlanGoals] = useState<Record<string, string>>({});
   const [planning, setPlanning] = useState(false);
-  const [newSessionKind, setNewSessionKind] = useState<Exclude<NewSessionKind, "plan">>(prefs.program === "last" ? prefs.last : prefs.program);
+  const defaultKind = prefs.program === "last" ? prefs.last : prefs.program;
+  const [newSessionKind, setNewSessionKind] = useState<Exclude<NewSessionKind, "plan">>(defaultKind);
   const [newSessionProjectId, setNewSessionProjectId] = useState(DEFAULT_WORKSPACE_ID);
   // "New worker" on a rail row: the session the new one is started under.
   const [newSessionParentId, setNewSessionParentId] = useState<string | null>(null);
@@ -436,8 +437,9 @@ export function App() {
     : null;
   // An empty deck shows the composer expanded but unfocused, unless Preview or a file fills it; elsewhere it opens only
   // on ⌘N or a click.
-  const composerExpanded = workspacesReady && (newSessionOpen
-    || (activeSurface === "work" && !split && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null));
+  // With nothing else to show, the deck rests on the composer.
+  const composerRests = activeSurface === "work" && !split && activeDeckAgents.length === 0 && !activePreviewDockOpen && activePage === null;
+  const composerExpanded = workspacesReady && (newSessionOpen || composerRests);
   const planAvailable = runtimeStatus?.openRouterConfigured === true;
   const deepSeekAvailable = runtimeStatus?.deepSeekConfigured === true;
   const geminiAvailable = runtimeStatus?.geminiInstalled === true;
@@ -1920,7 +1922,8 @@ export function App() {
       handleAddAgentSession(composerKind, workspace, draft.trim(), parentSessionId, worktree);
     }
     setComparison(null);
-    if (composerKind !== "plan" && composerKind !== prefs.last) update({last: composerKind});
+    if (composerKind === "terminal") setNewSessionKind(defaultKind);
+    else if (composerKind !== "plan" && composerKind !== prefs.last) update({last: composerKind});
     if (composerKind !== "terminal") setDrafts(current => omitWorkspaceRecord(current, composerProjectId));
     return true;
   };
@@ -3288,6 +3291,7 @@ export function App() {
                     key={newSessionOpening}
                     expanded={composerExpanded}
                     autoFocus={newSessionOpen}
+                    canCancel={!composerRests || planning || newSessionParentId !== null || composerProjectId !== activeWorkspaceId}
                     restRef={newSessionRestRef}
                     projects={newSessionParent ? workspaces.filter(item => item.id === newSessionParent.workspaceId)
                       : composerKind === "plan" ? workspaces : [...workspaces, NEW_SCRATCH]}
