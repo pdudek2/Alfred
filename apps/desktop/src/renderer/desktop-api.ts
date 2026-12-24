@@ -4,6 +4,7 @@ import type { DesktopStateApi } from "../shared/desktop-state-ipc";
 import type { LayoutApi } from "../shared/layout-ipc";
 import type { SessionsApi } from "../shared/sessions-ipc";
 import type { AnalyticsApi } from "../shared/analytics-ipc";
+import type { NoticesApi } from "../shared/notices-ipc";
 import type { PreviewApi } from "../shared/preview-ipc";
 import type { WorkspaceApi } from "../shared/workspace-ipc";
 
@@ -17,6 +18,7 @@ declare global {
       sessions?: SessionsApi;
       analytics?: AnalyticsApi;
       preview?: PreviewApi;
+      notices?: NoticesApi;
       workspace?: WorkspaceApi;
       pathForFile?: (file: File) => string;
       version: string;
@@ -55,6 +57,10 @@ export function getDesktopAnalyticsApi(): AnalyticsApi | null {
 
 export function getDesktopPreviewApi(): PreviewApi | null {
   return window.alfredDesktop?.preview ?? null;
+}
+
+export function getDesktopNoticesApi(): NoticesApi | null {
+  return window.alfredDesktop?.notices ?? null;
 }
 
 export function getDesktopSessionsApi(): SessionsApi | null {

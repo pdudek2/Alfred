@@ -6,6 +6,7 @@ import type { LayoutApi } from "../shared/layout-ipc.js";
 import type { SessionsApi, SessionsChannels } from "../shared/sessions-ipc.js";
 import type { AnalyticsApi, AnalyticsChannels } from "../shared/analytics-ipc.js";
 import type { PreviewApi, PreviewChannels, PreviewEvent } from "../shared/preview-ipc.js";
+import type { NoticesApi, NoticesChannels } from "../shared/notices-ipc.js";
 import type { DesktopStateApi, DesktopSaveStatus, DesktopUpdate } from "../shared/desktop-state-ipc.js";
 import type { WorkspaceApi } from "../shared/workspace-ipc.js";
 
@@ -314,6 +315,24 @@ const desktopState: DesktopStateApi = {
   },
 };
 
+const noticesChannels = {
+  show: "alfred:notices:show",
+  dismiss: "alfred:notices:dismiss",
+  setBadge: "alfred:notices:set-badge",
+  open: "alfred:notices:open",
+} as const satisfies NoticesChannels;
+
+const notices: NoticesApi = {
+  show: (notice) => ipcRenderer.invoke(noticesChannels.show, notice) as ReturnType<NoticesApi["show"]>,
+  dismiss: (sessionId) => {
+    ipcRenderer.send(noticesChannels.dismiss, sessionId);
+  },
+  setBadge: (count) => {
+    ipcRenderer.send(noticesChannels.setBadge, count);
+  },
+  onOpen: sharedSubscription<string>(noticesChannels.open),
+};
+
 contextBridge.exposeInMainWorld("alfredDesktop", {
   terminal,
   alfred,
@@ -323,6 +342,7 @@ contextBridge.exposeInMainWorld("alfredDesktop", {
   sessions,
   analytics,
   preview,
+  notices,
   // A dropped File carries no path in the page since Electron 32; only the preload can read it.
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   version: "desktop-launcher-v0",
