@@ -5,6 +5,8 @@ export type PaneLayout = {
   x: number;
   y: number;
   stacked: boolean;
+  /** How three panes sit. The first one is large on the left unless this says otherwise. */
+  trio?: "right" | "columns";
   maximized: boolean;
 };
 
@@ -26,6 +28,7 @@ export function readPaneLayout(value: unknown): PaneLayout | null {
     x: ids.length === 1 ? .5 : paneRatio(raw.x),
     y: ids.length === 1 ? .5 : paneRatio(raw.y),
     stacked: ids.length === 2 && raw.stacked === true,
+    ...(ids.length === 3 && (raw.trio === "right" || raw.trio === "columns") && { trio: raw.trio }),
     maximized: ids.length > 1 && raw.maximized === true,
   };
 }

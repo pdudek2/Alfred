@@ -94,6 +94,7 @@ vi.mock("electron", () => ({
   BrowserWindow: mocks.BrowserWindow,
   dialog: mocks.dialog,
   Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn() },
+  nativeTheme: {},
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
 }));
 

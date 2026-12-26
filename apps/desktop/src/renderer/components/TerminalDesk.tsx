@@ -4,7 +4,7 @@ import { singlePane, togglePin } from "../pane-layout";
 import { PaneDivider, paneGrid, paneSide, startPaneDrag, usePaneDrop } from "./PaneControls";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { Check, ChevronDown, Ellipsis, Maximize2, Minimize2, Pin, PinOff, Plus, X } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, Maximize2, Minimize2, Minus, Pin, PinOff, Plus } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -106,6 +106,7 @@ function captureAgentTitleInput(state: AgentTitleInputCapture, data: string): Ag
 export type TerminalStartAttempt = { readonly workspaceId: string };
 
 type TerminalSplit = {
+  replaced: { by: string; title: string; undo: () => void; dismiss: () => void } | null;
   layout: PaneLayout;
   panes: SessionTile[];
   workspaces: readonly { id: string; label: string; rootPath?: string | undefined; gitBranch?: string | undefined }[];
@@ -256,9 +257,9 @@ export function TerminalDesk({
         <div ref={gridColumnRef} className="terminal-grid-column">
           {hasDrafts && planLine}
           <div className={`terminal-grid ${multiple ? "has-pair" : ""} ${drawerOpen ? "has-drawer" : ""}`}
-            data-count={layout?.ids.length} data-stacked={layout?.stacked || undefined} data-maximized={layout?.maximized || undefined}
+            data-count={layout?.ids.length} data-stacked={layout?.stacked || undefined} data-trio={layout?.trio} data-maximized={layout?.maximized || undefined}
             style={paneGrid(layout)} data-testid="terminal-grid" {...drop.handlers}>
-          {multiple && !layout.maximized && split && <>
+          {multiple && !layout.maximized && layout.trio !== "columns" && split && <>
             {!layout.stacked && <PaneDivider axis="x" layout={layout} update={split.resize} />}
             {(layout.stacked || layout.ids.length > 2) && <PaneDivider axis="y" layout={layout} update={split.resize} />}
           </>}
@@ -356,6 +357,7 @@ export function TerminalDesk({
                   zoom: () => split.update({ ...layout, focus: session.id, maximized: !layout.maximized }),
                   maximized: layout.maximized,
                   remove: () => split.remove(session.id),
+                  replaced: split.replaced?.by === session.id ? split.replaced : null,
                 } : null}
                 workTree={session.workTree}
                 title={session.title}
@@ -719,7 +721,7 @@ function ManualTerminalTile({
   onOpenExternalTerminal: (cwd: string) => Promise<boolean>;
   onRenameSession: (sessionId: string, title: string, byYou?: boolean) => void;
   pinned?: boolean | undefined;
-  pane?: { side: string; project: string; remove: () => void; pin: () => void; zoom: () => void; maximized: boolean } | null;
+  pane?: { side: string; project: string; remove: () => void; pin: () => void; zoom: () => void; maximized: boolean; replaced: TerminalSplit["replaced"] } | null;
   /** The drawer's selected shell, shown under its tabs. */
   inDrawer?: boolean;
   /** Bumped while the tile is in the drawer to give it the keyboard. */
@@ -1183,7 +1185,8 @@ function ManualTerminalTile({
       const proposedDimensions = fitAddon.proposeDimensions();
       if (!usableTerminalDimensions(proposedDimensions)) return false;
 
-      fitAddon.fit();
+      // fit() clears the screen a frame before xterm draws it again, which flashes every pane that changes size.
+      terminal.resize(proposedDimensions.cols, proposedDimensions.rows);
       const sessionId = sessionIdRef.current;
 
       if (
@@ -1536,6 +1539,9 @@ function ManualTerminalTile({
       className={`terminal-tile manual real-terminal kind-${kindMeta.className} ${tileStatus} session-${displayStatus.kind} ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${inDrawer ? "in-drawer" : ""} ${workspaceHidden ? "workspace-hidden" : ""} ${layoutHidden ? "focus-hidden" : ""}`}
       data-testid={workspaceHidden ? "background-terminal-tile" : inDrawer ? "drawer-terminal-tile" : "terminal-tile"}
       data-session-id={sessionKey}
+      onKeyDownCapture={pane?.replaced ? event => {
+        if (!event.metaKey && (event.target as Element).matches(".xterm-helper-textarea")) pane.replaced?.dismiss();
+      } : undefined}
       onDragEnter={(event) => {
         if (!acceptsFileDrag(event)) return;
         event.preventDefault();
@@ -1577,6 +1583,12 @@ function ManualTerminalTile({
             <strong>{title}</strong>
             {workspaceGitBranch && <span className="pane-branch">{workTree?.branch ?? workspaceGitBranch}</span>}
           </button>
+          {pane.replaced && (
+            <span className="pane-replaced" role="status">
+              <span>Replaced {pane.replaced.title}</span>
+              <button type="button" onClick={pane.replaced.undo}>Undo</button>
+            </span>
+          )}
           <button type="button" className="pane-pin" aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
             title={pinned ? "Unpin pane" : "Pin to prevent replacement"} onClick={pane.pin} aria-pressed={pinned}>
             {pinned ? <PinOff size={14} /> : <Pin size={14} />}
@@ -1586,8 +1598,8 @@ function ManualTerminalTile({
             {pane.maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button type="button" className="pane-remove" onClick={pane.remove}
-            title="Remove from split and keep running" aria-label={`Remove ${pane.project} / ${title} from split`}>
-            <X size={14} aria-hidden="true" />
+            title="Take out of the view and keep running" aria-label={`Remove ${pane.project} / ${title} from split`}>
+            <Minus size={14} aria-hidden="true" />
           </button>
         </header>
       )}

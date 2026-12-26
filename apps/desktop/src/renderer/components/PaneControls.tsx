@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { paneRatio, type PaneLayout } from "../../shared/pane-layout";
-import { placePane, type DropZone } from "../pane-layout";
+import { dropZone, placePane } from "../pane-layout";
 
 const MIME = "application/x-alfred-session";
 let source: string | null = null;
@@ -20,6 +20,7 @@ function tracks(ratio: number, rows = false) {
 
 export function paneGrid(layout: PaneLayout | undefined): CSSProperties {
   if (!layout || layout.maximized || layout.ids.length === 1) return {};
+  if (layout.trio === "columns") return { gridTemplateColumns: "minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr)" };
   return {
     ...(!layout.stacked && { gridTemplateColumns: tracks(layout.x) }),
     ...((layout.stacked || layout.ids.length > 2) && { "--deck-rows": tracks(layout.y, true) }),
@@ -86,11 +87,9 @@ function dropPlan(event: DragEvent, layout: PaneLayout, id: string) {
   const box = tile.getBoundingClientRect();
   const x = (event.clientX - box.left) / box.width;
   const y = (event.clientY - box.top) / box.height;
-  const center = x > .26 && x < .74 && y > .26 && y < .74;
   const swap = layout.ids.includes(id);
-  const zone: DropZone = center || swap ? "center" : layout.ids.length > 1 || Math.abs(y - .5) > Math.abs(x - .5)
-    ? y > .5 ? "bottom" : "top" : x > .5 ? "right" : "left";
-  if (center && !swap && tile.classList.contains("session-failed")) return;
+  const zone = swap ? "center" : dropZone(layout, target, x, y);
+  if (zone === "center" && !swap && tile.classList.contains("session-failed")) return;
   const next = placePane(layout, id, target, zone);
   const label = swap ? "Swap panes" : zone === "center" ? "Replace pane" : "Open here";
   return next ? { next, label } : undefined;
@@ -130,7 +129,7 @@ export function usePaneDrop(layout: PaneLayout | undefined, apply?: (next: PaneL
   };
   const preview = hint && (
     <div className="pane-drop-plan" aria-hidden="true" data-count={hint.next.ids.length}
-      data-stacked={hint.next.stacked || undefined} style={paneGrid(hint.next)}>
+      data-stacked={hint.next.stacked || undefined} data-trio={hint.next.trio} style={paneGrid(hint.next)}>
       <div data-pane={paneSide(hint.next, hint.next.focus)}>{hint.label}</div>
     </div>
   );

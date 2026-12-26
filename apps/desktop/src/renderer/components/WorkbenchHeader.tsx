@@ -1,5 +1,5 @@
 import { usePreferences, shortcutLabel } from "../preferences";
-import { AppWindow, ArrowLeft, ArrowLeftRight, Rows2, ChevronRight, Columns2, PanelLeft, LayoutGrid, FolderOpen, PanelLeftOpen } from "lucide-react";
+import { AppWindow, ArrowLeft, ChevronRight, PanelLeft, FolderOpen, PanelLeftOpen } from "lucide-react";
 import { fileName, type PanelTab } from "../page-panel-state";
 import { TabMark } from "./PagePanel";
 import type { ReactNode, Ref } from "react";
@@ -31,11 +31,8 @@ export type WorkbenchHeaderProps = {
   onToggleFiles: () => void;
   onShowSidebar?: (() => void) | undefined;
   onBrowseFiles?: (() => void) | undefined;
-  onSplit?: (() => void) | undefined;
+  layoutMenu?: ReactNode;
   multiple?: boolean;
-  stacked?: boolean;
-  onRotate?: (() => void) | undefined;
-  onSwap?: (() => void) | undefined;
 };
 
 export function ShowSidebarButton({ onClick }: { onClick: () => void }) {
@@ -66,8 +63,8 @@ export function WorkbenchHeader({
   onToggleFiles,
   onShowSidebar,
   onBrowseFiles,
-  onSplit,
-  onSwap, multiple, stacked, onRotate,
+  layoutMenu,
+  multiple,
 }: WorkbenchHeaderProps) {
   const { prefs } = usePreferences();
   if (activeSurface !== "work") return null;
@@ -158,23 +155,7 @@ export function WorkbenchHeader({
             <FolderOpen size={15} /> Files
           </button>
         )}
-        {onRotate && (
-          <button type="button" className="workbench-preview-toggle" onClick={onRotate}
-            title={stacked ? "Arrange side by side" : "Stack vertically"} aria-label={stacked ? "Arrange side by side" : "Stack vertically"}>
-            {stacked ? <Columns2 size={15} /> : <Rows2 size={15} />}
-          </button>
-        )}
-        {onSwap && (
-          <button type="button" className="workbench-preview-toggle" aria-label="Swap panes" title="Swap panes" onClick={onSwap}>
-            <ArrowLeftRight size={15} />
-          </button>
-        )}
-        {onSplit && (
-          <button type="button" className="workbench-preview-toggle terminal-split-action" aria-label={multiple ? "Layout" : "Split terminal"}
-            title={multiple ? "Arrange terminals" : "Open a running terminal or start a new one beside this one"} onClick={onSplit}>
-            {multiple ? <LayoutGrid size={14} /> : <Columns2 size={14} />}<span>{multiple ? "Layout" : "Split"}</span>
-          </button>
-        )}
+        {layoutMenu}
       </div>}
     </header>
   );

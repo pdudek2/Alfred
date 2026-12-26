@@ -20,7 +20,7 @@ test("shows where a command lives and opens the guide", async ({ harness }, info
   await page.screenshot({ path: info.outputPath("palette.png") });
   await page.keyboard.press("Alt+Enter");
   await expect(cue).toContainText("Bring a running session beside this one");
-  await expect(page.locator(".terminal-split-action")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Split terminal" })).toBeFocused();
   await page.screenshot({ path: info.outputPath("split.png") });
   await page.keyboard.press("Escape");
   await expect(cue).toBeHidden();
@@ -58,7 +58,7 @@ test("shows where a command lives and opens the guide", async ({ harness }, info
 
   await find("split terminal");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Open beside" })).toBeVisible();
+  await expect(page.getByRole("menu", { name: /beside this one/ })).toBeVisible();
   await page.keyboard.press("Escape");
   harness.assertNoRuntimeErrors();
   await harness.closeActiveTerminals();

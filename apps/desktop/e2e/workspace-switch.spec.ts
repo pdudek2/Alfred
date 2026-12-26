@@ -49,7 +49,7 @@ test("visits a waiting agent without losing either shell's input, order or focus
   await beta.locator(".xterm-screen").click();
   await page.keyboard.type("echo $((2100+");
   await button("Split terminal").click();
-  await page.getByRole("option", { name: /Fixture Alpha.*zsh/i }).click();
+  await page.getByRole("menuitem", { name: /zsh.*Fixture Alpha/i }).click();
   const ids = async () => (await listMainProcessTerminals(page)).sessions.map(session => session.id).sort();
   const processes = await ids();
   expect(processes).toHaveLength(3);
@@ -126,7 +126,7 @@ test("two project terminals keep separate input, file targets and processes acro
   await page.screenshot({ path: info.outputPath("single.png") });
   await expect(button("Split terminal")).toBeVisible();
   await button("Split terminal").click();
-  await page.getByRole("option", { name: /Fixture Alpha/ }).click();
+  await page.getByRole("menuitem", { name: /Fixture Alpha/ }).click();
   await expect(input(alpha)).toBeFocused();
   await expect(beta).toBeVisible();
   expect((await beta.boundingBox())!.x).toBeLessThan((await alpha.boundingBox())!.x);
@@ -179,7 +179,9 @@ test("two project terminals keep separate input, file targets and processes acro
   await expect(button("Paste row 1")).toBeVisible();
   await page.getByRole("tab", { name: /shared.txt/ }).click();
   await expect(page.getByTestId("code-view")).toContainText("Beta contents");
-  await button("Swap panes").click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("textbox", { name: "Search commands" }).fill("Swap with");
+  await page.getByRole("option", { name: /Swap with Fixture Alpha/ }).click();
   expect((await beta.boundingBox())!.x).toBeGreaterThan((await alpha.boundingBox())!.x);
   await expect(input(beta)).toBeFocused();
   await surfaceButton(page, "History").click();
@@ -198,7 +200,7 @@ test("two project terminals keep separate input, file targets and processes acro
   const background = (await listMainProcessTerminals(page)).sessions.find(s => s.workspaceId === "B");
   if (!background) throw new Error("Missing background terminal");
   await writeMainProcessTerminal(page, background.id, "exit\r");
-  await expect(button("Swap panes")).toHaveCount(0);
+  await expect(button("Layout")).toHaveCount(0);
   await expect(input(alpha)).toBeFocused();
   await page.keyboard.type("echo survivor");
   await page.keyboard.press("Enter");
@@ -223,9 +225,9 @@ test.describe("saved desktop before Ink", () => {
     expect(listed.restoredSessions?.[0]?.buffer).toBeUndefined();
     await page.screenshot({ path: info.outputPath("saved-desktop.png") });
     await page.getByRole("button", { name: "Split terminal" }).click();
-    const picker = page.getByRole("dialog", { name: "Open beside" });
+    const picker = page.getByRole("menu");
     await expect(picker).toBeVisible();
-    await expect(picker.getByRole("option", { name: /Restored|Fixture item/ })).toHaveCount(0);
+    await expect(picker.getByRole("menuitem", { name: /Restored|Fixture item/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Fixture Beta project" }).click();
     await expect(page.getByRole("status", { name: "Unavailable project folder" })).toBeVisible();

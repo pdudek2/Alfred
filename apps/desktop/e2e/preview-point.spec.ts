@@ -130,7 +130,7 @@ test("Point keeps the note and picked element across projects and pastes to the 
     await page.getByRole("button", { name: "Fixture Alpha project" }).click();
     const { agent, preview, frame } = await openPreviewBesideAgent(harness, `${origin}/one`);
     await page.getByRole("button", { name: "Split terminal" }).click();
-    await page.getByRole("option", { name: /Fixture Beta.*Codex/ }).click();
+    await page.getByRole("menuitem", { name: /Codex.*Fixture Beta/ }).click();
     await agent.locator(".xterm-screen").click();
     const point = preview.getByRole("button", { name: "Point" });
     await expect(frame.getByText("one card")).toBeVisible();

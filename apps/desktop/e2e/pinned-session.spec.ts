@@ -18,15 +18,18 @@ test("pins below the focus, rotates the pair and unpins without removing or remo
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   await expect(breadcrumb).toContainText("Claude");
 
-  // Pin sits on the agent's row in the rail's tree; the pinned row stays listed but offers no second Pin.
+  // The palette pins under the focus; the row offers Open beside only while its session is out of view.
   const pinRow = treeRow(page, "claude-1");
   const pinEntry = pinRow.locator("xpath=..");
   await pinRow.hover();
-  await pinEntry.getByRole("button", { name: "Pin under the focus" }).click();
+  await expect(pinEntry.getByRole("button", { name: /^Open .* beside$/ })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("textbox", { name: "Search commands" }).fill("under the focus");
+  await page.getByRole("option", { name: /^Pin Claude under/ }).click();
 
   await expect(pinTile).not.toHaveAttribute("aria-hidden", "true");
   await expect(pinTile).toHaveAttribute("aria-label", /^Pinned: /);
-  await expect(pinEntry.getByRole("button", { name: "Pin under the focus" })).toHaveCount(0);
+  await expect(pinEntry.getByRole("button", { name: /^Open .* beside$/ })).toHaveCount(0);
   await expect(pinTile.locator(".pane-pin")).toHaveAttribute("aria-pressed", "true");
   const [focusBox, pinBox] = [await focusTile.boundingBox(), await pinTile.boundingBox()];
   expect(focusBox && pinBox && focusBox.y + focusBox.height < pinBox.y).toBe(true);
@@ -43,14 +46,18 @@ test("pins below the focus, rotates the pair and unpins without removing or remo
 
   // Beside the focus, half and half (v5 Split), and back under it, without remounting either terminal.
   await expect(pinRow).toHaveAttribute("aria-current", "true");
-  await page.getByRole("button", { name: "Arrange side by side" }).click();
+  const arrange = async (shape: string) => {
+    await page.getByRole("button", { name: "Layout", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: shape }).click();
+  };
+  await arrange("Side by side");
   await expect(page.getByTestId("terminal-grid")).not.toHaveAttribute("data-stacked");
   const [leftBox, rightBox] = [await focusTile.boundingBox(), await pinTile.boundingBox()];
   expect(leftBox!.x + leftBox!.width).toBeLessThan(rightBox!.x);
   expect(Math.abs(leftBox!.width - rightBox!.width)).toBeLessThan(4);
   await expectSameNode(focusHost, focusTile.getByTestId("xterm-host"));
   await expectSameNode(pinHost, pinTile.getByTestId("xterm-host"));
-  await page.getByRole("button", { name: "Stack vertically" }).click();
+  await arrange("Stacked");
   await expect(page.getByTestId("terminal-grid")).toHaveAttribute("data-stacked", "true");
   await pinTile.getByRole("button", { name: /^Unpin / }).click();
   await expect(pinTile).toBeVisible();

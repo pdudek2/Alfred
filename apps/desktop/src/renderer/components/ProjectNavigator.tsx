@@ -59,7 +59,7 @@ export type ProjectNavigatorProps = {
   onNewWorker: (parentSessionId: string) => void;
   onOpenAsleep: () => void;
   onOpenSettings: () => void;
-  onPinSession: (sessionId: string) => void;
+  canOpenBeside: boolean;
   onSelectSessionInWorkspace: (workspaceId: string, sessionId: string, how?: "beside" | "visit") => void;
   onSelectSurface: (surface: ProjectNavigatorSurface) => void;
   onSelectWorkspace: (workspaceId: string) => void;
@@ -174,7 +174,7 @@ export function ProjectNavigator({
   onNewWorker,
   onOpenAsleep,
   onOpenSettings,
-  onPinSession,
+  canOpenBeside,
   onSelectSessionInWorkspace,
   onSelectSurface,
   onSelectWorkspace,
@@ -313,7 +313,7 @@ export function ProjectNavigator({
               ? onSelectSessionInWorkspace(workspace.id, id, how) : onSelectSessionInWorkspace(workspace.id, id)}
             onNewWorker={onNewWorker}
             onOpenAsleep={onOpenAsleep}
-            onPinSession={onPinSession}
+            canOpenBeside={canOpenBeside}
             onSessionMenu={onSessionMenu}
             renamingId={renamingId}
             onRenamed={onRenamed}
